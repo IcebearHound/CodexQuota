@@ -80,8 +80,9 @@ public sealed class WindowViewModel(QuotaWindow window, QuotaPaceReading? pace =
         ? api.NextExpiry is { } date && api.ExpiringUsd is { } amount
             ? L.F("{0:yyyy-MM-dd} 有 US${1:0.00} 到期", "US${1:0.00} expires {0:yyyy-MM-dd}", date, amount) : ResetText
         : LocalResetAt?.ToString("yyyy-MM-dd HH:mm zzz") ?? L.T("以服务端返回时间为准");
-    private DateTimeOffset? LocalResetAt => window.ResetsAt is >= 0 and < 253402300799 and { } epoch
-        ? DateTimeOffset.FromUnixTimeSeconds(epoch).ToLocalTime() : null;
+    internal DateTimeOffset? ScheduledResetAt => window.ResetsAt is >= 0 and < 253402300799 and { } epoch
+        ? DateTimeOffset.FromUnixTimeSeconds(epoch) : null;
+    private DateTimeOffset? LocalResetAt => ScheduledResetAt?.ToLocalTime();
     public string FlyoutResetTime
     {
         get
@@ -96,14 +97,13 @@ public sealed class WindowViewModel(QuotaWindow window, QuotaPaceReading? pace =
         get
         {
             if (window.ApiCredit is { } api) return api.NextExpiry is { } date ? date.ToString("MM-dd", CultureInfo.InvariantCulture) : "—";
-            if (window.ResetsAt is not { } epoch || epoch < 0 || epoch >= 253402300799) return "—";
-            var span = DateTimeOffset.FromUnixTimeSeconds(epoch) - DateTimeOffset.UtcNow;
-            if (span <= TimeSpan.Zero) return "0m";
-            if (span.TotalDays >= 1) return $"{(int)span.TotalDays}d{span.Hours}h";
-            if (span.TotalHours >= 1) return $"{(int)span.TotalHours}h{span.Minutes}m";
-            return $"{Math.Max(1, (int)span.TotalMinutes)}m";
+            return ScheduledResetAt is { } reset ? CompactCountdown(reset - DateTimeOffset.UtcNow) : "—";
         }
     }
+    internal static string CompactCountdown(TimeSpan span) => span <= TimeSpan.Zero ? "0m"
+        : span.TotalDays >= 1 ? $"{(int)span.TotalDays}d{span.Hours}h"
+        : span.TotalHours >= 1 ? $"{(int)span.TotalHours}h{span.Minutes}m"
+        : $"{Math.Max(1, (int)span.TotalMinutes)}m";
     public void UpdateClock() { Raise(nameof(ResetText)); Raise(nameof(CompactResetText)); Raise(nameof(FlyoutResetTime)); }
 }
 public sealed class BucketViewModel(QuotaBucket bucket, string? displayName = null, IReadOnlyDictionary<QuotaWindow, QuotaPaceReading>? quotaPace = null,

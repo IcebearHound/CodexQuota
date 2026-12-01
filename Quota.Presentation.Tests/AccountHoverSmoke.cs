@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.IO;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Automation;
@@ -21,18 +22,20 @@ internal static class AccountHoverSmoke
             ResetCreditAvailableCount = 1, ResetCreditDetailsKnown = true,
             ResetCredits = [new() { Id = "test-card", ExpiryKnown = true, ExpiresAt = now.AddDays(10).ToUnixTimeSeconds() }],
             Buckets = [new() { Plan = "plus", Windows = [
-                new() { UsedPercent = 37, DurationMinutes = 10080, ResetsAt = now.AddDays(4).ToUnixTimeSeconds() },
+                new() { UsedPercent = 37, DurationMinutes = 10080, ResetsAt = now.AddDays(4).AddHours(16).AddMinutes(15).ToUnixTimeSeconds() },
                 new() { UsedPercent = 23, DurationMinutes = 300, ResetsAt = now.AddHours(2).ToUnixTimeSeconds() }
             ] }]
         });
         var api = new AccountViewModel(new() { Name = "赠送额度账号", ApiOrganizationId = "org-fixture", ApiCycleAllowanceUsd = 100 });
         api.SetSnapshot(new ApiCreditReading(53, 80, DateOnly.FromDateTime(now.AddDays(2).Date), 17).ToSnapshot("org-fixture"));
-        var forecast = new PromotionalReset("hover-fixture", PromotionalResetKind.Global, now, now.AddHours(1), null);
+        var forecast = new PromotionalReset("hover-fixture", PromotionalResetKind.Global, now, now.AddMinutes(85), null);
         var reset = new ResetStatusViewModel();
         reset.Update(forecast, now);
         var groups = new ObservableCollection<AccountGroupViewModel>(AccountGroupViewModel.Build([subscription, api], reset));
         var strip = new TaskbarWidget(main, groups, null);
         var flyout = new TaskbarFlyout(strip, main, groups) { Left = SystemParameters.WorkArea.Left + 30, Top = SystemParameters.WorkArea.Top + 30 };
+        var settings = (WidgetSettings)typeof(MainWindow).GetField("settings", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(main)!;
+        var detailed = settings.DetailedTaskbar;
         Check(GetCursorPos(out var previous), "native hover smoke requires an interactive pointer");
         try
         {
@@ -45,6 +48,36 @@ internal static class AccountHoverSmoke
                 var cards = Descendants<Border>(flyout).Where(border => border.Name == "FlyoutAccountCard").ToArray();
                 Check(cards.Length == 2, "both subscription and API cards rendered");
                 var card = cards[0];
+                var globalLine = Descendants<TextBlock>(card).Single(text => text.Name == "CardGlobalReset");
+                var scheduledLine = Descendants<TextBlock>(card).Single(text => text.Name == "CardScheduledReset");
+                var apiLine = Descendants<TextBlock>(cards[1]).Single(text => text.Name == "CardGlobalReset");
+                Check(scheduledLine.IsVisible && scheduledLine.Text.StartsWith("自然 · 4天 16小时")
+                    && globalLine.IsVisible && globalLine.Text == groups[0].CardGlobalResetText && !apiLine.IsVisible,
+                    "the card visibly labels both times without adding a global row to the API card");
+                Capture(card, args, bar ? "flyout-bar-reset-times.png" : "flyout-ring-reset-times.png");
+                settings.DetailedTaskbar = bar;
+                strip.SelectDisplayedAccount(groups[0]);
+                var widgetBody = (Border)strip.Content;
+                var width = bar ? 200 : 44;
+                widgetBody.Background = new SolidColorBrush(Color.FromRgb(28, 30, 34));
+                widgetBody.Measure(new Size(width, 40));
+                widgetBody.Arrange(new Rect(0, 0, width, 40));
+                widgetBody.UpdateLayout();
+                var timer = (TextBlock)strip.FindName(bar ? "FullResetText" : "ResetText");
+                var compactMark = (AppIcon)strip.FindName("CompactGlobalResetIcon");
+                var detailedMark = (AppIcon)strip.FindName("DetailedResetIcon");
+                Check(bar ? timer.Text.StartsWith("全局 1h") && detailedMark.Kind == "globe"
+                    : timer.Text.StartsWith("1h") && compactMark.Visibility == Visibility.Visible
+                        && AutomationProperties.GetName(timer).StartsWith("全局 1h"),
+                    "a nearer global reset is counted down and marked in both widget layouts");
+                Capture(widgetBody, args, bar ? "widget-detailed-global-reset.png" : "widget-compact-global-reset.png");
+                reset.Update(forecast with { ExpectedAt = now.AddDays(6) }, now);
+                await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+                Check(timer.Text.StartsWith("4d16h") && globalLine.IsVisible
+                    && (bar ? detailedMark.Kind == "rotate-cw" : compactMark.Visibility == Visibility.Collapsed),
+                    "a nearer scheduled reset wins on the widget while both rows stay visible in the panel");
+                reset.Update(forecast, now);
+                await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
                 var tip = (ToolTip)card.ToolTip;
                 void MoveTo(FrameworkElement element, Point point)
                 {
@@ -93,8 +126,8 @@ internal static class AccountHoverSmoke
                     var upcoming = reset.UpcomingGlobalReset!;
                     reset.Update(forecast, forecast.ExpectedAt);
                     await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
-                    Check(!Text(tip).Contains(upcoming) && Text(tip).Contains(groups[0].ResetCardSummary),
-                        "a passed forecast disappears from the open tooltip without hiding reset card details");
+                    Check(!globalLine.IsVisible && !Text(tip).Contains(upcoming) && Text(tip).Contains(groups[0].ResetCardSummary),
+                        "a passed forecast disappears from the card and open tooltip without hiding reset card details");
                     reset.Update(forecast, now);
                 }
 
@@ -109,10 +142,11 @@ internal static class AccountHoverSmoke
                 Check(!apiText.Contains(groups[1].FocusWindow!.ResetText), "API expiry does not repeat underneath the balance");
                 if (!bar) Capture(apiTip, args, "taskbar-api-details.png");
             }
-            Console.WriteLine("PASS whole taskbar account cards share one tooltip across ring and bar layouts");
+            Console.WriteLine("PASS taskbar cards label both resets, widgets mark the earlier reset, and hover keeps both details");
         }
         finally
         {
+            settings.DetailedTaskbar = detailed;
             flyout.Close(); strip.Close(); SetCursorPos(previous.X, previous.Y);
             foreach (var group in groups) group.Dispose();
         }
@@ -120,12 +154,12 @@ internal static class AccountHoverSmoke
 
     private static Point Center(FrameworkElement element, Visual card) =>
         element.TransformToAncestor(card).Transform(new Point(element.ActualWidth / 2, element.ActualHeight / 2));
-    private static void Capture(ToolTip tip, string[] args, string name)
+    private static void Capture(FrameworkElement surface, string[] args, string name)
     {
         var index = Array.IndexOf(args, "--preview-dir");
         if (index < 0 || index + 1 >= args.Length) return;
         Directory.CreateDirectory(args[index + 1]);
-        ProductScreenshotSmoke.Capture(tip, args[index + 1], name);
+        ProductScreenshotSmoke.Capture(surface, args[index + 1], name);
     }
     private static async Task WaitFor(Func<bool> predicate, string message)
     {

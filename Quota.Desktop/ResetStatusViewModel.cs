@@ -11,6 +11,7 @@ public sealed class ResetStatusViewModel : Observable
     public string Label { get; private set; } = "";
     public string Tooltip { get; private set; } = "";
     public string? UpcomingGlobalReset { get; private set; }
+    internal DateTimeOffset? UpcomingGlobalResetAt { get; private set; }
     internal PromotionalReset? Current { get; private set; }
 
     internal bool Update(PromotionalReset? reset, DateTimeOffset? now = null)
@@ -21,12 +22,15 @@ public sealed class ResetStatusViewModel : Observable
                 : L.F("全局重置", "Global reset")
             : visible ? L.F("重置卡", "Banked") : "";
         var tooltip = reset is not null ? TitleOf(reset) + "\n" + Describe(reset) + "\n" + SourceName : L.T("通知中心");
+        var upcomingAt = reset is { Kind: PromotionalResetKind.Global, ExpectedAt: { } target } && target > (now ?? DateTimeOffset.UtcNow)
+            ? (DateTimeOffset?)target : null;
         var upcoming = reset is not { Kind: PromotionalResetKind.Global } ? null
             : reset.ExpectedAt is not { } expected ? L.F("全局重置预告 · 时间未定", "Global reset · Time not announced")
-            : expected > (now ?? DateTimeOffset.UtcNow) ? L.F("全局重置 · 预计 {0:MM-dd HH:mm}", "Global reset · Expected {0:MMM d HH:mm}", expected.ToLocalTime())
+            : upcomingAt is not null ? L.F("全局重置 · 预计 {0:MM-dd HH:mm}", "Global reset · Expected {0:MMM d HH:mm}", expected.ToLocalTime())
             : null;
         if ((visible, label, tooltip, reset, upcoming) == (Visible, Label, Tooltip, Current, UpcomingGlobalReset)) return false;
         (Visible, Label, Tooltip, UpcomingGlobalReset) = (visible, label, tooltip, upcoming);
+        UpcomingGlobalResetAt = upcomingAt;
         Current = reset;
         Raise("");
         return true;

@@ -5,7 +5,7 @@
    <Grid Height="66" Margin="0,3" ToolTip="{Binding MetricTooltip}">
     <Grid.ColumnDefinitions><ColumnDefinition Width="58"/><ColumnDefinition Width="10"/><ColumnDefinition/></Grid.ColumnDefinitions>
     <Grid Width="56" Height="56"><local:QuotaRing StrokeThickness="3" Value="{Binding FocusWindow.Value,Mode=OneWay}" Foreground="{Binding FocusWindow.Color}" Track="{DynamicResource Track}"/><TextBlock Text="{Binding FocusWindow.Percent,FallbackValue=—,TargetNullValue=—}" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center"/></Grid>
-    <StackPanel Grid.Column="2" VerticalAlignment="Center"><TextBlock Text="{Binding DisplayName}" FontSize="12" TextTrimming="CharacterEllipsis"/><TextBlock Text="{Binding FocusWindow.CompactResetText,FallbackValue=—,TargetNullValue=—}" FontSize="13" Foreground="{DynamicResource Muted}" Margin="0,5,0,0"/></StackPanel>
+    <StackPanel Grid.Column="2" VerticalAlignment="Center"><TextBlock Text="{Binding DisplayName}" FontSize="12" TextTrimming="CharacterEllipsis"/><TextBlock Text="{Binding LabeledWidgetResetText,FallbackValue=—,TargetNullValue=—}" FontSize="13" Foreground="{DynamicResource Muted}" Margin="0,5,0,0"/></StackPanel>
    </Grid>
   </DataTemplate>
   <DataTemplate x:Key="SimplifiedBarAccount">
@@ -13,7 +13,7 @@
     <Grid.RowDefinitions><RowDefinition Height="24"/><RowDefinition Height="14"/></Grid.RowDefinitions>
     <Grid><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
      <TextBlock Text="{Binding DisplayName}" FontSize="12" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
-     <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,10,0" ToolTip="{Binding ResetTimeTooltip}"><local:AppIcon Kind="rotate-cw" Width="12" Height="12" Foreground="{DynamicResource Muted}"/><TextBlock x:Name="InlineReset" Text="{Binding FocusWindow.CompactResetText,FallbackValue=—,TargetNullValue=—}" FontSize="11" Foreground="{DynamicResource Muted}" Margin="4,0,0,0" VerticalAlignment="Center"/></StackPanel>
+     <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,10,0" ToolTip="{Binding ResetTimeTooltip}"><local:AppIcon Kind="rotate-cw" Width="12" Height="12" Foreground="{DynamicResource Muted}"/><TextBlock x:Name="InlineReset" Text="{Binding LabeledWidgetResetText,FallbackValue=—,TargetNullValue=—}" FontSize="11" Foreground="{DynamicResource Muted}" Margin="4,0,0,0" VerticalAlignment="Center"/></StackPanel>
      <TextBlock x:Name="InlinePercent" Grid.Column="2" Text="{Binding FocusWindow.Percent,FallbackValue=—,TargetNullValue=—}" FontSize="13" VerticalAlignment="Center"/>
     </Grid>
     <ProgressBar Grid.Row="1" Value="{Binding FocusWindow.Value,Mode=OneWay}" Foreground="{Binding FocusWindow.Color}" Height="4"/>

@@ -51,7 +51,7 @@ Click the bell on the dashboard, widget, or tray menu to open the standalone **N
 
 Open **Notification settings** from the center to control global reset announcements, banked reset announcements, and reset-card expiry alerts separately. Muting announcements does not hide the current announcement, and clearing history does not change alert preferences.
 
-Hover over a Codex account to see any upcoming global reset alongside its normal reset time. The global reset is shown as a local-time estimate.
+When a global reset is announced, the taskbar flyout labels both the scheduled reset and the global reset estimate. The taskbar strip and simplified widget count down to the earlier one and identify a global reset with a globe or a “Global” label.
 
 Windows delivers low-quota, API grant and expiry, and reset-card expiry alerts. Select a system notification to open the app's Notification Center. If Windows suppresses banners, use the bell to see the history.
 

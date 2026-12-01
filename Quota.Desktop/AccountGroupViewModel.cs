@@ -26,6 +26,12 @@ public sealed class AccountGroupViewModel : Observable, IDisposable
     public string ResetInfoSummary => resetStatus?.UpcomingGlobalReset is { } global ? ResetCardSummary + Environment.NewLine + global : ResetCardSummary;
     public string? ResetTimeTooltip => resetStatus?.UpcomingGlobalReset is not { } global ? FocusWindow?.ResetTooltip
         : FocusWindow is { } window ? L.F("自然重置 · {0}", "Scheduled reset · {0}", window.ResetTooltip) + Environment.NewLine + global : global;
+    public string? CardGlobalResetText => resetStatus?.UpcomingGlobalReset is null ? null
+        : resetStatus.UpcomingGlobalResetAt is { } at ? L.F("全局 · 预计 {0:MM-dd HH:mm}", "Global · Est. {0:MM-dd HH:mm}", at.ToLocalTime())
+        : L.F("全局 · 时间未定", "Global · Time not announced");
+    public string CardScheduledResetText => resetStatus?.UpcomingGlobalReset is null
+        ? FocusWindow?.ResetText ?? "—"
+        : L.F("自然 · {0}", "Scheduled · {0}", FocusWindow?.ResetText ?? "—");
     public bool HasMetric => FocusWindow is not null;
     public string MetricTooltip => Identity + Environment.NewLine + SourceSummary + Environment.NewLine + ResetInfoSummary + Environment.NewLine + string.Join(Environment.NewLine, Buckets.SelectMany(bucket => bucket.Windows.Select(window => $"{bucket.Name} · {window.Label} · {window.RingCaption} {window.Percent} · {window.ResetText}"))) + (FocusWindow?.ApiCycleTooltip is { } allowance ? Environment.NewLine + allowance : "") + (Error is { } error ? Environment.NewLine + error : "");
 
@@ -36,7 +42,24 @@ public sealed class AccountGroupViewModel : Observable, IDisposable
     public bool IsApi => primary.Record.IsApi;
     public bool ShowCodexSwitch => !IsApi;
     public string DisplayName => IsApi ? "API · " + Name : Name;
-    public string? StripExpiry => IsApi ? "API " + (FocusWindow?.CompactResetText ?? "—") : FocusWindow?.CompactResetText;
+    public string? StripExpiry => IsApi ? "API " + (FocusWindow?.CompactResetText ?? "—") : WidgetResetText;
+    public string? WidgetResetText => FormatWidgetReset(includeSource: false);
+    public string? LabeledWidgetResetText => FormatWidgetReset(includeSource: true);
+    public bool WidgetShowsGlobalReset => EarlierGlobalReset(DateTimeOffset.UtcNow, FocusWindow) is not null;
+
+    private string? FormatWidgetReset(bool includeSource)
+    {
+        var focus = FocusWindow;
+        var now = DateTimeOffset.UtcNow;
+        if (EarlierGlobalReset(now, focus) is not { } global) return focus?.CompactResetText;
+        var countdown = WindowViewModel.CompactCountdown(global - now);
+        return includeSource ? L.F("全局 {0}", "Global {0}", countdown) : countdown;
+    }
+
+    // Only future times compete. Prefer the server's scheduled reset on a tie.
+    private DateTimeOffset? EarlierGlobalReset(DateTimeOffset now, WindowViewModel? focus)
+        => resetStatus?.UpcomingGlobalResetAt is { } global && global > now
+            && (focus?.ScheduledResetAt is not { } scheduled || scheduled <= now || global < scheduled) ? global : null;
     public string EditableName => sources.FirstOrDefault(source => source.Record.CustomName)?.Record.Name ?? sources.FirstOrDefault(source => source.Managed)?.Record.Name ?? primary.Record.Name;
     public string Initial => Name.Length > 0 ? StringInfo.GetNextTextElement(Name).ToUpperInvariant() : "C";
     public bool ShowDetails => primary.ShowDetails;
@@ -123,6 +146,13 @@ public sealed class AccountGroupViewModel : Observable, IDisposable
     private void ResetStatusChanged(object? sender, PropertyChangedEventArgs args)
     {
         Raise(nameof(ResetInfoSummary)); Raise(nameof(ResetTimeTooltip)); Raise(nameof(MetricTooltip));
+        RaiseResetLabels();
+    }
+
+    private void RaiseResetLabels()
+    {
+        Raise(nameof(CardGlobalResetText)); Raise(nameof(CardScheduledResetText));
+        Raise(nameof(StripExpiry)); Raise(nameof(WidgetResetText)); Raise(nameof(LabeledWidgetResetText)); Raise(nameof(WidgetShowsGlobalReset));
     }
 
     private void SourceChanged(object? sender, PropertyChangedEventArgs args)
@@ -131,7 +161,8 @@ public sealed class AccountGroupViewModel : Observable, IDisposable
         if (args.PropertyName == nameof(AccountViewModel.Updated))
         {
             foreach (var bucket in Buckets) bucket.UpdateClock();
-            Raise(nameof(Updated)); Raise(nameof(Status)); Raise(nameof(FlyoutStatus)); Raise(nameof(UpdatedTooltip)); Raise(nameof(MetricTooltip)); Raise(nameof(StripExpiry));
+            Raise(nameof(Updated)); Raise(nameof(Status)); Raise(nameof(FlyoutStatus)); Raise(nameof(UpdatedTooltip)); Raise(nameof(MetricTooltip));
+            RaiseResetLabels();
             return;
         }
         if (args.PropertyName is nameof(AccountViewModel.Identity) or nameof(AccountViewModel.Status) or nameof(AccountViewModel.Name) or nameof(AccountViewModel.ShowDetails)) Refresh();
@@ -159,8 +190,9 @@ public sealed class AccountGroupViewModel : Observable, IDisposable
             nameof(FlyoutIdentity), nameof(ShowFlyoutBucketNames), nameof(FlyoutStatus),
             nameof(SourceSummary), nameof(SourceTooltip), nameof(Plan), nameof(IsRefreshing), nameof(HasError),
             nameof(Error), nameof(NoSnapshot), nameof(Blocked), nameof(BlockMessage), nameof(HasLowQuota), nameof(IsCurrent), nameof(CanSwitch),
-            nameof(Updated), nameof(UpdatedTooltip), nameof(StatusColor), nameof(Status), nameof(FocusWindow), nameof(FocusCaption), nameof(HasMetric), nameof(MetricTooltip), nameof(ActionHint), nameof(ResetCardSummary), nameof(ResetInfoSummary), nameof(ResetTimeTooltip), nameof(StripExpiry)
+            nameof(Updated), nameof(UpdatedTooltip), nameof(StatusColor), nameof(Status), nameof(FocusWindow), nameof(FocusCaption), nameof(HasMetric), nameof(MetricTooltip), nameof(ActionHint), nameof(ResetCardSummary), nameof(ResetInfoSummary), nameof(ResetTimeTooltip)
         }) Raise(property);
+        RaiseResetLabels();
     }
 
     private static AccountViewModel Best(IEnumerable<AccountViewModel> candidates)
