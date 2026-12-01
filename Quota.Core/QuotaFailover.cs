@@ -24,13 +24,15 @@ public static class QuotaFailover
             ? windows.Min(window => window.Remaining) : null;
     }
 
-    public static double? Available(UsageSnapshot current, UsageSnapshot alternative, DateTimeOffset now, TimeSpan maxAge)
+    public static bool IsDifferentAccount(UsageSnapshot current, UsageSnapshot alternative)
     {
         // Multiple credential sources can represent one account. Require evidence of a different identity.
         var idsKnown = !string.IsNullOrWhiteSpace(current.AccountId) && !string.IsNullOrWhiteSpace(alternative.AccountId);
         var emailsKnown = !string.IsNullOrWhiteSpace(current.Email) && !string.IsNullOrWhiteSpace(alternative.Email);
-        if ((!idsKnown && !emailsKnown) || (idsKnown && current.AccountId == alternative.AccountId)
-            || (emailsKnown && string.Equals(current.Email!.Trim(), alternative.Email!.Trim(), StringComparison.OrdinalIgnoreCase))) return null;
-        return Capacity(alternative, now, maxAge);
+        return (idsKnown || emailsKnown) && !(idsKnown && current.AccountId == alternative.AccountId)
+            && !(emailsKnown && string.Equals(current.Email!.Trim(), alternative.Email!.Trim(), StringComparison.OrdinalIgnoreCase));
     }
+
+    public static double? Available(UsageSnapshot current, UsageSnapshot alternative, DateTimeOffset now, TimeSpan maxAge)
+        => IsDifferentAccount(current, alternative) ? Capacity(alternative, now, maxAge) : null;
 }

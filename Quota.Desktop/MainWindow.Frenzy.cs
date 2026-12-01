@@ -26,7 +26,9 @@ public partial class MainWindow
     private bool frenzyQuotaBlocked, frenzySawExhaustion, frenzyContinuing, frenzyManagedQuotaBlock, frenzyPausingWork;
     private bool frenzyAllLanded;
     private CancellationTokenSource? frenzyContinuationScope;
-    private Func<CancellationToken, Task<bool>> exitCodexForFrenzy = CodexDesktopRestart.ExitDesktopAsync;
+    private Task frenzyContinuationTask = Task.CompletedTask;
+    private bool frenzyInterruptingForRotation, frenzyNeedsResetHandoff;
+    private Func<CancellationToken, Task<CodexExitOutcome>> exitCodexForFrenzy = CodexDesktopRestart.ExitDesktopWorkAsync;
     private string? frenzyTaskAlert;
     private Window? frenzyDialog;
     private static readonly TimeSpan FrenzyQuotaAge = TimeSpan.FromMinutes(3);
@@ -73,7 +75,7 @@ public partial class MainWindow
 
     private void TickFrenzyDeadline(DateTimeOffset now)
     {
-        if (frenzy is not { } watch || frenzyAllLanded || now <= watch.EndsAt) return;
+        if (frenzy is not { } watch || watch.AllAccountsLanded || now <= watch.EndsAt) return;
         StopFrenzy();
         var message = L.F("监听窗口已结束，未能确认所有账号的活动重置。未改变正在执行的任务。", "The watch window ended without confirming a reset on every account. Running work was left alone.");
         ShowResetNotice("frenzy/timeout", L.F("狂暴模式已停止", "Frenzy stopped"), message, "flame", CodexStatusViewModel.WarningColor);
@@ -82,18 +84,22 @@ public partial class MainWindow
     private void ObserveFrenzyQuota(AccountViewModel source, UsageSnapshot reading)
     {
         if (frenzy is not { } watch || !watch.Contains(reading.AccountId)
-            || !(source.Record.IsCurrent && reading.AccountId == frenzyExpectedCurrent || frenzyProfiles.GetValueOrDefault(source.Record.Id) == reading.AccountId)) return;
+            || source.Record.IsCurrent && reading.AccountId != frenzyExpectedCurrent) return;
         if (!watch.Observe(reading)) return;
+        if (reading.AccountId == frenzyExpectedCurrent) nextAutomaticRestart = default;
         var name = visibleAccounts.FirstOrDefault(group => group.Sources.Contains(source))?.DisplayName ?? source.Name;
         ShowResetNotice("frenzy/landed/" + reading.AccountId, L.F("{0} · 本机观察到活动重置", "{0} · Local reset observed", name),
             L.F("额度在自然重置之前恢复。此账号退出本轮轮换。", "Quota recovered before its scheduled refresh. This account leaves the rotation."),
             "flame", CodexStatusViewModel.SuccessColor);
         UpdateFrenzyPresentation();
+        // A final live reading takes priority over unrelated refreshes and continuation.
+        // If a restart is in flight, its finally block completes the pause after it returns.
+        if (watch.AllAccountsLanded && !switching) _ = CheckFrenzyCompletionAsync(watch);
     }
 
     private void ObserveFrenzyActivity(CodexActivitySnapshot observed)
     {
-        if (frenzy is null || switching || frenzyContinuing || frenzyPausingWork) return;
+        if (frenzy is null || frenzyAllLanded || switching || frenzyContinuing || frenzyPausingWork) return;
         if (frenzyTurn is null)
         {
             var working = observed.Turns.Where(turn => turn.Kind == CodexActivityKind.Working && turn.StartedAt > frenzyFollowSince)
@@ -102,6 +108,8 @@ public partial class MainWindow
             return;
         }
         var latest = observed.Turns.FirstOrDefault(turn => turn.ThreadId == frenzyTurn.ThreadId);
+        if (frenzyNeedsResetHandoff && observed.Kind != CodexActivityKind.Offline
+            && (latest is null || latest.StartedAt <= frenzyFollowSince)) return;
         if (latest is null && observed.Kind != CodexActivityKind.Offline) return;
         if (latest is { } next && next.StartedAt > frenzyTurn.StartedAt && next.Kind == CodexActivityKind.Working)
         {
@@ -131,6 +139,7 @@ public partial class MainWindow
         frenzyTurn = turn;
         frenzyQuotaBlocked = turn.QuotaBlocked;
         frenzyManagedQuotaBlock = false;
+        frenzyNeedsResetHandoff = false;
         frenzySawExhaustion = false;
         frenzyTaskAlert = null;
         UpdateFrenzyPresentation();
@@ -142,7 +151,7 @@ public partial class MainWindow
         if (frenzy is null || frenzyTurn is not { } turn) return;
         frenzyTurn = null;
         frenzyFollowSince = DateTimeOffset.UtcNow;
-        frenzyQuotaBlocked = frenzySawExhaustion = frenzyManagedQuotaBlock = false;
+        frenzyQuotaBlocked = frenzySawExhaustion = frenzyManagedQuotaBlock = frenzyNeedsResetHandoff = false;
         var title = completed ? L.F("狂暴模式 · 任务已完成", "Frenzy · Task finished") :
             L.F("狂暴模式 · 任务已中止", "Frenzy · Task stopped");
         var detail = needsInput
@@ -154,35 +163,45 @@ public partial class MainWindow
         ShowResetNotice("frenzy/turn/" + turn.ThreadId, title, detail, "flame", CodexStatusViewModel.ErrorColor, redBorder: true, urgent: true);
     }
 
-    private bool SameWatch(FrenzyWatch watch) => ReferenceEquals(watch, frenzy) && !frenzyAllLanded && !exiting && DateTimeOffset.UtcNow <= watch.EndsAt;
+    private bool SameWatch(FrenzyWatch watch) => ReferenceEquals(watch, frenzy) && !watch.AllAccountsLanded && !exiting && DateTimeOffset.UtcNow <= watch.EndsAt;
 
     private async Task<bool> CheckFrenzyCompletionAsync(FrenzyWatch watch)
     {
-        if (frenzyAllLanded) return true;
-        var ids = frenzyProfiles.Values.Append(frenzyExpectedCurrent!).ToArray();
-        if (!watch.AllLanded(ids)) return false;
+        if (!ReferenceEquals(watch, frenzy) || frenzyAllLanded) return true;
+        if (!watch.AllAccountsLanded) return false;
         var stop = settings.FrenzyStopOnReset;
         var pause = settings.FrenzyPauseOnReset;
         frenzyAllLanded = true;
         if (stop) StopFrenzy();
         else UpdateFrenzyPresentation();
+        var detail = stop ? L.F("狂暴模式已自动关闭。", "Frenzy turned off automatically.")
+            : L.F("狂暴模式保持开启，本轮不再派发任务。", "Frenzy stays on; no more turns will be started for this reset.");
+        if (pause)
+        {
+            frenzyPausingWork = true;
+            var result = CodexExitOutcome.DesktopStillRunning;
+            try
+            {
+                frenzyContinuationScope?.Cancel();
+                await frenzyContinuationTask;
+                result = await exitCodexForFrenzy(lifetime.Token);
+            }
+            catch (OperationCanceledException) when (exiting) { return true; }
+            catch (Exception error) when (error is System.ComponentModel.Win32Exception or InvalidOperationException) { }
+            finally { frenzyPausingWork = false; }
+            if (result != CodexExitOutcome.Stopped)
+            {
+                var remaining = result == CodexExitOutcome.OtherSessionDetected
+                    ? L.F("桌面端已退出，续跑已停止，但仍检测到 Codex 进程。请检查独立命令行会话，手动暂停剩余任务。", "The desktop app exited and managed continuation stopped, but a Codex process remains. Check independent CLI sessions and pause remaining tasks there.")
+                    : L.F("Codex 桌面端未能正常退出。请返回 Codex 手动暂停仍在运行的任务。", "The Codex desktop app did not quit normally. Open Codex and pause any tasks still running.");
+                ShowResetNotice("frenzy/pause-incomplete", L.F("全部账号已到账 · 请检查剩余任务", "All accounts reset · Check remaining tasks"),
+                    remaining, "activity", CodexStatusViewModel.ErrorColor, redBorder: true, urgent: true);
+                return true;
+            }
+            detail += " " + L.F("桌面任务与续跑已停止。可重新打开原会话继续。", "Desktop work and managed continuation stopped. Reopen the original chat to continue.");
+        }
         ShowResetNotice("frenzy/all-landed", L.F("所有参与账号均已重置", "All participating accounts reset"),
-            (stop ? L.F("狂暴模式已自动关闭。", "Frenzy turned off automatically.")
-                : L.F("狂暴模式保持开启，已停止本轮续跑。", "Frenzy stays on; no more turns will be started for this reset."))
-            + (pause ? " " + L.F("将停止本轮续跑并退出 Codex 桌面端。", "Stopping managed continuation and quitting the Codex desktop app.") : ""),
-            "flame", CodexStatusViewModel.SuccessColor);
-        if (!pause) return true;
-        frenzyPausingWork = true;
-        frenzyContinuationScope?.Cancel();
-        var exited = false;
-        try { exited = await exitCodexForFrenzy(lifetime.Token); }
-        catch (OperationCanceledException) when (exiting) { return true; }
-        catch (Exception error) when (error is System.ComponentModel.Win32Exception or InvalidOperationException) { }
-        finally { frenzyPausingWork = false; }
-        if (!exited)
-            ShowResetNotice("frenzy/pause-incomplete", L.F("部分 Codex 任务可能仍在运行", "Codex work may still be running"),
-                L.F("桌面端未能正常退出，或有独立命令行会话。请在 Codex 中暂停剩余任务。", "The desktop app did not quit normally, or a separate CLI session is still open. Pause remaining work in Codex."),
-                "activity", CodexStatusViewModel.ErrorColor, redBorder: true);
+            detail, "flame", CodexStatusViewModel.SuccessColor);
         return true;
     }
 
@@ -190,7 +209,7 @@ public partial class MainWindow
     {
         if (frenzy is not { } watch || demo || switching || refreshing || loggingIn || exiting
             || accountRefreshes.Count != 0 || appUpdateState.Phase == "installing") return;
-        if (await CheckFrenzyCompletionAsync(watch) || frenzyContinuing) return;
+        if (await CheckFrenzyCompletionAsync(watch)) return;
         TickFrenzyDeadline(DateTimeOffset.UtcNow);
         if (!SameWatch(watch)) return;
         var current = accounts.FirstOrDefault(source => source.Record.IsCurrent);
@@ -203,44 +222,56 @@ public partial class MainWindow
                 "flame", CodexStatusViewModel.WarningColor);
             return;
         }
-        if (!frenzyQuotaBlocked || frenzyTurn is not { } blocked || DateTimeOffset.UtcNow < nextAutomaticRestart) return;
+        var rotate = watch.HasLanded(currentId);
+        if ((!rotate && (!frenzyQuotaBlocked || frenzyTurn is null || frenzyContinuing)) || DateTimeOffset.UtcNow < nextAutomaticRestart) return;
         var now = DateTimeOffset.UtcNow;
         var exhausted = QuotaFailover.IsExhausted(usage, now, FrenzyQuotaAge);
         if (exhausted) frenzySawExhaustion = true;
         // If a model-specific limit blocked this task while the main quota still has room, don't blindly retry it.
         var canUseCurrent = frenzySawExhaustion && CanUseFrenzyAccount(watch, currentId, usage);
-        if (!exhausted && !canUseCurrent && !watch.HasLanded(currentId)) return;
+        if (!exhausted && !canUseCurrent && !rotate) return;
+        bool Eligible(string expected, UsageSnapshot alternative) => alternative.AccountId == expected && !watch.HasLanded(expected)
+            && QuotaFailover.IsDifferentAccount(usage, alternative)
+            && (CanUseFrenzyAccount(watch, expected, alternative)
+                || rotate && QuotaFailover.IsExhausted(alternative, DateTimeOffset.UtcNow, FrenzyQuotaAge));
         var candidates = frenzyProfiles.Keys.Select(id => accounts.FirstOrDefault(source => source.Record.Id == id)).OfType<AccountViewModel>()
             .Where(source => source.Managed && frenzyProfiles.TryGetValue(source.Record.Id, out var expected)
-            && FreshSnapshot(source) is { } alternative && CanUseFrenzyAccount(watch, expected, alternative)
-            && QuotaFailover.Available(usage, alternative, now, FrenzyQuotaAge) is not null).ToArray();
+                && FreshSnapshot(source) is { } alternative && Eligible(expected, alternative))
+            .OrderBy(source => QuotaFailover.IsExhausted(source.Snapshot!, now, FrenzyQuotaAge)).ToArray();
         if (!canUseCurrent && candidates.Length == 0) return;
 
-        string? handoffAccount = null;
+        string? handoffAccount = null, resumeThread = null;
         switching = true;
         try
         {
             var latest = await ReadFrenzyActivityAsync(lifetime.Token);
             if (!SameWatch(watch)) return;
-            if (!HandoffSafe(latest, blocked)) return;
+            if (!PlanFrenzyHandoff(latest, rotate, out resumeThread)) return;
             if (canUseCurrent) handoffAccount = currentId;
             else foreach (var target in candidates)
             {
                 await RefreshAccountTrackedAsync(cli, target);
                 if (!SameWatch(watch) || !accounts.Contains(target)) return;
                 var targetId = frenzyProfiles.GetValueOrDefault(target.Record.Id);
-                if (targetId is null || FreshSnapshot(target) is not { } verified || !CanUseFrenzyAccount(watch, targetId, verified)) continue;
+                if (targetId is null || FreshSnapshot(target) is not { } verified || !Eligible(targetId, verified)) continue;
+                if (rotate && frenzyContinuationScope is { } running)
+                {
+                    frenzyInterruptingForRotation = true;
+                    try { running.Cancel(); await frenzyContinuationTask; }
+                    finally { frenzyInterruptingForRotation = false; }
+                    if (!SameWatch(watch)) return;
+                }
                 var transfer = SidebarTransfer(currentId, targetId);
                 var committed = false;
                 var outcome = await restartCodex(async token =>
                 {
                     var beforeClose = await ReadFrenzyActivityAsync(token);
-                    if (!SameWatch(watch) || !HandoffSafe(beforeClose, blocked))
+                    if (!SameWatch(watch) || !PlanFrenzyHandoff(beforeClose, rotate, out resumeThread))
                         throw new OperationCanceledException();
-                    return blocked.ThreadId;
+                    return resumeThread;
                 }, async token =>
                 {
-                    if (!SameWatch(watch) || !accounts.Contains(target) || !CanUseFrenzyAccount(watch, targetId, verified)
+                    if (!SameWatch(watch) || !accounts.Contains(target) || !Eligible(targetId, verified)
                         || (!watch.HasLanded(currentId) && !QuotaFailover.IsExhausted(usage, DateTimeOffset.UtcNow, FrenzyQuotaAge))) return;
                     await new AccountSwitcher(store).CommitVerifiedAsync(target.Record, verified, token, currentId);
                     frenzyExpectedCurrent = targetId;
@@ -254,7 +285,17 @@ public partial class MainWindow
                     ReportAutomaticSwitchFailure(L.F("Codex 未能正常退出，未更改登录。请在桌面端继续。", "Codex did not close cleanly. The login is unchanged; continue from the desktop."));
                     return;
                 }
-                if (committed) handoffAccount = targetId;
+                if (committed && outcome != CodexRestartOutcome.SwitchedWhileOffline && resumeThread is not null)
+                {
+                    if (CanUseFrenzyAccount(watch, targetId, verified)) handoffAccount = targetId;
+                    else
+                    {
+                        // The last unreset login can itself be exhausted. Park there without spending reset quota.
+                        frenzyQuotaBlocked = frenzySawExhaustion = frenzyNeedsResetHandoff = true;
+                        frenzyFollowSince = DateTimeOffset.UtcNow;
+                        UpdateFrenzyPresentation();
+                    }
+                }
                 break;
             }
         }
@@ -265,21 +306,42 @@ public partial class MainWindow
             ReportAutomaticSwitchFailure(L.F("未能完成账号切换。请在 Codex 中核对登录与原会话。", "Could not finish switching. Verify the login and original chat in Codex."));
             return;
         }
-        finally { switching = false; }
-        if (handoffAccount is { } verifiedAccount && SameWatch(watch)) _ = RunFrenzyTurnAsync(cli, watch, verifiedAccount, blocked.ThreadId);
+        finally
+        {
+            switching = false;
+            if (watch.AllAccountsLanded) await CheckFrenzyCompletionAsync(watch);
+        }
+        if (handoffAccount is { } verifiedAccount && resumeThread is not null && SameWatch(watch))
+            frenzyContinuationTask = RunFrenzyTurnAsync(cli, watch, verifiedAccount, resumeThread);
     }
 
     private bool CanUseFrenzyAccount(FrenzyWatch watch, string identity, UsageSnapshot snapshot)
         => snapshot.AccountId == identity && !watch.HasLanded(identity)
             && QuotaFailover.Capacity(snapshot, DateTimeOffset.UtcNow, FrenzyQuotaAge) is not null;
 
-    private bool HandoffSafe(CodexActivitySnapshot observed, CodexObservedTurn blocked)
+    // A reset can transfer our live turn, or switch an idle desktop without dispatching a turn.
+    // Never interrupt a second chat or carry a pending approval across logins.
+    private bool PlanFrenzyHandoff(CodexActivitySnapshot observed, bool rotate, out string? resumeThread)
     {
-        if (observed.Kind is CodexActivityKind.Offline or CodexActivityKind.Unknown || observed.Waiting > 0
-            || observed.Turns.Any(turn => turn.Kind is CodexActivityKind.Working or CodexActivityKind.NeedsInput)) return false;
-        var latest = observed.Turns.FirstOrDefault(turn => turn.ThreadId == blocked.ThreadId);
-        if (latest is { Kind: CodexActivityKind.Error, QuotaBlocked: true }) return true;
-        return frenzyManagedQuotaBlock && (latest is null || latest.StartedAt <= frenzyFollowSince);
+        resumeThread = null;
+        if (observed.Kind == CodexActivityKind.Offline) return rotate;
+        if (observed.Kind is CodexActivityKind.Unknown or CodexActivityKind.NeedsInput || observed.Waiting > 0
+            || observed.Turns.Any(turn => turn.Kind == CodexActivityKind.NeedsInput)) return false;
+        var followed = frenzyTurn;
+        var latest = observed.Turns.FirstOrDefault(turn => turn.ThreadId == followed?.ThreadId);
+        var working = observed.Turns.Where(turn => turn.Kind == CodexActivityKind.Working).ToArray();
+        if (working.Length != 0 || observed.Running > 0 || observed.Kind == CodexActivityKind.Working)
+        {
+            if (!rotate || observed.Running > 1 || working.Length != 1 || followed is null || working[0] != latest) return false;
+            if (!frenzyContinuing && !(frenzyNeedsResetHandoff && latest.StartedAt <= frenzyFollowSince)
+                && (latest.TurnId != followed.TurnId || latest.StartedAt != followed.StartedAt)) return false;
+            resumeThread = followed.ThreadId;
+            return true;
+        }
+        if (followed is not null && (latest is { Kind: CodexActivityKind.Error, QuotaBlocked: true }
+            || (frenzyManagedQuotaBlock || frenzyNeedsResetHandoff) && (latest is null || latest.StartedAt <= frenzyFollowSince)))
+            resumeThread = followed.ThreadId;
+        return rotate || resumeThread is not null;
     }
 
     private async Task RunFrenzyTurnAsync(string cli, FrenzyWatch watch, string identity, string threadId)
@@ -288,14 +350,16 @@ public partial class MainWindow
         frenzyFollowSince = DateTimeOffset.UtcNow;
         using var scope = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
         frenzyContinuationScope = scope;
-        frenzyQuotaBlocked = frenzySawExhaustion = false;
+        frenzyQuotaBlocked = frenzySawExhaustion = frenzyNeedsResetHandoff = false;
         UpdateFrenzyPresentation();
         CodexContinuationOutcome outcome;
+        var declinedAfterReset = false;
         try
         {
             outcome = await continueCodex(cli, identity, threadId, ContinuationPrompt, reading =>
             {
                 ObserveFrenzyQuota(accounts.First(source => source.Record.IsCurrent), reading);
+                declinedAfterReset = watch.HasLanded(identity);
                 return SameWatch(watch) && CanUseFrenzyAccount(watch, identity, reading);
             }, scope.Token);
         }
@@ -304,7 +368,15 @@ public partial class MainWindow
         { outcome = CodexContinuationOutcome.Unavailable; }
         finally { frenzyContinuing = false; frenzyContinuationScope = null; }
         if (exiting || !ReferenceEquals(frenzy, watch) || frenzyAllLanded && settings.FrenzyPauseOnReset) return;
-        if (outcome == CodexContinuationOutcome.QuotaBlocked)
+        if ((frenzyInterruptingForRotation && outcome == CodexContinuationOutcome.Interrupted
+            || declinedAfterReset && outcome == CodexContinuationOutcome.Unavailable) && !watch.AllAccountsLanded)
+        {
+            frenzyNeedsResetHandoff = true;
+            frenzyFollowSince = DateTimeOffset.UtcNow;
+            UpdateFrenzyPresentation();
+            if (declinedAfterReset && !switching) _ = RefreshQuotasAsync(unsyncedOnly: false, frenzyOnly: true);
+        }
+        else if (outcome == CodexContinuationOutcome.QuotaBlocked)
         {
             if (frenzyAllLanded) { FinishFrenzyTurn(completed: false); return; }
             frenzyManagedQuotaBlock = true;
@@ -318,7 +390,7 @@ public partial class MainWindow
     private void StopFrenzy()
     {
         frenzy = null; frenzyTurn = null; frenzyProfiles.Clear(); frenzyExpectedCurrent = null;
-        frenzyQuotaBlocked = frenzySawExhaustion = frenzyManagedQuotaBlock = false; frenzyTaskAlert = null;
+        frenzyQuotaBlocked = frenzySawExhaustion = frenzyManagedQuotaBlock = frenzyNeedsResetHandoff = false; frenzyTaskAlert = null;
         UpdateFrenzyPresentation();
         UpdateCodexStatus();
         frenzyDialog?.Close();
@@ -328,6 +400,7 @@ public partial class MainWindow
     private void UpdateFrenzyPresentation()
     {
         var mode = frenzy is not null && frenzyAllLanded ? L.F("全部到账", "All accounts reset")
+            : frenzy?.HasLanded(frenzyExpectedCurrent) == true ? L.F("当前账号已到账，等待换号", "Current account reset · waiting to switch")
             : frenzyTaskAlert is not null ? L.F("任务待查看", "Review task")
             : frenzyContinuing && frenzy is not null ? L.F("续跑中", "Continuing")
             : frenzyQuotaBlocked ? L.F("等待可用额度", "Waiting for quota")

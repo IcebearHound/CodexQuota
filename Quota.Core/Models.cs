@@ -138,7 +138,7 @@ public sealed class WidgetSettings
     public string? LastPromotionalResetNotice { get; set; }
     public string? LastBankedResetNotice { get; set; }
     public bool FrenzyStopOnReset { get; set; } = true;
-    public bool FrenzyPauseOnReset { get; set; }
+    public bool FrenzyPauseOnReset { get; set; } = true;
     public bool PromotionalPopups { get; set; }
     public bool NotifyGlobalReset { get; set; } = true;
     public bool NotifyBankedReset { get; set; } = true;

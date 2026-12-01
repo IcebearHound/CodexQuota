@@ -100,6 +100,109 @@ internal static class SwitchingSmoke
         Console.WriteLine("PASS duplicate refresh callers share completion and switches leave no pending refresh trackers");
         await CheckAutomaticSwitch(main, store, accounts, current);
         await CheckFrenzyNaturalRenewal(main, store, accounts);
+        await CheckFrenzyResetRotation(main, store, accounts);
+    }
+
+    private static async Task CheckFrenzyResetRotation(MainWindow main, AccountStore store, ObservableCollection<AccountViewModel> accounts)
+    {
+        var home = AccountSwitcher.CurrentHome;
+        var now = DateTimeOffset.UtcNow;
+        var next = new AccountViewModel(new() { Name = "Next unreset account" });
+        var last = new AccountViewModel(new() { Name = "Last unreset account" });
+        var settings = (WidgetSettings)Field("settings").GetValue(main)!;
+        var saved = new[] { "restartCodex", "frenzyActivityReader", "continueCodex", "exitCodexForFrenzy" }
+            .ToDictionary(name => name, name => Field(name).GetValue(main));
+        var watch = new FrenzyWatch(new("rollout", PromotionalResetKind.Global, now.AddMinutes(-5), now.AddMinutes(30), null), now, ["a", "b", "c"]);
+        var thread = new CodexObservedTurn(Guid.NewGuid().ToString(), "running", now.AddMinutes(-1), now, CodexActivityKind.Working, false);
+        var observed = new CodexActivitySnapshot(CodexActivityKind.Working, Running: 1) { Turns = [thread] };
+        var switches = new List<string?>();
+        var resumes = new List<string>();
+        var interrupted = 0;
+        var exits = 0;
+        try
+        {
+            foreach (var (vm, id) in new[] { (next, "b"), (last, "c") })
+            {
+                var path = store.CreateProfile(vm.Record.Id);
+                WriteAuthentication(path, id);
+                File.WriteAllText(Path.Combine(path, ".quota-test-scenario"), "switch-race");
+                Quota(path, id == "c" ? 100 : 65, 3);
+                accounts.Add(vm);
+                ((Dictionary<string, string>)Field("frenzyProfiles").GetValue(main)!).Add(vm.Record.Id, id);
+            }
+            WriteAuthentication(home, "a"); Quota(home, 50, 3);
+            settings.SyncSidebarProjectGroups = false;
+            Check(settings.FrenzyPauseOnReset, "A fresh install pauses by default");
+            Field("frenzy").SetValue(main, watch);
+            Field("frenzyAllLanded").SetValue(main, false);
+            Field("frenzyExpectedCurrent").SetValue(main, "a");
+            Field("nextAutomaticRestart").SetValue(main, default(DateTimeOffset));
+            Call("FollowFrenzyTurn", thread);
+            Field("frenzyActivityReader").SetValue(main, (Func<CancellationToken, Task<CodexActivitySnapshot>>)(_ => Task.FromResult(observed)));
+            Field("restartCodex").SetValue(main,
+                (Func<Func<CancellationToken, Task<string?>>?, Func<CancellationToken, Task>?, bool, CancellationToken, Task<CodexRestartOutcome>>)Restart);
+            Field("continueCodex").SetValue(main, (Func<string, string, string, string, Func<UsageSnapshot, bool>, CancellationToken, Task<CodexContinuationOutcome>>)Resume);
+            Field("exitCodexForFrenzy").SetValue(main, (Func<CancellationToken, Task<CodexExitOutcome>>)(_ =>
+            {
+                Check(interrupted == 2, "Managed work has stopped before desktop exit");
+                exits++; return Task.FromResult(CodexExitOutcome.OtherSessionDetected);
+            }));
+            await Refresh();
+            Check(switches.Count == 0, "An announcement alone never switches or pauses");
+            Quota(home, 0, 5);
+            observed = observed with { Waiting = 1 };
+            await Refresh();
+            Check(watch.HasLanded("a") && switches.Count == 0 && exits == 0, "Leave pending input alone");
+            observed = observed with { Waiting = 0 };
+            await Refresh();
+            Check(switches.SequenceEqual(["b"]) && resumes.SequenceEqual(["b"]) && exits == 0, "Active A resets: switch and resume on B before exhaustion");
+            Quota(home, 0, 5); Quota(store.ProfilePath(next.Record.Id), 0, 5);
+            await Refresh();
+            Check(switches.SequenceEqual(["b", "c"]) && resumes.SequenceEqual(["b"]) && interrupted == 1 && exits == 0,
+                "B resets during managed work: interrupt it and park on the unreset, exhausted C without dispatching");
+            observed = new(CodexActivityKind.Idle);
+            Quota(home, 65, 3); Quota(store.ProfilePath(last.Record.Id), 65, 3);
+            await Refresh();
+            Check(resumes.SequenceEqual(["b", "c"]) && switches.Count == 2, "C regains usable quota and resumes without another restart");
+            Quota(home, 0, 5); Quota(store.ProfilePath(last.Record.Id), 0, 5);
+            await Refresh();
+            await WaitFor(() => exits == 1, "last delivery pauses all desktop work");
+            await Refresh();
+            Check(watch.AllAccountsLanded && interrupted == 2 && exits == 1 && resumes.Count == 2 && switches.Count == 2
+                && main.Inbox.Entries.Any(entry => entry.Title == "All accounts reset · Check remaining tasks" && entry.Detail.Contains("independent CLI")),
+                "Final delivery takes precedence over rotation; remaining CLI gets an actionable warning");
+            Console.WriteLine("PASS staggered A → B → C handoff, running continuation interruption, one final desktop pause and independent CLI warning");
+        }
+        finally
+        {
+            Call("StopFrenzy");
+            foreach (var pair in saved) Field(pair.Key).SetValue(main, pair.Value);
+            settings.SyncSidebarProjectGroups = true;
+            foreach (var vm in new[] { next, last }) { accounts.Remove(vm); store.DeleteProfile(vm.Record.Id); }
+        }
+
+        object? Call(string name, params object?[] args) => typeof(MainWindow).GetMethod(name, BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(main, args);
+        Task Refresh() => (Task)Call("RefreshAllAsync")!;
+        void Quota(string path, int used, int hours)
+        {
+            File.WriteAllText(Path.Combine(path, ".quota-test-used-percent"), used.ToString());
+            File.WriteAllText(Path.Combine(path, ".quota-test-resets-at"), now.AddHours(hours).ToUnixTimeSeconds().ToString());
+        }
+        async Task<CodexRestartOutcome> Restart(Func<CancellationToken, Task<string?>>? capture, Func<CancellationToken, Task>? commit, bool force, CancellationToken token)
+        {
+            Check(!force && await capture!(token) == thread.ThreadId, "Only transfer the followed chat");
+            await commit!(token);
+            switches.Add(ReadAccount(home));
+            return CodexRestartOutcome.SessionRequested;
+        }
+        async Task<CodexContinuationOutcome> Resume(string cli, string account, string threadId, string prompt, Func<UsageSnapshot, bool> canStart, CancellationToken token)
+        {
+            Check(threadId == thread.ThreadId && prompt == "继续", "Resume the original task");
+            resumes.Add(account);
+            try { await Task.Delay(Timeout.Infinite, token); }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { interrupted++; }
+            return CodexContinuationOutcome.Interrupted;
+        }
     }
 
     private static async Task CheckFrenzyNaturalRenewal(MainWindow main, AccountStore store, ObservableCollection<AccountViewModel> accounts)

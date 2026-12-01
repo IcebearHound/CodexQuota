@@ -8,6 +8,7 @@ using System.Xml.Linq;
 namespace Quota.Core;
 
 public enum CodexRestartOutcome { Unavailable, StillRunning, SwitchedWhileOffline, Restarted, SessionRequested, SessionUnavailable }
+public enum CodexExitOutcome { Stopped, DesktopStillRunning, OtherSessionDetected }
 
 public static class CodexDesktopRestart
 {
@@ -17,6 +18,9 @@ public static class CodexDesktopRestart
         => await RestartWithSessionAsync(null, null, allowForce: true, cancellationToken) == CodexRestartOutcome.Restarted;
 
     public static async Task<bool> ExitDesktopAsync(CancellationToken cancellationToken)
+        => await ExitDesktopWorkAsync(cancellationToken) == CodexExitOutcome.Stopped;
+
+    public static async Task<CodexExitOutcome> ExitDesktopWorkAsync(CancellationToken cancellationToken)
     {
         var processes = Process.GetProcessesByName("ChatGPT").Concat(Process.GetProcessesByName("Codex")).ToArray();
         try
@@ -27,8 +31,8 @@ public static class CodexDesktopRestart
                 try { return IsDesktopExecutable(process.MainModule?.FileName); }
                 catch (Exception error) when (error is Win32Exception or InvalidOperationException) { return false; }
             }).ToArray();
-            if (targets.Length != 0 && !await CloseAsync(targets, allowForce: false, cancellationToken)) return false;
-            return !CodexProcessMonitor.Read().Found;
+            if (targets.Length != 0 && !await CloseAsync(targets, allowForce: false, cancellationToken)) return CodexExitOutcome.DesktopStillRunning;
+            return CodexProcessMonitor.Read().Found ? CodexExitOutcome.OtherSessionDetected : CodexExitOutcome.Stopped;
         }
         finally { foreach (var process in processes) process.Dispose(); }
     }

@@ -23,7 +23,7 @@ internal static class SettingsSmoke
         Descendants<RadioButton>(guide).Single(tab => tab.GroupName == "guide-chapters" && AutomationProperties.GetName(tab) == "狂暴模式").IsChecked = true;
         await Settle(guide);
         Check(Descendants<TextBlock>(guide).Any(text => text.Text.Contains("备用账号会收到原会话上下文")), "Guide explains the account hand-off");
-        Toggle(guide, "全部到账后暂停任务").IsChecked = true;
+        Check(Toggle(guide, "全部到账后暂停任务").IsChecked == true, "Pausing desktop work defaults on");
         Check(store.LoadSettings().FrenzyPauseOnReset && Field("frenzy").GetValue(main) is null, "Guide saves preferences without enabling frenzy");
         if (output is not null) await Task.Delay(250);
         Capture(guide, "guide-frenzy-zh");

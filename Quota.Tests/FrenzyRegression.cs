@@ -49,13 +49,17 @@ internal static class FrenzyRegression
         Check(!watch.Observe(Usage("a", Now.AddSeconds(30), Now.AddDays(7), 0, cards: 0)), "Redeeming a banked credit isn't global");
         Check(!watch.Observe(Usage("a", Now.AddMinutes(2), Now.AddDays(7), 100, cards: 0)), "New baseline after subsequent consumption");
         Check(watch.Observe(Usage("a", Now.AddMinutes(3), Now.AddDays(7).AddMinutes(3), 0, cards: 0))
-            && watch.HasLanded("a") && !watch.AllLanded(["a", "b"]), "One early recovery must not end the watch");
+            && watch.HasLanded("a") && !watch.AllAccountsLanded, "One early recovery must not end the watch");
         Check(!watch.Observe(Usage("b", Now.AddMinutes(4), Now.AddDays(7).AddMinutes(1), 100)), "B is still usable before its own reset");
         var late = Now.AddHours(10).AddMinutes(2);
         Check(!watch.Observe(Usage("b", late, Now.AddDays(7).AddMinutes(1), 100)), "B remains blocked at the estimated delivery time");
         Check(watch.Observe(Usage("b", late.AddMinutes(1), late.AddDays(7).AddMinutes(1), 0))
-            && watch.AllLanded(["a", "b"]), "A later delivery ends the selected cohort");
+            && watch.AllAccountsLanded, "A later delivery ends the selected cohort");
         Check(!watch.Observe(Usage("b", late.AddMinutes(1), late.AddDays(7).AddMinutes(1), 0)), "A duplicate reading cannot deliver twice");
+        var correction = new FrenzyWatch(evt, Now, ["a"]);
+        correction.Observe(Usage("a", Now, Now.AddDays(4), 75));
+        Check(!correction.Observe(Usage("a", Now.AddMinutes(1), Now.AddDays(9), 0)) && !correction.AllAccountsLanded,
+            "A corrected deadline whose new period has not begun cannot trigger a pause");
         return Task.CompletedTask;
     }
 

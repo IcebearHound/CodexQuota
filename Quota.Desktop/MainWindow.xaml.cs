@@ -203,10 +203,11 @@ public partial class MainWindow : Window
         if (demo || refreshing || switching || exiting || appUpdateState.Phase == "installing") return;
         if (!unsyncedOnly && !frenzyOnly) nextRefresh = DateTimeOffset.UtcNow.AddMinutes(settings.RefreshMinutes);
         var targets = accounts.Where(account => !account.Record.IsApi && !account.IsRefreshing
-            && (!frenzyOnly || account.Record.IsCurrent || frenzyProfiles.ContainsKey(account.Record.Id))
+            && (!frenzyOnly || account.Record.IsCurrent || frenzyProfiles.ContainsKey(account.Record.Id) || frenzy?.Contains(account.Snapshot?.AccountId) == true)
             && (!unsyncedOnly || account.HasError || account.IsCached || account.Snapshot is null)).ToArray();
         if (targets.Length == 0) return;
         var cli = GetCli(); if (cli is null) { foreach (var account in targets) account.SetError("未找到 Codex，请在设置中选择 codex.exe。"); UpdateSummary(); return; }
+        var watch = frenzy;
         refreshing = true; RefreshButton.IsEnabled = false;
         try { await Task.WhenAll(targets.Select(account => RefreshAccountAsync(cli, account))); }
         finally
@@ -214,14 +215,15 @@ public partial class MainWindow : Window
             refreshing = false;
             if (!exiting) { RefreshButton.IsEnabled = true; UpdateSummary(); CheckNotifications(); }
         }
-        await TryAutomaticSwitchAsync(cli);
+        if (ReferenceEquals(watch, frenzy)) await TryAutomaticSwitchAsync(cli);
     }
     internal async Task RefreshFromWidgetAsync() { await RefreshAllAsync(); }
     private async Task RefreshAccountAsync(string cli, AccountViewModel account)
     {
         if (switching) return;
+        var watch = frenzy;
         await RefreshAccountTrackedAsync(cli, account);
-        if (!refreshing) await TryAutomaticSwitchAsync(cli);
+        if (!refreshing && ReferenceEquals(watch, frenzy)) await TryAutomaticSwitchAsync(cli);
     }
     private async Task RefreshAccountTrackedAsync(string cli, AccountViewModel account)
     {

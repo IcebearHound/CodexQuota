@@ -67,10 +67,11 @@ Windows delivers low-quota, API grant and expiry, and reset-card expiry alerts. 
 
 Under **Settings → Frenzy mode**, choose **Enable frenzy mode** and select your connected accounts. The **Frenzy mode** guide chapter explains how it works and links to the same settings. A banked reset requires redemption in Codex and does not refill quota by itself. Frenzy shows a red warning if there is only a banked reset or no public announcement.
 
-- Frenzy requires local work to resume. If a turn stops because its main quota is exhausted, the app verifies a selected account in list order and continues the original chat there. If no account has quota, it waits for a scheduled renewal. Select a saved login for the active account to keep it in rotation after switching away.
+- When the active account resets, Frenzy switches to a selected account still awaiting its reset, preferring one with quota, and continues the original chat. If only exhausted accounts remain, it switches and waits without starting a turn. A backup resetting first does not interrupt the current task. A pending approval or another working chat defers the switch.
+- Quota exhaustion can still trigger failover before a reset. Connect a saved login for the starting account to keep verifying its quota after switching away; select that login only if Frenzy should use it for work again.
 - The public estimate is not the delivery time. Each account leaves rotation only after fresh readings show an early refill and a restarted usage period. Readings without enough evidence remain unconfirmed.
 - A finished or interrupted turn triggers a red notification and a flashing red status light. If continuation needs an approval or user input, open the original chat to continue.
-- **Turn frenzy off after all accounts reset** is on by default. The independent **Pause work after all accounts reset** option is off by default. It interrupts app-managed continuation and attempts to quit the Codex desktop app normally. Independent CLI sessions are not forced closed.
+- **Pause work after all accounts reset** and **Turn frenzy off after all accounts reset** are independent and both default on. Once the starting account and every selected account have reset, Frenzy interrupts its continuation and quits Codex to stop all desktop tasks. If the desktop does not exit or an independent CLI remains, a notification asks you to pause remaining work. Upgrades keep saved preferences.
 - **Reset and frenzy alerts: pop-up and sound**, under **Notifications**, is off by default. The bottom-right notification still appears; enabling the option adds a pop-up and chime.
 
 ### Keep local project groups when switching accounts

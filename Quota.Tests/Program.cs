@@ -763,10 +763,11 @@ await Test("legacy profiles retain both reset announcements and can mute them in
     var store = new AccountStore(root);
     File.WriteAllText(Path.Combine(root, "settings.json"), """{"NotifyCardExpiry":false,"PromotionalPopups":true}""");
     var settings = store.LoadSettings();
-    Check(settings is { NotifyGlobalReset: true, NotifyBankedReset: true, NotifyCardExpiry: false, PromotionalPopups: true });
+    Check(settings is { FrenzyPauseOnReset: true, NotifyGlobalReset: true, NotifyBankedReset: true, NotifyCardExpiry: false, PromotionalPopups: true });
+    settings.FrenzyPauseOnReset = false;
     settings.NotifyGlobalReset = false;
     store.SaveSettings(settings);
-    Check(store.LoadSettings() is { NotifyGlobalReset: false, NotifyBankedReset: true, NotifyCardExpiry: false, PromotionalPopups: true });
+    Check(store.LoadSettings() is { FrenzyPauseOnReset: false, NotifyGlobalReset: false, NotifyBankedReset: true, NotifyCardExpiry: false, PromotionalPopups: true });
     return Task.CompletedTask;
 });
 await Test("reset card reminders fire at configured thresholds and on expiry only once", () =>

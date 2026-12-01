@@ -10,6 +10,7 @@ public sealed class FrenzyWatch(PromotionalReset? announcement, DateTimeOffset s
     public DateTimeOffset EndsAt => Announcement?.WatchUntil ?? started.AddHours(2);
     public bool Contains(string? id) => id is not null && accounts.Contains(id);
     public bool HasLanded(string? id) => id is not null && landed.Contains(id);
+    public bool AllAccountsLanded => accounts.Count > 0 && landed.SetEquals(accounts);
     public bool AllLanded(IEnumerable<string> monitoredIds) => monitoredIds.Distinct().ToArray() is { Length: > 0 } ids && ids.All(HasLanded);
 
     public void AttachAnnouncement(PromotionalReset evt)
@@ -43,7 +44,8 @@ public sealed class FrenzyWatch(PromotionalReset? announcement, DateTimeOffset s
                 && next.ResetsAt is { } upcoming && upcoming > now
                 && old.Remaining <= 90 && next.Remaining >= 95 && next.Remaining - old.Remaining >= 10
                 // A new period with a start after the previous poll is stronger evidence than a percentage correction.
-                && next.DurationMinutes is > 0 && upcoming - next.DurationMinutes.Value * 60L >= beforeAt - 120
+                && next.DurationMinutes is > 0 && upcoming - next.DurationMinutes.Value * 60L is var periodStart
+                && periodStart >= beforeAt - 120 && periodStart <= now + 120
                 && Math.Abs((double)upcoming - natural) > 120));
     }
 

@@ -153,24 +153,29 @@ internal static class FrenzySmoke
         Call("StopFrenzy");
 
         var exits = 0;
-        Field("exitCodexForFrenzy").SetValue(main, (Func<CancellationToken, Task<bool>>)(_ => { exits++; return Task.FromResult(true); }));
+        Field("exitCodexForFrenzy").SetValue(main, (Func<CancellationToken, Task<CodexExitOutcome>>)(_ => { exits++; return Task.FromResult(CodexExitOutcome.Stopped); }));
         foreach (var stop in new[] { false, true })
+        foreach (var pause in new[] { false, true })
         {
             settings.FrenzyStopOnReset = stop;
-            settings.FrenzyPauseOnReset = !stop;
+            settings.FrenzyPauseOnReset = pause;
             var cohort = new FrenzyWatch(primary, now, ["a", "b"]);
             Field("frenzy").SetValue(main, cohort);
             Field("frenzyAllLanded").SetValue(main, false);
-            Field("frenzyExpectedCurrent").SetValue(main, "a");
+            // A was the initial login; quota exhaustion already moved the active login to B.
+            Field("frenzyExpectedCurrent").SetValue(main, "b");
             ((IDictionary)Field("frenzyProfiles").GetValue(main)!)["saved-b"] = "b";
             foreach (var id in new[] { "a", "b" }) cohort.Observe(Usage(id, now, now.AddHours(3), 95));
-            cohort.Observe(Usage("a", now.AddMinutes(1), now.AddHours(5).AddMinutes(1), 0));
-            Check(!await (Task<bool>)Call("CheckFrenzyCompletionAsync", cohort)!, "First account does not stop the mode or exit the desktop");
-            cohort.Observe(Usage("b", now.AddMinutes(3), now.AddHours(5).AddMinutes(3), 0));
+            var beforeExit = exits;
+            cohort.Observe(Usage("b", now.AddMinutes(1), now.AddHours(5).AddMinutes(1), 0));
+            Check(!await (Task<bool>)Call("CheckFrenzyCompletionAsync", cohort)! && exits == beforeExit,
+                "The initial account is still required after a switch");
+            cohort.Observe(Usage("a", now.AddMinutes(3), now.AddHours(5).AddMinutes(3), 0));
             Check(await (Task<bool>)Call("CheckFrenzyCompletionAsync", cohort)!
                 && (Field("frenzy").GetValue(main) is null) == stop, "All-accounts completion respects the auto-off option");
+            await (Task<bool>)Call("CheckFrenzyCompletionAsync", cohort)!;
+            Check(exits == beforeExit + (pause ? 1 : 0), "A confirmed reset requests pause at most once, independent of auto-off");
         }
-        Check(exits == 1, "Pause/exit is independent of automatic mode shutdown");
         Console.WriteLine("PASS separate notification entry points, frenzy shortcut and status, hidden continuation prompt, alert behavior and all-account actions");
 
         object? Call(string name, params object?[] values) => typeof(MainWindow).GetMethod(name, BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(main, values);
