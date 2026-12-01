@@ -49,9 +49,14 @@ internal static class FrenzySmoke
         Check(settings.PromotionalPopups && Field("frenzy").GetValue(main) is null, "Notification preferences do not enable frenzy");
         popupSetting.IsChecked = false;
         Capture(preferences, "notifications-settings");
+        tabs.Single(tab => AutomationProperties.GetName(tab) == "账号").IsChecked = true;
+        await Settle(preferences);
+        var ordinarySwitch = Descendants<CheckBox>(preferences).Single(box => AutomationProperties.GetName(box) == "额度耗尽时自动切换账号");
+        Check(AutomationProperties.GetHelpText(ordinarySwitch).Contains("与狂暴模式的选账号设置独立"), "Ordinary switching explains its independence");
         tabs[noticesIndex + 1].IsChecked = true;
         await Settle(preferences);
         Check(!Descendants<CheckBox>(preferences).Any(box => AutomationProperties.GetName(box).Contains("弹窗和声音")), "Frenzy has no notification settings");
+        Check(Descendants<TextBlock>(preferences).Any(block => block.Text.Contains("不受「额度耗尽时自动切换账号」开关影响")), "Frenzy settings clarify that ordinary switching is optional");
         Capture(preferences, "frenzy-settings");
         Click(Descendants<Button>(preferences).Single(button => AutomationProperties.GetName(button) == "开启狂暴模式"));
         var options = (Window)Field("frenzyDialog").GetValue(main)!;
@@ -59,6 +64,8 @@ internal static class FrenzySmoke
         Check(Descendants<Button>(options).Any(button => AutomationProperties.GetName(button) == "开启" && HasIcon(button, "flame"))
             && !Descendants<TextBlock>(options).Any(block => block.Text.Contains("续跑消息") || block.Text.Contains("遇到审批或输入请求")),
             "The shortcut opens the real enable flow without exposing the continuation prompt");
+        Check(Descendants<TextBlock>(options).Any(block => block.Text.Contains("不受「额度耗尽时自动切换账号」开关影响")),
+            "The account picker also explains the separate setting");
         options.Close();
         preferences.Close();
         center.Close();
@@ -86,8 +93,15 @@ internal static class FrenzySmoke
         var widget = new TaskbarWidget(main, groups, null);
         try
         {
+            await Settle(widget);
             var strip = (Button)widget.FindName("StripPromotionBadge");
-            Check(strip.Visibility == Visibility.Visible && strip.Width == 9 && HasIcon(strip, "bell"), "The reset bell uses the existing compact strip");
+            Check(strip.Visibility == Visibility.Visible && strip.Width == 9 && HasIcon(strip, "bell")
+                && ((Button)widget.FindName("StripFrenzyBadge")).Visibility == Visibility.Collapsed,
+                "The bell uses the single taskbar slot when frenzy is off");
+            Click(strip);
+            center = Application.Current.Windows.OfType<NotificationCenterWindow>().Single();
+            Check(center.IsVisible, "The inactive strip shortcut opens the notification center");
+            center.Close();
             var flyout = new TaskbarFlyout(widget, main, groups);
             try
             {
@@ -131,7 +145,44 @@ internal static class FrenzySmoke
         Check(main.FindName("FrenzyBadge") is Button { IsVisible: true } frenzyBadge && HasIcon(frenzyBadge, "flame")
             && !main.ResetStatus.Visible && !main.ResetStatus.Tooltip.Contains("狂暴模式"),
             "Active frenzy shows its own flame without changing notifications");
+        main.ResetStatus.Update(primary);
+        await Settle(main);
+        var primaryButton = (Button)main.FindName("FrenzyBadge");
+        var notificationButton = (Button)main.FindName("NotificationButton");
+        var statisticsButton = (Button)main.FindName("StatisticsButton");
+        var flameRight = primaryButton.TranslatePoint(new Point(primaryButton.ActualWidth, primaryButton.ActualHeight / 2), main);
+        var bellLeft = notificationButton.TranslatePoint(new Point(0, notificationButton.ActualHeight / 2), main);
+        var bellRight = bellLeft.X + notificationButton.ActualWidth;
+        Check(notificationButton.IsVisible && notificationButton.ActualWidth > 50
+            && flameRight.X <= bellLeft.X && Math.Abs(flameRight.Y - bellLeft.Y) <= 2
+            && bellRight <= statisticsButton.TranslatePoint(new Point(), main).X,
+            "The main panel fits the flame before the bell and its announcement without overlapping the other tools");
         Capture(main, "frenzy-active");
+        var activeWidget = new TaskbarWidget(main, groups, null);
+        try
+        {
+            await Settle(activeWidget);
+            var flame = (Button)activeWidget.FindName("StripFrenzyBadge");
+            var bell = (Button)activeWidget.FindName("StripPromotionBadge");
+            Check(flame.Visibility == Visibility.Visible && flame.Width == bell.Width && HasIcon(flame, "flame") && bell.Visibility == Visibility.Collapsed,
+                "Frenzy takes the only slot even with a reset announcement");
+            if (output is not null)
+            {
+                var bar = (Border)activeWidget.Content;
+                bar.Background = new SolidColorBrush(Color.FromRgb(36, 39, 44));
+                bar.Measure(new Size(44, 40)); bar.Arrange(new Rect(0, 0, 44, 40)); bar.UpdateLayout();
+                ProductScreenshotSmoke.Capture(bar, output, "frenzy-active-taskbar.png");
+            }
+            Click(flame);
+            Check(Field("frenzyDialog").GetValue(main) is Window { IsVisible: true } && !Application.Current.Windows.OfType<NotificationCenterWindow>().Any(),
+                "The active strip shortcut opens frenzy instead of the notification center");
+            ((Window)Field("frenzyDialog").GetValue(main)!).Close();
+            main.FrenzyStatus.Update("");
+            await Settle(activeWidget);
+            Check(flame.Visibility == Visibility.Collapsed && bell.Visibility == Visibility.Visible, "The bell returns to the same slot when frenzy stops");
+            Call("UpdateFrenzyPresentation");
+        }
+        finally { activeWidget.Close(); }
         Call("SetSimplifiedMode", true);
         await Settle(main);
         Check(main.FindName("CompactFrenzyBadge") is Button { IsVisible: true } compactFrenzyBadge && HasIcon(compactFrenzyBadge, "flame"),

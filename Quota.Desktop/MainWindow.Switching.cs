@@ -31,8 +31,8 @@ public partial class MainWindow
                 SaveSettings();
                 if (inGuide && settingsPage == "账号") QueueSettingsRender();
                 if (!inGuide) guideWindow?.RefreshAccountSwitchingOptions();
-            }, L.F("需要至少一个已连接且有额度的备用账号。切换会重启运行中的 Codex 桌面端，并打开重启前的会话；不会自动重跑任务。",
-                "Requires a connected backup account with quota. A running Codex desktop app restarts and reopens the previous chat; tasks are not rerun automatically."));
+            }, L.F("此开关只控制普通自动换号，与狂暴模式的选账号设置独立。需有已连接且有额度的备用账号。换号会重启运行中的 Codex 桌面端并打开原会话，任务需手动继续。",
+                "This controls ordinary switching only, independently of Frenzy's account selection. Requires a connected backup with quota. A running Codex desktop app restarts and reopens the previous chat so you can continue manually."));
         SettingsControls.Toggle(section, L.F("换号时保留本地项目分组", "Keep local project groups when switching"), "layers",
             settings.SyncSidebarProjectGroups, enabled =>
             {

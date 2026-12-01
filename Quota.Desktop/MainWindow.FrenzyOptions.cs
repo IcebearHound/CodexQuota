@@ -12,6 +12,9 @@ namespace Quota.Desktop;
 
 public partial class MainWindow
 {
+    private static string FrenzySwitchingHint => L.F("狂暴模式按所选账号续跑，不受「额度耗尽时自动切换账号」开关影响。",
+        "Frenzy uses the accounts you select and works independently of the “Switch accounts when quota runs out” setting.");
+
     private void FrenzyOptionsClick(object sender, RoutedEventArgs args)
     {
         args.Handled = true;
@@ -67,7 +70,7 @@ public partial class MainWindow
             var current = accounts.FirstOrDefault(account => account.Record.IsCurrent);
             var currentName = visibleAccounts.FirstOrDefault(group => group.IsCurrent)?.DisplayName ?? L.T("当前 Codex 账号");
             var participants = SettingsControls.Section(root, L.F("参与账号", "Participating accounts"), "user-round",
-                L.F("{0} · 当前登录", "{0} · active login", currentName));
+                L.F("{0} · 当前登录", "{0} · active login", currentName) + Environment.NewLine + FrenzySwitchingHint);
             var preferred = settings.FrenzyProfiles ?? [];
             foreach (var group in visibleAccounts.Where(group => !group.IsApi))
             {
@@ -179,7 +182,7 @@ public partial class MainWindow
             status.Children.Add(SettingsControls.Action(frenzy is null ? L.F("开启狂暴模式", "Enable frenzy mode") : L.F("查看或停止狂暴模式", "View or stop frenzy"),
                 "flame", ShowFrenzyOptions, primary: true));
         }
-        var intro = SettingsControls.Section(body, L.F("工作方式", "How it works"), "info");
+        var intro = SettingsControls.Section(body, L.F("工作方式", "How it works"), "info", FrenzySwitchingHint);
         intro.Children.Add(SettingsControls.Heading(L.F("先用当前账号", "Start on your current account"), "user-round",
             L.F("先在 Codex 启动任务。当前账号确认到账时会换到尚未到账的勾选账号，不必等额度耗尽。任务因额度耗尽停下时也会换号。备用账号会收到原会话上下文。",
                 "Start a Codex task first. When the active account resets, switch to a selected account still awaiting its reset without waiting for quota to run out. Quota exhaustion can also trigger a switch. The backup account receives the original chat context.")));
