@@ -26,7 +26,7 @@ public partial class NotificationCenterWindow : Window
         DialogLayout.Configure(this, null, L.T("通知中心"), 570);
         FontFamily = new FontFamily("Segoe UI, Microsoft YaHei UI");
         SizeToContent = SizeToContent.Manual;
-        Height = Math.Min(600, Math.Max(1, SystemParameters.WorkArea.Height - 32));
+        Height = Math.Min(564, Math.Max(1, SystemParameters.WorkArea.Height - 32));
         ShowInTaskbar = true;
         var panel = CenterBody;
         Content = null;

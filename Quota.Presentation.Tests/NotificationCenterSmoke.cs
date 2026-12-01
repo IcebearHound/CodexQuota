@@ -58,7 +58,27 @@ internal static class NotificationCenterSmoke
             && Find<TextBlock>("ResetTitle").Text.Contains(expected.ToLocalTime().ToString("HH:mm")),
             "The live reset card shows the expected local time");
         Check(Descendants<Ellipse>(bell).Any(dot => dot.IsVisible), "The bell shows an unread dot");
+        var history = Find<ItemsControl>("HistoryList");
+        var firstRow = Descendants<Border>(history).First(border => border.Name == "HistoryRow");
+        var title = Descendants<TextBlock>(firstRow).Single(text => text.Name == "HistoryTitle");
+        var metadata = Descendants<TextBlock>(firstRow).Single(text => text.Name == "HistoryMetadata");
+        var titlePosition = title.TranslatePoint(new Point(), firstRow);
+        var metadataPosition = metadata.TranslatePoint(new Point(), firstRow);
         Capture("notification-center-light");
+        var rightInset = firstRow.ActualWidth - metadataPosition.X - metadata.ActualWidth;
+        Check(firstRow.ActualHeight < 55 && Math.Abs(metadataPosition.Y - titlePosition.Y) < 6 && rightInset < 40,
+            $"Short notifications use two compact lines with metadata across from the title (height {firstRow.ActualHeight}, right inset {rightInset}, metadata {metadataPosition}, title {titlePosition})");
+
+        var scroll = Descendants<ScrollViewer>(history).Single();
+        scroll.ScrollToEnd(); await Settle();
+        var sourceRow = Descendants<Border>(history).Where(border => border.Name == "HistoryRow")
+            .Single(border => Descendants<Button>(border).Any(button => Equals(button.Content, "数据：codex-reset.com") && button.IsVisible));
+        var source = Descendants<Button>(sourceRow).Single(button => Equals(button.Content, "数据：codex-reset.com"));
+        var detail = Descendants<TextBlock>(sourceRow).Single(text => text.Name == "HistoryDetail");
+        Check(source.TranslatePoint(new Point(), sourceRow).X > sourceRow.ActualWidth / 2
+            && Math.Abs(source.TranslatePoint(new Point(), sourceRow).Y - detail.TranslatePoint(new Point(), sourceRow).Y) < 6,
+            "The source link stays on the right of the details without adding a footer line");
+        scroll.ScrollToHome(); await Settle();
 
         Find<RadioButton>("ShowUnread").IsChecked = true;
         await Settle();
