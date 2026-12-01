@@ -4,6 +4,7 @@
   <SolidColorBrush x:Key="MenuSurface" Color="#192329"/><SolidColorBrush x:Key="HoverFill" Color="#29483D"/>
   <SolidColorBrush x:Key="Background" Color="#10171C"/><SolidColorBrush x:Key="Surface" Color="#192329"/><SolidColorBrush x:Key="BorderBrush" Color="#2B383F"/>
   <SolidColorBrush x:Key="Text" Color="#F0F5F4"/><SolidColorBrush x:Key="Muted" Color="#93A6AD"/><SolidColorBrush x:Key="Accent" Color="#84E1BF"/>
+  <SolidColorBrush x:Key="FrenzyInk" Color="#FF8677"/>
   <SolidColorBrush x:Key="SidebarFill" Color="#15191F"/>
   <SolidColorBrush x:Key="ToggleThumb" Color="#10231C"/><SolidColorBrush x:Key="Error" Color="#FFB4AB"/><SolidColorBrush x:Key="Warning" Color="#FFC14F"/>
   <SolidColorBrush x:Key="SelectedFill" Color="#263E35"/><local:BoolVisibility x:Key="Visible"/><SolidColorBrush x:Key="ButtonFill" Color="#25333A"/><SolidColorBrush x:Key="InputFill" Color="#10191E"/><SolidColorBrush x:Key="Track" Color="#304048"/>

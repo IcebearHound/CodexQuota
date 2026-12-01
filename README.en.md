@@ -59,6 +59,8 @@ When Codex Quota restarts the desktop app, it reopens the most recently running 
 
 Click the bell on the dashboard, widget, or tray menu to open the standalone **Notification Center**. While Frenzy is active, its flame replaces the bell on the taskbar strip; the bell remains in the taskbar flyout. The center shows live local Codex status and public announcements from [codex-reset.com](https://codex-reset.com/) in the Windows local timezone. It retains the latest 200 notifications on this device and lets you filter unread notices, mark them as read, or clear history.
 
+In the taskbar flyout, click the icon or **Codex Quota** title to open the dashboard. During Frenzy, the title turns red and shows a flame; clicking either opens the Frenzy controls.
+
 Open **Notification settings** from the center to control global reset announcements, banked reset announcements, and reset-card expiry alerts separately. Muting announcements does not hide the current announcement, and clearing history does not change alert preferences.
 
 When a global reset is announced, the taskbar flyout shows both countdowns on one line. “≈” marks the global estimate. The taskbar strip and simplified widget count down to the earlier reset and identify a global reset with a globe or a “Global” label.
@@ -101,7 +103,7 @@ Two rates appear beside the status heartbeat by default. Turn either off in the 
 - **Local output rate (TPS)**: The dashboard shows the average output tokens per second logged by local Codex sessions over the last 60 seconds. Logs update in batches, so this is not live generation speed.
 - **Quota consumption rate**: Averages the signed-in local account’s most constrained quota window over the last hour using existing refreshes. Until an hour has been sampled, it uses the available interval; hover to see its length. `2.00/h` means two percentage points consumed per hour on average. Very small positive rates are shown per day. Codex reports whole percentages, so “No change” means the reported value stayed the same. A dash appears after a reset or when there is insufficient data.
 
-The full dashboard, compact widget, and expanded taskbar panel show rates in their headers, not on account cards. The pinned widget also shows them when there is room. Browsing another account does not change the active account’s rate.
+The dashboard and compact widget show rates in their headers. The pinned widget also shows them when there is room; the flyout omits both. Browsing another account does not change the active account’s rate.
 
 <details>
 <summary>View the quota and status guide</summary>

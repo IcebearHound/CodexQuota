@@ -24,10 +24,8 @@ public partial class TaskbarFlyout : Window
     internal bool IsTransitioning => transitioning;
     internal bool IsHiding => hiding;
     public CodexStatusViewModel CodexStatus => main.CodexStatus;
-    public HeaderMetricsViewModel HeaderMetrics => main.HeaderMetrics;
     public ResetStatusViewModel ResetStatus => main.ResetStatus;
     public FrenzyStatusViewModel FrenzyStatus => main.FrenzyStatus;
-    private void OpenFrenzy(object sender, RoutedEventArgs args) { strip.CloseAccounts(); main.ShowFrenzyOptions(); }
     internal Border Body => FlyoutBody;
 
     public TaskbarFlyout(TaskbarWidget strip, MainWindow main, ObservableCollection<AccountGroupViewModel> accounts)
@@ -153,4 +151,10 @@ public partial class TaskbarFlyout : Window
     private void OpenSettings(object sender, RoutedEventArgs args) { strip.CloseAccounts(); main.OpenTaskbarSettings(); }
     private void OpenNotifications(object sender, RoutedEventArgs args) { strip.CloseAccounts(); main.ShowNotifications(); }
     private void OpenMain(object sender, RoutedEventArgs args) { strip.CloseAccounts(); main.ShowFromTray(); }
+    private void OpenTitle(object sender, RoutedEventArgs args)
+    {
+        strip.CloseAccounts();
+        if (FrenzyStatus.Visible) main.ShowFrenzyOptions();
+        else main.ShowFromTray();
+    }
 }

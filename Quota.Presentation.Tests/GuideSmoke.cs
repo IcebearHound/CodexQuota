@@ -332,14 +332,16 @@ internal static class GuideSmoke
             compactMode.Invoke(main, [true]);
             flyout.Show();
             var compactHeader = (ContentControl)main.FindName("CompactHeaderRates");
-            var flyoutHeader = (ContentControl)flyout.FindName("FlyoutHeaderRates");
+            void CheckNoFlyoutRates() => Check(!Descendants<TextBlock>(flyout).Any(block => block.IsVisible &&
+                (block.Text.StartsWith("TPS ", StringComparison.Ordinal) || block.Text.EndsWith("/h", StringComparison.Ordinal))),
+                "the taskbar flyout leaves both rates off even with monitoring enabled");
             foreach (var item in new[] { (Layout: "ring", Bar: false), (Layout: "bar", Bar: true) })
             {
                 compactLayout.Invoke(main, [item.Layout]);
                 flyoutLayout.Invoke(flyout, [item.Bar]);
                 await Settle(main); await Settle(flyout);
                 CheckRates(compactHeader, main, (StatusLamp)main.FindName("SimplifiedRuntimeLamp"), "TPS 12.5", "1.00/h");
-                CheckRates(flyoutHeader, flyout, (Button)flyout.FindName("FlyoutHeartbeat"), "TPS 12.5", "1.00/h");
+                CheckNoFlyoutRates();
                 foreach (var scroll in new[] { (ScrollViewer)main.FindName("SimplifiedPanel"), (ScrollViewer)flyout.FindName("AccountsScroll") })
                     Check(!Descendants<TextBlock>(scroll).Any(block => block.IsVisible && (block.Text.StartsWith("Down ") || block.Text.EndsWith("/h", StringComparison.Ordinal))),
                         "account cards do not repeat rates");
@@ -352,8 +354,8 @@ internal static class GuideSmoke
             activity.SetValue(main, original with { OutputTokensPerSecond = 24 });
             update.Invoke(main, null);
             await Settle(main); await Settle(flyout);
-            foreach (var header in new[] { compactHeader, flyoutHeader })
-                Check(((TextBlock)RateBadge(header, "HeaderTps").Child).Text == "TPS 24", "open widgets follow live TPS updates");
+            Check(((TextBlock)RateBadge(compactHeader, "HeaderTps").Child).Text == "TPS 24", "the compact widget follows live TPS updates");
+            CheckNoFlyoutRates();
             activity.SetValue(main, original); update.Invoke(main, null);
             await CheckPinnedRates(main, widget, groups, token, pace, output);
         }

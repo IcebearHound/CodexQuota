@@ -14,7 +14,7 @@ public partial class MainWindow
     internal void BuildMonitoringOptions(Panel parent, bool inGuide = false)
     {
         var section = SettingsControls.Section(parent, L.F("顶栏速率", "Header metrics"), "activity",
-            L.F("两项默认开启，显示在顶栏状态心跳右侧。任务栏空间不足时，展开面板仍可查看。", "Both are on by default and appear beside the status heartbeat. Open the taskbar panel if the taskbar is crowded."));
+            L.F("两项默认开启，显示在主面板和精简小组件的顶栏；任务栏有空位时也会显示。", "Both are on by default. They appear in the dashboard and compact widget headers, and on the taskbar when there is room."));
         var tokenHint = TokenRateViewModel.Explanation + (inGuide ? L.F(" 例如：12.5 token/s。", " Example: 12.5 tokens/s.") : "");
         var quotaHint = L.F("当前账号同一额度窗口最近一小时的平均消耗。接口读数不变时显示「未见变化」；重置或采样不足时显示「—」。",
             "Average quota use for the active account over the last hour. If readings stay the same, shows “No change”. A dash indicates a reset or too few samples.")

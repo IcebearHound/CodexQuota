@@ -107,6 +107,14 @@ internal static class FrenzySmoke
             {
                 flyout.Show(); await Settle(flyout);
                 var flyoutBell = (Button)flyout.FindName("FlyoutNotificationButton");
+                var title = (TextBlock)flyout.FindName("FlyoutTitle");
+                var brand = (BrandIcon)flyout.FindName("FlyoutBrandMark");
+                var titleButton = (Button)flyout.FindName("FlyoutTitleButton");
+                Check(title.Text == "Codex Quota" && brand.IsVisible && title.Foreground == Application.Current.Resources["Text"]
+                    && !((FrenzyEmbers)flyout.FindName("FlyoutEmbers")).IsAnimating, "Inactive flyout keeps its normal wordmark without embers");
+                Check(TitleHit(flyout, title, titleButton) && TitleHit(flyout, brand, titleButton), "The normal icon and title are both clickable");
+                main.Hide(); Click(titleButton);
+                Check(main.IsVisible && Field("frenzyDialog").GetValue(main) is null, "Inactive wordmark opens the dashboard");
                 Check(flyoutBell.IsVisible && HasIcon(flyoutBell, "bell"), "Taskbar flyout has a dedicated bell");
                 Capture(flyout, "notifications-flyout");
                 Click(flyoutBell);
@@ -177,7 +185,45 @@ internal static class FrenzySmoke
             Check(Field("frenzyDialog").GetValue(main) is Window { IsVisible: true } && !Application.Current.Windows.OfType<NotificationCenterWindow>().Any(),
                 "The active strip shortcut opens frenzy instead of the notification center");
             ((Window)Field("frenzyDialog").GetValue(main)!).Close();
-            main.FrenzyStatus.Update("");
+            var flyout = new TaskbarFlyout(activeWidget, main, groups);
+            try
+            {
+                flyout.Show(); await Settle(flyout);
+                var brand = (BrandIcon)flyout.FindName("FlyoutBrandMark");
+                var flyoutFlame = (AppIcon)flyout.FindName("FlyoutFlame");
+                var title = (TextBlock)flyout.FindName("FlyoutTitle");
+                var button = (Button)flyout.FindName("FlyoutTitleButton");
+                var embers = (FrenzyEmbers)flyout.FindName("FlyoutEmbers");
+                var animate = SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast;
+                Check(!brand.IsVisible && flyoutFlame is { IsVisible: true, Kind: "flame" }
+                    && title.Foreground == Application.Current.Resources["FrenzyInk"] && embers.IsAnimating == animate,
+                    "The active flyout uses a red wordmark and a small flame, respecting Windows motion settings");
+                if (animate)
+                {
+                    var drawing = (DrawingVisual)VisualTreeHelper.GetChild(embers, 0);
+                    var first = drawing.ContentBounds;
+                    await Task.Delay(180);
+                    Check(!drawing.ContentBounds.IsEmpty && drawing.ContentBounds != first, "The embers are emitted and drift while the flyout is shown");
+                }
+                Capture(flyout, "frenzy-flyout-light");
+                ThemeService.Apply("dark");
+                await Settle(flyout);
+                Check(title.Foreground is SolidColorBrush ink && ink.Color == Color.FromRgb(255, 134, 119), "Frenzy wordmark adapts to the dark background");
+                Capture(flyout, "frenzy-flyout-dark");
+                Check(TitleHit(flyout, title, button) && TitleHit(flyout, flyoutFlame, button), "The title and flame hit the same accessible action through the ember overlay");
+                Click(button);
+                Check(Field("frenzyDialog").GetValue(main) is Window { IsVisible: true }, "Active wordmark opens frenzy controls");
+                ((Window)Field("frenzyDialog").GetValue(main)!).Close();
+                flyout.Hide(); await Settle(flyout);
+                Check(!embers.IsAnimating, "A hidden flyout stops drawing embers");
+                flyout.Show(); await Settle(flyout);
+                Check(embers.IsAnimating == animate, "Reopening resumes embers only when motion is enabled");
+                main.FrenzyStatus.Update("");
+                await Settle(flyout);
+                Check(!embers.IsAnimating && !flyoutFlame.IsVisible && brand.IsVisible && title.Foreground == Application.Current.Resources["Text"],
+                    "Ending frenzy restores the standard header in the live flyout");
+            }
+            finally { flyout.Close(); ThemeService.Apply("light"); }
             await Settle(activeWidget);
             Check(flame.Visibility == Visibility.Collapsed && bell.Visibility == Visibility.Visible, "The bell returns to the same slot when frenzy stops");
             Call("UpdateFrenzyPresentation");
@@ -240,6 +286,11 @@ internal static class FrenzySmoke
     };
     private static FieldInfo Field(string name) => typeof(MainWindow).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!;
     private static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+    private static bool TitleHit(TaskbarFlyout flyout, FrameworkElement content, Button button)
+    {
+        var point = content.TranslatePoint(new Point(content.ActualWidth / 2, content.ActualHeight / 2), flyout);
+        return flyout.InputHitTest(point) is Visual hit && (hit == button || button.IsAncestorOf(hit));
+    }
     private static bool HasIcon(ContentControl control, string kind) => control.Content is AppIcon icon ? icon.Kind == kind
         : control.Content is DependencyObject content && Descendants<AppIcon>(content).Any(icon => icon.Kind == kind);
     private static void Check(bool result, string message) { if (!result) throw new Exception(message); }

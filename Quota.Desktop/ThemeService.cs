@@ -62,6 +62,7 @@ internal static class ThemeService
             ["HoverFill"] = Mix(surface, accent, light ? 0.14 : 0.18),
             ["Error"] = Parse(DangerColor),
             ["Warning"] = Parse(WarningColor),
+            ["FrenzyInk"] = Parse(light ? "#A72F29" : "#FF8677"),
             ["DataTeal"] = Parse(light ? "#087F74" : "#5DD5BF"), ["DataBlue"] = Parse(light ? "#326BC0" : "#83B9FF"),
             ["DataAmber"] = Parse(light ? "#A96116" : "#FFC277"), ["DataViolet"] = Parse(light ? "#7651B9" : "#C3A2F5"),
             ["ToggleThumb"] = light ? Colors.White : Colors.Black,
