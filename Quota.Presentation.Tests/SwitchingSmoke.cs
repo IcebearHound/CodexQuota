@@ -158,8 +158,8 @@ internal static class SwitchingSmoke
             }
             Task<CodexContinuationOutcome> Resume(string cli, string account, string threadId, string prompt, Func<UsageSnapshot, bool> canStart, CancellationToken token)
             {
-                Check(account == "renewed-b" && threadId == thread.ThreadId && prompt.Length > 0 && canStart(target.Snapshot!),
-                    "Only the verified backup and exact original chat can resume");
+                Check(account == "renewed-b" && threadId == thread.ThreadId && prompt == "继续" && canStart(target.Snapshot!),
+                    "Resume the exact original chat with only ‘继续’, including in the English UI");
                 resumed++;
                 return Task.FromResult(CodexContinuationOutcome.Completed);
             }

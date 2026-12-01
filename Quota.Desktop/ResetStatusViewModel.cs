@@ -11,19 +11,18 @@ public sealed class ResetStatusViewModel : Observable
     public string Label { get; private set; } = "";
     public string Tooltip { get; private set; } = "";
 
-    internal void Update(PromotionalReset? reset, string mode, PromotionalReset? watching)
+    internal bool Update(PromotionalReset? reset)
     {
-        var evt = watching ?? reset;
-        var visible = evt is not null || mode.Length != 0;
-        var label = evt is { Kind: PromotionalResetKind.Global } global
+        var visible = reset is not null;
+        var label = reset is { Kind: PromotionalResetKind.Global } global
             ? global.ExpectedAt is { } time ? L.F("全局 {0:M/d HH:mm}", "Global {0:M/d HH:mm}", time.ToLocalTime())
                 : L.F("全局重置", "Global reset")
-            : evt is not null ? L.F("重置卡", "Banked") : L.F("狂暴模式", "Frenzy");
-        var tooltip = evt is not null ? TitleOf(evt) + "\n" + Describe(evt) + "\n" + SourceName : label;
-        if (mode.Length != 0) tooltip += "\n" + L.F("狂暴模式：{0}", "Frenzy: {0}", mode);
-        if ((visible, label, tooltip) == (Visible, Label, Tooltip)) return;
+            : visible ? L.F("重置卡", "Banked") : "";
+        var tooltip = reset is not null ? TitleOf(reset) + "\n" + Describe(reset) + "\n" + SourceName : L.T("通知");
+        if ((visible, label, tooltip) == (Visible, Label, Tooltip)) return false;
         (Visible, Label, Tooltip) = (visible, label, tooltip);
         Raise("");
+        return true;
     }
 
     internal static string TitleOf(PromotionalReset evt) => evt.Kind == PromotionalResetKind.Global

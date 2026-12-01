@@ -33,7 +33,7 @@ public partial class MainWindow
             anchor is TaskbarWidget && !key.StartsWith("reset-notice/", StringComparison.Ordinal), source, redBorder);
     }
 
-    private void NotifyFrenzy(string key, string title, string detail, string glyph, string color,
+    private void ShowResetNotice(string key, string title, string detail, string glyph, string color,
         string? source = null, bool redBorder = false, bool urgent = false)
     {
         if (exiting || !IsLoaded) return;
@@ -148,7 +148,7 @@ public partial class MainWindow
                 };
                 if (alert.Kind == "exhausted") exhausted.Add(text);
                 else if (alert.Kind == "reset" && !group.IsApi)
-                    NotifyFrenzy("scheduled-reset/" + group.Key, L.F("Codex 自然重置", "Scheduled Codex reset"), text, "rotate-cw", CodexStatusViewModel.SuccessColor);
+                    ShowResetNotice("scheduled-reset/" + group.Key, L.F("Codex 自然重置", "Scheduled Codex reset"), text, "rotate-cw", CodexStatusViewModel.SuccessColor);
                 else tray.ShowBalloonTip(8000, "Codex Quota", text, alert.Kind == "low" ? System.Windows.Forms.ToolTipIcon.Warning : System.Windows.Forms.ToolTipIcon.Info);
             }
             if (exhausted.Count > 0)

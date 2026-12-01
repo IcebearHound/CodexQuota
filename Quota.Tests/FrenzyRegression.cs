@@ -69,11 +69,11 @@ internal static class FrenzyRegression
         })
         {
             await using var cli = new CodexClient(Environment.ProcessPath!, null, ["--fake", "frenzy-" + mode]);
-            var outcome = await CodexContinuation.RunAsync(cli, "frenzy-account", id, "Continue the unfinished task.", _ => true, CancellationToken.None);
+            var outcome = await CodexContinuation.RunAsync(cli, "frenzy-account", id, "继续", _ => true, CancellationToken.None);
             Check(outcome == expected, "Resume protocol result " + mode + ": " + outcome);
         }
         await using var mismatch = new CodexClient(Environment.ProcessPath!, null, ["--fake", "frenzy-complete"]);
-        Check(await CodexContinuation.RunAsync(mismatch, "another-account", id, "Continue the unfinished task.", _ => true, CancellationToken.None)
+        Check(await CodexContinuation.RunAsync(mismatch, "another-account", id, "继续", _ => true, CancellationToken.None)
             == CodexContinuationOutcome.Unavailable, "An unexpected login cannot resume the chat");
     }
 }

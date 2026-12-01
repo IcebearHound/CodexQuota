@@ -26,7 +26,8 @@ public partial class TaskbarFlyout : Window
     public CodexStatusViewModel CodexStatus => main.CodexStatus;
     public HeaderMetricsViewModel HeaderMetrics => main.HeaderMetrics;
     public ResetStatusViewModel ResetStatus => main.ResetStatus;
-    private void OpenFrenzy(object sender, RoutedEventArgs args) => main.ShowFrenzyOptions();
+    public FrenzyStatusViewModel FrenzyStatus => main.FrenzyStatus;
+    private void OpenFrenzy(object sender, RoutedEventArgs args) { strip.CloseAccounts(); main.ShowFrenzyOptions(); }
     internal Border Body => FlyoutBody;
 
     public TaskbarFlyout(TaskbarWidget strip, MainWindow main, ObservableCollection<AccountGroupViewModel> accounts)
@@ -150,5 +151,6 @@ public partial class TaskbarFlyout : Window
     private void ClosePanel(object sender, RoutedEventArgs args) => strip.CloseAccounts();
     private void OpenSessionIssues(object sender, RoutedEventArgs args) { strip.CloseAccounts(); main.ShowSessionIssues(); }
     private void OpenSettings(object sender, RoutedEventArgs args) { strip.CloseAccounts(); main.OpenTaskbarSettings(); }
+    private void OpenNotifications(object sender, RoutedEventArgs args) { strip.CloseAccounts(); main.ShowNotifications(); }
     private void OpenMain(object sender, RoutedEventArgs args) { strip.CloseAccounts(); main.ShowFromTray(); }
 }

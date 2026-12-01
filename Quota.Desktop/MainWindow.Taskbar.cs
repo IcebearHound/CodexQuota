@@ -17,12 +17,7 @@ public partial class MainWindow
     private bool taskbarFailureShown;
     private DateTime? taskbarHiddenSince;
     private string? lastTaskbarState;
-    internal void OpenTaskbarSettings()
-    {
-        settingsPage = "小组件";
-        SettingsClick(this, new RoutedEventArgs());
-        QueueSettingsRender();
-    }
+    internal void OpenTaskbarSettings() => ShowSettingsPage("小组件");
     internal void SetTaskbarLayout(bool statusBar)
     {
         settings.DetailedTaskbar = statusBar;

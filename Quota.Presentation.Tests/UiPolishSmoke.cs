@@ -60,7 +60,7 @@ internal static class UiPolishSmoke
             dialog.Width = 320; dialog.Height = 540; await Settle(dialog);
             var narrow = Descendants<ScrollViewer>(dialog).Single(v => v.Content is StackPanel);
             var pages = Descendants<RadioButton>(dialog).Where(button => button.GroupName == "settings-pages").ToArray();
-            Check(pages.Length == 7 && pages.All(page => Bounds(page, dialog).Right <= dialog.ActualWidth + 1) &&
+            Check(pages.Length == 8 && pages.All(page => Bounds(page, dialog).Right <= dialog.ActualWidth + 1) &&
                 narrow.ViewportHeight > 220 && narrow.ExtentWidth <= narrow.ViewportWidth + 1, "narrow settings navigation and content stay inside the viewport");
             pages.Single(page => AutomationProperties.GetName(page) == L.T("通知")).IsChecked = true;
             await Settle(dialog);

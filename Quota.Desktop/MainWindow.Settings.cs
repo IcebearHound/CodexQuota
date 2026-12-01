@@ -71,6 +71,14 @@ public partial class MainWindow
         });
     }
     private void CommitSettings() { ApplySettings(); SaveSettings(); }
+    internal void ShowNotifications() => ShowSettingsPage("通知");
+    private void NotificationsClick(object sender, RoutedEventArgs e) => ShowNotifications();
+    private void ShowSettingsPage(string page)
+    {
+        OpenSettingsPage(page);
+        SettingsClick(this, new RoutedEventArgs());
+    }
+
     private void OpenSettingsPage(string page)
     {
         if (settingsPage == page) return;
@@ -91,7 +99,7 @@ public partial class MainWindow
             narrowSettings = narrow;
             settingsChromeLanguage = L.Language;
             settingsNavigation = new UniformGrid { Columns = narrow ? 2 : 1, VerticalAlignment = VerticalAlignment.Top };
-            foreach (var (page, icon) in new[] { ("外观", "palette"), ("小组件", "layout-grid"), ("账号", "log-in"), ("通知", "bell"), ("状态检测", "activity"), ("额度监测", "rotate-cw"), ("通用", "settings-2") })
+            foreach (var (page, icon) in new[] { ("外观", "palette"), ("小组件", "layout-grid"), ("账号", "log-in"), ("通知", "bell"), ("狂暴模式", "zap"), ("状态检测", "activity"), ("额度监测", "rotate-cw"), ("通用", "settings-2") })
             {
                 var tab = new RadioButton { Content = SettingsControls.Label(page, icon, 13), Tag = page, GroupName = "settings-pages", Style = (Style)FindResource("SettingsNavigation") };
                 AutomationProperties.SetName(tab, L.T(page));
@@ -108,7 +116,8 @@ public partial class MainWindow
             "外观" => L.F("调整主题、显示方式与窗口层级。", "Choose your theme, display and window behavior."),
             "小组件" => L.F("任务栏小组件的开关、位置和精简布局。", "Taskbar widget visibility, position and simplified layout."),
             "账号" => L.F("连接账号，管理认证来源与隐私。", "Connect accounts and manage authentication and privacy."),
-            "通知" => L.F("设置额度与重置卡提醒。", "Configure quota and reset-credit alerts."),
+            "通知" => L.F("查看活动重置预告，管理额度提醒。", "View reset announcements and manage quota alerts."),
+            "狂暴模式" => L.F("选择续跑账号，设置全部到账后的操作。", "Choose continuation accounts and what happens after they all reset."),
             "状态检测" => L.F("选择状态查看灯色、动画与含义。", "Select a state to see its light, animation and meaning."),
             "额度监测" => L.F("通过示例了解额度口径与独立重置窗口。", "Explore quota display and independent reset windows with examples."),
             _ => L.F("语言、刷新频率与 Codex 程序。", "Language, refresh frequency and the Codex executable.")
@@ -120,11 +129,11 @@ public partial class MainWindow
             case "小组件": BuildWidgetSettings(body); break;
             case "账号": BuildAccountSettings(body); break;
             case "通知": BuildNotificationSettings(body); break;
+            case "狂暴模式": BuildFrenzyOptions(body); break;
             case "状态检测":
                 body.Children.Add(SettingsControls.Action(L.F("异常会话", "Session issues"), "activity", ShowSessionIssues));
                 body.Children.Add(new StatusPreviewPanel()); break;
             case "额度监测":
-                BuildFrenzyOptions(body);
                 BuildMonitoringOptions(body);
                 BuildApiCreditOptions(body, dialog);
                 body.Children.Add(new QuotaPreviewPanel(settings.ShowUsed));
@@ -216,6 +225,16 @@ public partial class MainWindow
 
     private void BuildNotificationSettings(Panel body)
     {
+        var reset = RecentPromotion(DateTimeOffset.UtcNow);
+        var announcements = SettingsControls.Section(body, L.F("活动重置", "Promotional resets"), "bell",
+            reset is null ? L.F("暂无活动重置预告。", "No promotional reset announced.") : ResetStatusViewModel.TitleOf(reset));
+        if (reset is not null) announcements.Children.Add(DialogLayout.Text(ResetStatusViewModel.Describe(reset), 12, true));
+        var source = new TextBlock { FontSize = 11, Margin = new Thickness(0, 0, 0, 6) };
+        source.Inlines.Add(ResetStatusViewModel.SourceLink()); announcements.Children.Add(source);
+        SettingsControls.Toggle(announcements, L.F("重置与狂暴提醒：弹窗和声音", "Reset and frenzy alerts: pop-up and sound"), "bell",
+            settings.PromotionalPopups, on => { settings.PromotionalPopups = on; SaveSettings(); },
+            L.F("关闭时只显示右下角通知。", "When off, show only the bottom-right notification."));
+
         var quota = SettingsControls.Section(body, L.F("额度提醒", "Quota alerts"), "bell");
         SettingsControls.Toggle(quota, "低额度提醒", "bell", settings.NotifyLowQuota, value => { settings.NotifyLowQuota = value; CommitSettings(); });
         SettingsControls.Input(quota, "低额度阈值 (%)", settings.LowQuotaThreshold.ToString(CultureInfo.InvariantCulture), value =>

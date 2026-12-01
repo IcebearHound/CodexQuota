@@ -39,7 +39,7 @@ public partial class MainWindow
         }
         if (frenzy is not null)
         {
-            root.Children.Add(DialogLayout.Text(ResetStatus.Tooltip, 12, true));
+            root.Children.Add(DialogLayout.Text(FrenzyStatus.Tooltip, 12, true));
             var stop = new Button { Content = L.F("停止狂暴模式", "Stop frenzy"), HorizontalAlignment = HorizontalAlignment.Right };
             stop.Click += (_, _) => StopFrenzy();
             root.Children.Add(stop);
@@ -60,9 +60,6 @@ public partial class MainWindow
                     : L.F("不建议开启：当前没有可核实的全局重置预告。若仍无预告，模式将在 2 小时后关闭。", "Not recommended: no verified global reset is announced. Frenzy stops after two hours if none is announced.")));
             root.Children.Add(DialogLayout.Text(L.F("先使用当前账号；确认任务因订阅额度耗尽停下后，按勾选账号的显示顺序续跑原会话。所选账号会收到原会话上下文。",
                 "Start on the active account. If the turn stops because subscription quota is exhausted, continue it on a selected account in list order. Those accounts receive the original chat context."), 12, true));
-            var prompt = DialogLayout.Text(L.F("续跑消息：{0} 遇到审批或输入请求时停止续跑。",
-                "Continuation message: {0} Continuation stops if approval or input is required.", ContinuationPrompt), 12, true);
-            root.Children.Add(prompt);
             var choices = new List<(AccountViewModel Source, string Identity, CheckBox Toggle)>();
             var current = accounts.FirstOrDefault(account => account.Record.IsCurrent);
             root.Children.Add(DialogLayout.Text(L.F("参与账号", "Participating accounts"), 14));
@@ -136,7 +133,7 @@ public partial class MainWindow
                     settings.FrenzyProfiles = frenzyProfiles.Keys.ToArray();
                     SaveSettings();
                     dialog.Close();
-                    if (settingsPage == "额度监测") QueueSettingsRender();
+                    if (settingsPage == "狂暴模式") QueueSettingsRender();
                     await RefreshQuotasAsync(unsyncedOnly: false, frenzyOnly: true);
                 }
                 catch (OperationCanceledException) when (exiting) { }
@@ -158,18 +155,13 @@ public partial class MainWindow
 
     private void BuildFrenzyOptions(Panel body)
     {
-        var card = SettingsControls.Section(body, L.F("全局重置与狂暴模式", "Global resets and frenzy"), "zap",
-            L.F("监视公开活动预告和各账号的实际到账，不会自动使用重置卡。", "Watch public announcements and each account's actual delivery. Banked resets are never redeemed automatically."));
-        var source = new TextBlock { FontSize = 11, Margin = new Thickness(0, 2, 0, 6) };
-        source.Inlines.Add(ResetStatusViewModel.SourceLink()); card.Children.Add(source);
-        card.Children.Add(SettingsControls.Action(frenzy is null ? L.F("设置狂暴模式", "Configure frenzy") : L.F("查看或停止狂暴模式", "View or stop frenzy"), "zap", ShowFrenzyOptions));
+        var card = SettingsControls.Section(body, L.F("原会话续跑", "Continue the original chat"), "zap",
+            L.F("订阅额度耗尽后，使用选定的备用账号续跑。", "Continue on selected backup accounts when subscription quota runs out."));
+        card.Children.Add(SettingsControls.Action(frenzy is null ? L.F("开启狂暴模式", "Enable frenzy mode") : L.F("查看或停止狂暴模式", "View or stop frenzy"), "zap", ShowFrenzyOptions));
         SettingsControls.Toggle(card, L.F("全部到账后关闭狂暴模式", "Turn frenzy off after all accounts reset"), "power",
             settings.FrenzyStopOnReset, on => { settings.FrenzyStopOnReset = on; SaveSettings(); });
         SettingsControls.Toggle(card, L.F("全部到账后暂停任务", "Pause work after all accounts reset"), "activity",
             settings.FrenzyPauseOnReset, on => { settings.FrenzyPauseOnReset = on; SaveSettings(); },
             L.F("若无法直接暂停桌面会话和目标，则正常退出 Codex 桌面端。不强制关闭命令行会话。", "If desktop chats and goals cannot be paused directly, quit the Codex desktop app normally. CLI sessions are not force-closed."));
-        SettingsControls.Toggle(card, L.F("重置与狂暴提醒：弹窗和声音", "Reset and frenzy alerts: pop-up and sound"), "bell",
-            settings.PromotionalPopups, on => { settings.PromotionalPopups = on; SaveSettings(); },
-            L.F("关闭时只显示右下角通知。", "When off, show only the bottom-right notification."));
     }
 }

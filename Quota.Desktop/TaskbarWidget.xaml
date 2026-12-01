@@ -35,11 +35,11 @@
     <ProgressBar x:Name="StatusProgress" Grid.Row="1" Value="{Binding FocusWindow.Value,Mode=OneWay}" Foreground="{Binding Foreground,ElementName=ProgressRing}" Background="{Binding Track,ElementName=ProgressRing}" Height="3"/>
    </Grid>
    <Button x:Name="StripPromotionBadge" HorizontalAlignment="Left" VerticalAlignment="Top" Width="9" Height="12" Margin="0,1,0,0"
-           Style="{StaticResource IconButton}" Click="OpenFrenzy"
+           Style="{StaticResource IconButton}" Click="OpenNotifications"
            ToolTip="{Binding ResetStatus.Tooltip,RelativeSource={RelativeSource AncestorType=local:TaskbarWidget}}"
-           AutomationProperties.Name="{Binding ResetStatus.Label,RelativeSource={RelativeSource AncestorType=local:TaskbarWidget}}"
+           AutomationProperties.Name="{local:Loc 通知}"
            Visibility="{Binding ResetStatus.Visible,RelativeSource={RelativeSource AncestorType=local:TaskbarWidget},Converter={StaticResource Visible}}">
-    <local:AppIcon Kind="zap" Width="8" Height="10" Foreground="{DynamicResource TaskbarText}"/>
+    <local:AppIcon Kind="bell" Width="8" Height="10" Foreground="{DynamicResource TaskbarText}"/>
    </Button>
    <Border x:Name="StripApi" Grid.Column="1" Width="{x:Static core:TaskbarLayout.WidgetApiWidth}" Visibility="Collapsed"
            BorderBrush="{Binding Track,ElementName=ProgressRing}" BorderThickness="1,0,0,0" Padding="7,0,5,0" VerticalAlignment="Center"

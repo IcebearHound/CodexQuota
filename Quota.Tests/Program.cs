@@ -1399,8 +1399,10 @@ static async Task Fake(string mode)
             case "thread/resume" when mode.StartsWith("frenzy-", StringComparison.Ordinal):
                 await Send(new { id, result = new { thread = new { id = p.Str("threadId"), cwd = Environment.CurrentDirectory, status = new { type = "idle" } } } }); break;
             case "turn/start" when mode.StartsWith("frenzy-", StringComparison.Ordinal):
+                var input = p.GetProperty("input");
                 if (p.Str("threadId") != "97816c7e-a4f3-460e-978d-3e48fe600017" || p.Str("cwd") != Environment.CurrentDirectory
-                    || p.GetProperty("input")[0].Str("text") != "Continue the unfinished task.") throw new InvalidOperationException("Unexpected continuation");
+                    || input.GetArrayLength() != 1
+                    || input[0].Str("type") != "text" || input[0].Str("text") != "继续") throw new InvalidOperationException("Unexpected continuation");
                 if (mode == "frenzy-approval")
                 {
                     await Send(new { id, method = "item/commandExecution/requestApproval", @params = new { threadId = p.Str("threadId") } }); break;

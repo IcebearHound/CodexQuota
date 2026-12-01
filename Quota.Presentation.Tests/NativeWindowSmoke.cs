@@ -273,7 +273,7 @@ internal static class NativeWindowSmoke
         {
             L.Apply(language); theme.Invoke(null, [preference]); window.Width = width; window.Height = width < 640 ? 560 : 760;
             await Settle(window);
-            foreach (var page in new[] { "外观", "小组件", "账号", "通知", "状态检测", "额度监测", "通用" })
+            foreach (var page in new[] { "外观", "小组件", "账号", "通知", "狂暴模式", "状态检测", "额度监测", "通用" })
             {
                 Descendants<RadioButton>(window).Single(button => button.GroupName == "settings-pages" && AutomationProperties.GetName(button) == L.T(page)).IsChecked = true;
                 await Settle(window);

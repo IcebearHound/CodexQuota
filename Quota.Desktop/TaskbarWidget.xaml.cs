@@ -41,7 +41,7 @@ public partial class TaskbarWidget : Window
     public TokenRateViewModel TokenRate => main.TokenRate;
     public ActiveQuotaPaceViewModel ActiveQuotaPace => main.HeaderMetrics.QuotaPace;
     public ResetStatusViewModel ResetStatus => main.ResetStatus;
-    private void OpenFrenzy(object sender, RoutedEventArgs args) => main.ShowFrenzyOptions();
+    private void OpenNotifications(object sender, RoutedEventArgs args) { CloseAccounts(); main.ShowNotifications(); }
     private bool openPending;
     private bool pendingActivation;
     private bool closed;

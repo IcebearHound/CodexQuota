@@ -2,6 +2,7 @@ using System.Collections;
 using System.Collections.ObjectModel;
 using System.Reflection;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -26,36 +27,89 @@ internal static class FrenzySmoke
         Field("lastResetFeedSuccess").SetValue(main, now);
         Call("UpdateFrenzyPresentation");
         await Settle(main);
-        Check(main.FindName("PromotionBadge") is Button { IsVisible: true } full && full.ActualWidth > 50
+        Check(main.FindName("NotificationButton") is Button { IsVisible: true } full && HasIcon(full, "bell") && full.ActualWidth > 50
+            && main.FindName("FrenzyBadge") is Button { IsVisible: false }
             && main.ResetStatus.Tooltip.Contains("codex-reset.com") && main.ResetStatus.Label.Contains(primary.ExpectedAt!.Value.ToLocalTime().ToString("HH:mm")),
-            "Main panel displays the local date with tracker attribution");
+            "An announcement appears in the bell independently of frenzy");
         Capture(main, "frenzy-main");
+        Click((Button)main.FindName("NotificationButton"));
+        var preferences = (Window)Field("settingsWindow").GetValue(main)!;
+        await Settle(preferences);
+        var tabs = Descendants<RadioButton>(preferences).Where(tab => tab.GroupName == "settings-pages").ToArray();
+        var noticesIndex = Array.FindIndex(tabs, tab => AutomationProperties.GetName(tab) == "通知");
+        Check(noticesIndex >= 0 && tabs[noticesIndex].IsChecked == true && HasIcon(tabs[noticesIndex], "bell")
+            && AutomationProperties.GetName(tabs[noticesIndex + 1]) == "狂暴模式" && HasIcon(tabs[noticesIndex + 1], "zap")
+            && Field("frenzyDialog").GetValue(main) is null, "The bell opens notifications, with a separate frenzy entry immediately below");
+        var popupSetting = Descendants<CheckBox>(preferences).Single(box => AutomationProperties.GetName(box) == "重置与狂暴提醒：弹窗和声音");
+        popupSetting.IsChecked = true;
+        Check(settings.PromotionalPopups && Field("frenzy").GetValue(main) is null, "Notification preferences do not enable frenzy");
+        popupSetting.IsChecked = false;
+        Capture(preferences, "notifications-settings");
+        tabs[noticesIndex + 1].IsChecked = true;
+        await Settle(preferences);
+        Check(!Descendants<CheckBox>(preferences).Any(box => AutomationProperties.GetName(box).Contains("弹窗和声音")), "Frenzy has no notification settings");
+        Capture(preferences, "frenzy-settings");
+        Click(Descendants<Button>(preferences).Single(button => AutomationProperties.GetName(button) == "开启狂暴模式"));
+        var options = (Window)Field("frenzyDialog").GetValue(main)!;
+        await Settle(options);
+        Check(Descendants<Button>(options).Any(button => Equals(button.Content, "开启"))
+            && !Descendants<TextBlock>(options).Any(block => block.Text.Contains("续跑消息") || block.Text.Contains("遇到审批或输入请求")),
+            "The shortcut opens the real enable flow without exposing the continuation prompt");
+        options.Close();
+        preferences.Close();
+
+        var trayItems = main.CreateWidgetMenu().Items.OfType<MenuItem>().ToArray();
+        var trayNoticesIndex = Array.FindIndex(trayItems, item => AutomationProperties.GetName(item) == "通知");
+        Check(trayNoticesIndex >= 0 && AutomationProperties.GetName(trayItems[trayNoticesIndex + 1]) == "开启狂暴模式",
+            "The tray menu puts a one-click frenzy shortcut below notifications");
+        trayItems[trayNoticesIndex + 1].RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        Check(Field("frenzyDialog").GetValue(main) is Window { IsVisible: true } && !settings.PromotionalPopups,
+            "Opening frenzy does not require pop-ups and sounds");
+        ((Window)Field("frenzyDialog").GetValue(main)!).Close();
+
         Call("SetSimplifiedMode", true);
         await Settle(main);
         Capture(main, "frenzy-compact");
-        var compact = (Button)main.FindName("CompactPromotionBadge");
-        Check(main.Width == 252 && compact.IsVisible && Math.Abs(compact.ActualWidth - 17) < 1,
-            $"Compact announcement fits in the existing brand slot ({main.Width}, {compact.IsVisible}, {compact.ActualWidth})");
+        var compact = (Button)main.FindName("CompactNotificationButton");
+        Check(main.Width == 252 && compact.IsVisible && HasIcon(compact, "bell"), "The compact layout keeps a dedicated bell");
+        Click(compact);
+        Check((string)Field("settingsPage").GetValue(main)! == "通知", "The compact bell opens notifications directly");
+        ((Window)Field("settingsWindow").GetValue(main)!).Close();
         Call("SetSimplifiedMode", false);
         var groups = (ObservableCollection<AccountGroupViewModel>)Field("visibleAccounts").GetValue(main)!;
         var widget = new TaskbarWidget(main, groups, null);
         try
         {
             var strip = (Button)widget.FindName("StripPromotionBadge");
-            Check(strip.Visibility == Visibility.Visible && strip.Width == 9, "Taskbar indicator uses the existing compact strip");
+            Check(strip.Visibility == Visibility.Visible && strip.Width == 9 && HasIcon(strip, "bell"), "The reset bell uses the existing compact strip");
+            var flyout = new TaskbarFlyout(widget, main, groups);
+            try
+            {
+                flyout.Show(); await Settle(flyout);
+                var flyoutBell = (Button)flyout.FindName("FlyoutNotificationButton");
+                Check(flyoutBell.IsVisible && HasIcon(flyoutBell, "bell"), "Taskbar flyout has a dedicated bell");
+                Capture(flyout, "notifications-flyout");
+                Click(flyoutBell);
+                Check((string)Field("settingsPage").GetValue(main)! == "通知" && Field("frenzyDialog").GetValue(main) is null,
+                    "The taskbar flyout bell doesn't open frenzy");
+                ((Window)Field("settingsWindow").GetValue(main)!).Close();
+            }
+            finally { flyout.Close(); }
         }
         finally { widget.Close(); }
 
         Field("promotionalReset").SetValue(main, new PromotionalReset("banked", PromotionalResetKind.Banked, now, null, null));
         Call("UpdateFrenzyPresentation");
         Call("ShowFrenzyOptions");
-        var options = (Window)Field("frenzyDialog").GetValue(main)!;
+        options = (Window)Field("frenzyDialog").GetValue(main)!;
         await Settle(options);
         Check(Descendants<Border>(options).Any(border => border.BorderBrush is SolidColorBrush brush && brush.Color.ToString() == "#FFF04438"),
             "A banked-only announcement shows the red warning");
         Capture(options, "frenzy-banked-warning");
         options.Close();
         Field("promotionalReset").SetValue(main, null);
+        Call("UpdateFrenzyPresentation");
+        Check(((Button)main.FindName("NotificationButton")).IsVisible && !main.ResetStatus.Visible, "The bell is available without an announcement");
         Call("ShowFrenzyOptions");
         options = (Window)Field("frenzyDialog").GetValue(main)!;
         await Settle(options);
@@ -66,6 +120,8 @@ internal static class FrenzySmoke
         var watch = new FrenzyWatch(primary, now, ["a", "b"]);
         Field("frenzy").SetValue(main, watch);
         Call("FollowFrenzyTurn", thread);
+        Check(((Button)main.FindName("FrenzyBadge")).IsVisible && !main.ResetStatus.Visible && !main.ResetStatus.Tooltip.Contains("狂暴模式"),
+            "Active frenzy shows its own lightning without changing notifications");
         Call("ObserveFrenzyActivity", new CodexActivitySnapshot(CodexActivityKind.Completed) { Turns = [thread with { Kind = CodexActivityKind.Completed }] });
         Check(main.CodexStatus.Flashing && main.CodexStatus.Color == "#F04438"
             && Field("attentionNotification").GetValue(main) is Window { IsVisible: true }
@@ -99,7 +155,7 @@ internal static class FrenzySmoke
                 && (Field("frenzy").GetValue(main) is null) == stop, "All-accounts completion respects the auto-off option");
         }
         Check(exits == 1, "Pause/exit is independent of automatic mode shutdown");
-        Console.WriteLine("PASS frenzy badges, warning, red terminal signals, silent vs audible pop-ups and independent all-account actions");
+        Console.WriteLine("PASS separate notification entry points, frenzy shortcut and status, hidden continuation prompt, alert behavior and all-account actions");
 
         object? Call(string name, params object?[] values) => typeof(MainWindow).GetMethod(name, BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(main, values);
         void Capture(Window window, string name) { if (output is not null) ProductScreenshotSmoke.Capture(window, output, name + ".png"); }
@@ -111,6 +167,9 @@ internal static class FrenzySmoke
         Buckets = [new() { LimitId = "codex", Windows = [new() { Kind = "primary", DurationMinutes = 300, UsedPercent = used, ResetsAt = reset.ToUnixTimeSeconds() }] }]
     };
     private static FieldInfo Field(string name) => typeof(MainWindow).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!;
+    private static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+    private static bool HasIcon(ContentControl control, string kind) => control.Content is AppIcon icon ? icon.Kind == kind
+        : control.Content is DependencyObject content && Descendants<AppIcon>(content).Any(icon => icon.Kind == kind);
     private static void Check(bool result, string message) { if (!result) throw new Exception(message); }
     private static async Task Settle(Window window) { await Dispatcher.Yield(DispatcherPriority.ApplicationIdle); window.UpdateLayout(); }
     private static IEnumerable<T> Descendants<T>(DependencyObject root) where T : DependencyObject
