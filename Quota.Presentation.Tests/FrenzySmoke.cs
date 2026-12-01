@@ -38,7 +38,7 @@ internal static class FrenzySmoke
         var tabs = Descendants<RadioButton>(preferences).Where(tab => tab.GroupName == "settings-pages").ToArray();
         var noticesIndex = Array.FindIndex(tabs, tab => AutomationProperties.GetName(tab) == "通知");
         Check(noticesIndex >= 0 && tabs[noticesIndex].IsChecked == true && HasIcon(tabs[noticesIndex], "bell")
-            && AutomationProperties.GetName(tabs[noticesIndex + 1]) == "狂暴模式" && HasIcon(tabs[noticesIndex + 1], "zap")
+            && AutomationProperties.GetName(tabs[noticesIndex + 1]) == "狂暴模式" && HasIcon(tabs[noticesIndex + 1], "flame")
             && Field("frenzyDialog").GetValue(main) is null, "The bell opens notifications, with a separate frenzy entry immediately below");
         var popupSetting = Descendants<CheckBox>(preferences).Single(box => AutomationProperties.GetName(box) == "重置与狂暴提醒：弹窗和声音");
         popupSetting.IsChecked = true;
@@ -120,8 +120,17 @@ internal static class FrenzySmoke
         var watch = new FrenzyWatch(primary, now, ["a", "b"]);
         Field("frenzy").SetValue(main, watch);
         Call("FollowFrenzyTurn", thread);
-        Check(((Button)main.FindName("FrenzyBadge")).IsVisible && !main.ResetStatus.Visible && !main.ResetStatus.Tooltip.Contains("狂暴模式"),
-            "Active frenzy shows its own lightning without changing notifications");
+        await Settle(main);
+        Check(main.FindName("FrenzyBadge") is Button { IsVisible: true } frenzyBadge && HasIcon(frenzyBadge, "flame")
+            && !main.ResetStatus.Visible && !main.ResetStatus.Tooltip.Contains("狂暴模式"),
+            "Active frenzy shows its own flame without changing notifications");
+        Capture(main, "frenzy-active");
+        Call("SetSimplifiedMode", true);
+        await Settle(main);
+        Check(main.FindName("CompactFrenzyBadge") is Button { IsVisible: true } compactFrenzyBadge && HasIcon(compactFrenzyBadge, "flame"),
+            "Compact frenzy uses the same flame");
+        Capture(main, "frenzy-active-compact");
+        Call("SetSimplifiedMode", false);
         Call("ObserveFrenzyActivity", new CodexActivitySnapshot(CodexActivityKind.Completed) { Turns = [thread with { Kind = CodexActivityKind.Completed }] });
         Check(main.CodexStatus.Flashing && main.CodexStatus.Color == "#F04438"
             && Field("attentionNotification").GetValue(main) is Window { IsVisible: true }

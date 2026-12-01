@@ -83,7 +83,7 @@ public partial class MainWindow
         if (frenzy is not { } watch || frenzyAllLanded || now <= watch.EndsAt) return;
         StopFrenzy();
         var message = L.F("监听窗口已结束，未能确认所有账号的活动重置。未改变正在执行的任务。", "The watch window ended without confirming a reset on every account. Running work was left alone.");
-        ShowResetNotice("frenzy/timeout", L.F("狂暴模式已停止", "Frenzy stopped"), message, "zap", CodexStatusViewModel.WarningColor);
+        ShowResetNotice("frenzy/timeout", L.F("狂暴模式已停止", "Frenzy stopped"), message, "flame", CodexStatusViewModel.WarningColor);
     }
 
     private void ObserveFrenzyQuota(AccountViewModel source, UsageSnapshot reading)
@@ -94,7 +94,7 @@ public partial class MainWindow
         var name = visibleAccounts.FirstOrDefault(group => group.Sources.Contains(source))?.DisplayName ?? source.Name;
         ShowResetNotice("frenzy/landed/" + reading.AccountId, L.F("{0} · 本机观察到活动重置", "{0} · Local reset observed", name),
             L.F("额度在自然重置之前恢复。此账号退出本轮轮换。", "Quota recovered before its scheduled refresh. This account leaves the rotation."),
-            "zap", CodexStatusViewModel.SuccessColor);
+            "flame", CodexStatusViewModel.SuccessColor);
         UpdateFrenzyPresentation();
     }
 
@@ -158,7 +158,7 @@ public partial class MainWindow
         frenzyTaskAlert = title + Environment.NewLine + detail;
         UpdateFrenzyPresentation();
         UpdateCodexStatus();
-        ShowResetNotice("frenzy/turn/" + turn.ThreadId, title, detail, "zap", CodexStatusViewModel.ErrorColor, redBorder: true, urgent: true);
+        ShowResetNotice("frenzy/turn/" + turn.ThreadId, title, detail, "flame", CodexStatusViewModel.ErrorColor, redBorder: true, urgent: true);
     }
 
     private bool SameWatch(FrenzyWatch watch) => ReferenceEquals(watch, frenzy) && !frenzyAllLanded && !exiting && DateTimeOffset.UtcNow <= watch.EndsAt;
@@ -177,7 +177,7 @@ public partial class MainWindow
             (stop ? L.F("狂暴模式已自动关闭。", "Frenzy turned off automatically.")
                 : L.F("狂暴模式保持开启，已停止本轮续跑。", "Frenzy stays on; no more turns will be started for this reset."))
             + (pause ? " " + L.F("将停止本轮续跑并退出 Codex 桌面端。", "Stopping managed continuation and quitting the Codex desktop app.") : ""),
-            "zap", CodexStatusViewModel.SuccessColor);
+            "flame", CodexStatusViewModel.SuccessColor);
         if (!pause) return true;
         frenzyPausingWork = true;
         frenzyContinuationScope?.Cancel();
@@ -207,7 +207,7 @@ public partial class MainWindow
             StopFrenzy();
             ShowResetNotice("frenzy/account-changed", L.F("狂暴模式已停止", "Frenzy stopped"),
                 L.F("检测到当前登录已更改。请核对账号后重新开启。", "The active login changed outside Frenzy. Verify the account before enabling it again."),
-                "zap", CodexStatusViewModel.WarningColor);
+                "flame", CodexStatusViewModel.WarningColor);
             return;
         }
         if (!frenzyQuotaBlocked || frenzyTurn is not { } blocked || DateTimeOffset.UtcNow < nextAutomaticRestart) return;

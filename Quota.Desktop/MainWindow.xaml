@@ -76,7 +76,7 @@
      <Button x:Name="FrenzyBadge" Click="FrenzyOptionsClick" Style="{StaticResource IconButton}" Width="29" Height="29"
              ToolTip="{Binding FrenzyStatus.Tooltip,RelativeSource={RelativeSource AncestorType=local:MainWindow}}" AutomationProperties.Name="{local:Loc 狂暴模式}"
              Visibility="{Binding FrenzyStatus.Visible,RelativeSource={RelativeSource AncestorType=local:MainWindow},Converter={StaticResource Visible}}">
-      <local:AppIcon Kind="zap" Width="14" Height="14" Foreground="{DynamicResource Accent}"/>
+      <local:AppIcon Kind="flame" Width="14" Height="14" Foreground="{DynamicResource Accent}"/>
      </Button>
      <Border x:Name="DemoBadge" Visibility="Collapsed" CornerRadius="4" Padding="5,3" Margin="0,0,4,0" Background="{DynamicResource ButtonFill}"><TextBlock Text="{local:Loc 演示}" FontSize="9" Foreground="{DynamicResource Muted}"/></Border><Button x:Name="SimplifiedModeButton" Click="SimplifiedModeClick" Style="{StaticResource IconButton}" Width="29" Height="29" ToolTip="{local:Loc 精简模式}" AutomationProperties.Name="{local:Loc 精简模式}"><local:AppIcon Kind="minimize-2"/></Button><Button x:Name="RefreshButton" Click="RefreshClick" Style="{StaticResource IconButton}" Width="29" Height="29" ToolTip="{local:Loc 刷新额度}"><local:AppIcon Kind="refresh-cw"/></Button><Button  Click="AddMenuClick" Style="{StaticResource IconButton}" Width="29" Height="29" ToolTip="{local:Loc 添加或导入账号}"><local:AppIcon Kind="plus"/></Button>
     </StackPanel>
@@ -126,7 +126,7 @@
     <Button x:Name="CompactFrenzyBadge" Width="17" Height="18" Margin="0,0,6,0" Click="FrenzyOptionsClick" Style="{StaticResource IconButton}"
             ToolTip="{Binding FrenzyStatus.Tooltip,RelativeSource={RelativeSource AncestorType=local:MainWindow}}" AutomationProperties.Name="{local:Loc 狂暴模式}"
             Visibility="{Binding FrenzyStatus.Visible,RelativeSource={RelativeSource AncestorType=local:MainWindow},Converter={StaticResource Visible}}">
-     <local:AppIcon Kind="zap" Width="13" Height="13" Foreground="{DynamicResource Accent}"/>
+     <local:AppIcon Kind="flame" Width="13" Height="13" Foreground="{DynamicResource Accent}"/>
     </Button>
     <TextBlock Grid.Column="1" Text="Codex Quota" Foreground="{DynamicResource Muted}" FontSize="10" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
     <local:StatusLamp x:Name="SimplifiedRuntimeLamp" Grid.Column="2" Width="9" Height="9" Margin="8,0,2,0" VerticalAlignment="Center" Status="{Binding CodexStatus,RelativeSource={RelativeSource AncestorType=local:MainWindow}}"/>

@@ -99,7 +99,7 @@ public partial class MainWindow
             narrowSettings = narrow;
             settingsChromeLanguage = L.Language;
             settingsNavigation = new UniformGrid { Columns = narrow ? 2 : 1, VerticalAlignment = VerticalAlignment.Top };
-            foreach (var (page, icon) in new[] { ("外观", "palette"), ("小组件", "layout-grid"), ("账号", "log-in"), ("通知", "bell"), ("狂暴模式", "zap"), ("状态检测", "activity"), ("额度监测", "rotate-cw"), ("通用", "settings-2") })
+            foreach (var (page, icon) in new[] { ("外观", "palette"), ("小组件", "layout-grid"), ("账号", "log-in"), ("通知", "bell"), ("狂暴模式", "flame"), ("状态检测", "activity"), ("额度监测", "rotate-cw"), ("通用", "settings-2") })
             {
                 var tab = new RadioButton { Content = SettingsControls.Label(page, icon, 13), Tag = page, GroupName = "settings-pages", Style = (Style)FindResource("SettingsNavigation") };
                 AutomationProperties.SetName(tab, L.T(page));

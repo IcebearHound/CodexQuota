@@ -155,9 +155,9 @@ public partial class MainWindow
 
     private void BuildFrenzyOptions(Panel body)
     {
-        var card = SettingsControls.Section(body, L.F("原会话续跑", "Continue the original chat"), "zap",
+        var card = SettingsControls.Section(body, L.F("原会话续跑", "Continue the original chat"), "flame",
             L.F("订阅额度耗尽后，使用选定的备用账号续跑。", "Continue on selected backup accounts when subscription quota runs out."));
-        card.Children.Add(SettingsControls.Action(frenzy is null ? L.F("开启狂暴模式", "Enable frenzy mode") : L.F("查看或停止狂暴模式", "View or stop frenzy"), "zap", ShowFrenzyOptions));
+        card.Children.Add(SettingsControls.Action(frenzy is null ? L.F("开启狂暴模式", "Enable frenzy mode") : L.F("查看或停止狂暴模式", "View or stop frenzy"), "flame", ShowFrenzyOptions));
         SettingsControls.Toggle(card, L.F("全部到账后关闭狂暴模式", "Turn frenzy off after all accounts reset"), "power",
             settings.FrenzyStopOnReset, on => { settings.FrenzyStopOnReset = on; SaveSettings(); });
         SettingsControls.Toggle(card, L.F("全部到账后暂停任务", "Pause work after all accounts reset"), "activity",
