@@ -12,6 +12,8 @@ When you switch through CodexQuota, missing local project groups are filled in a
 
 Click the bell to open **Notification Center** and see local Codex status, reset announcements, and the latest 200 notifications. Use **Notification settings** to change alerts. To opt in to continuation across selected accounts, choose **Settings → Frenzy mode**. In the expanded taskbar panel, hover anywhere on an account card to see reset cards, expiry, and quota by window.
 
+When a global reset is announced, account cards show both countdowns on one line. “≈” marks the global estimate. The taskbar strip and simplified widget count down to the earlier reset and identify it when it is global.
+
 Connect accounts with CC Switch import or native Codex browser sign-in. Quota queries require the locally installed Codex app. Main and taskbar layouts are independent. The expanded taskbar panel follows the taskbar widget's ring or status-bar mode; click the widget to pin the panel open and again to close it. Compact mode includes a live status light with session-issue access. Double-click blank space to switch between compact and full mode. Drag the compact panel near a screen work-area edge or corner to snap, and drag away to release.
 
 Enable optional API promotional credit monitoring in the guide’s **API credits** chapter or **Settings → Quota monitoring**. It needs the Microsoft Edge WebView2 Runtime. API organizations appear separately, without API keys or Codex account switching. Choose which panels show them under **Settings → Widgets**.
