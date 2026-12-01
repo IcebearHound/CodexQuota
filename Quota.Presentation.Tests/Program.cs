@@ -320,22 +320,22 @@ var cases = new (string Name, Action Verify)[]
         {
             L.Apply("zh-CN");
             Check(group.ResetTimeTooltip == scheduled && group.ResetInfoSummary == group.ResetCardSummary);
-            Check(!group.WidgetShowsGlobalReset && group.WidgetResetText!.StartsWith("5h") && group.CardGlobalResetText is null);
+            Check(!group.WidgetShowsGlobalReset && group.WidgetResetText!.StartsWith("5h") && group.CardResetText == group.FocusWindow!.ResetText);
             status.Update(forecast, now);
             var chinese = $"全局重置 · 预计 {forecast.ExpectedAt!.Value.ToLocalTime():MM-dd HH:mm}";
             Check(group.ResetTimeTooltip == $"自然重置 · {scheduled}{Environment.NewLine}{chinese}");
             Check(group.MetricTooltip.Contains(chinese) && group.ResetInfoSummary.Contains(group.ResetCardSummary));
-            Check(group.CardScheduledResetText.StartsWith("自然 · ") && group.CardGlobalResetText!.StartsWith("全局 · 预计"));
+            Check(group.CardResetText.StartsWith("自然 5h") && group.CardResetText.Contains(" · 全局 ≈1h"));
             Check(group.WidgetShowsGlobalReset && group.LabeledWidgetResetText!.StartsWith("全局 1h"));
             L.Apply("en");
             status.Update(forecast, now);
             Check(group.ResetTimeTooltip!.Contains("Global reset · Expected") && group.LabeledWidgetResetText!.StartsWith("Global 1h"));
             status.Update(forecast with { ExpectedAt = now.AddHours(7) }, now);
-            Check(!group.WidgetShowsGlobalReset && group.WidgetResetText!.StartsWith("5h") && group.CardGlobalResetText is not null);
+            Check(!group.WidgetShowsGlobalReset && group.WidgetResetText!.StartsWith("5h") && group.CardResetText.Contains("Global ≈"));
             status.Update(forecast with { ExpectedAt = DateTimeOffset.FromUnixTimeSeconds(window.ResetsAt!.Value) }, now);
             Check(!group.WidgetShowsGlobalReset);
             status.Update(forecast with { ExpectedAt = null }, now);
-            Check(group.ResetInfoSummary.Contains("Time not announced") && !group.WidgetShowsGlobalReset);
+            Check(group.ResetInfoSummary.Contains("Time not announced") && group.CardResetText.EndsWith("Global TBD") && !group.WidgetShowsGlobalReset);
             status.Update(forecast with { Kind = PromotionalResetKind.Banked }, now);
             Check(group.ResetTimeTooltip == scheduled && group.ResetInfoSummary == group.ResetCardSummary);
             status.Update(forecast, forecast.ExpectedAt);

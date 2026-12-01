@@ -3,15 +3,20 @@
  <Window.Resources>
   <ItemsPanelTemplate x:Key="FlyoutRingGrid"><UniformGrid Columns="2"/></ItemsPanelTemplate>
   <ItemsPanelTemplate x:Key="FlyoutBarList"><StackPanel/></ItemsPanelTemplate>
-  <DataTemplate x:Key="FlyoutResetTimes">
-   <StackPanel TextBlock.FontSize="10" TextBlock.Foreground="{DynamicResource Muted}">
-    <TextBlock x:Name="CardScheduledReset" Text="{Binding CardScheduledResetText}" TextWrapping="Wrap"/>
-    <TextBlock x:Name="CardGlobalReset" Text="{Binding CardGlobalResetText}" Margin="0,2,0,0" TextWrapping="Wrap">
-     <TextBlock.Style><Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
-      <Style.Triggers><DataTrigger Binding="{Binding CardGlobalResetText}" Value="{x:Null}"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger></Style.Triggers>
-     </Style></TextBlock.Style>
-    </TextBlock>
-   </StackPanel>
+  <Style x:Key="FlyoutResetText" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+   <Setter Property="FontSize" Value="10"/>
+   <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
+   <Setter Property="TextWrapping" Value="NoWrap"/>
+   <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+  </Style>
+  <DataTemplate x:Key="FlyoutResetLine">
+   <Grid>
+    <!-- The old single-time label supplies the row's original height. -->
+    <TextBlock Text="{Binding FocusWindow.ResetText,FallbackValue=—}" Style="{StaticResource FlyoutResetText}" Visibility="Hidden"/>
+    <Viewbox StretchDirection="DownOnly" VerticalAlignment="Center">
+     <TextBlock x:Name="CardResetLabel" Text="{Binding CardResetText}" Style="{StaticResource FlyoutResetText}"/>
+    </Viewbox>
+   </Grid>
   </DataTemplate>
   <DataTemplate x:Key="FlyoutAccountDetails">
    <StackPanel Width="264" TextBlock.FontSize="12">
@@ -102,7 +107,7 @@
        </StackPanel>
       </Grid>
      </Button>
-     <ContentControl x:Name="RingReset" Grid.Row="2" Content="{Binding}" ContentTemplate="{StaticResource FlyoutResetTimes}" TextBlock.TextAlignment="Center" HorizontalAlignment="Center"/>
+     <ContentControl x:Name="RingReset" Grid.Row="2" Content="{Binding}" ContentTemplate="{StaticResource FlyoutResetLine}" HorizontalAlignment="Center"/>
      <Button x:Name="RingStatus" Grid.Row="3" Tag="{Binding}" Click="ShowIssue" Style="{StaticResource QuietButton}" Padding="4,2" Margin="0,2,0,0" HorizontalAlignment="Center" AutomationProperties.HelpText="{Binding ActionHint}">
       <TextBlock Text="{Binding Status}" FontSize="10" Foreground="{Binding StatusColor}" TextTrimming="CharacterEllipsis"/>
      </Button>
@@ -129,7 +134,7 @@
      <ProgressBar x:Name="BarMetric" Grid.Row="2" Value="{Binding FocusWindow.Value,Mode=OneWay}" Foreground="{Binding FocusWindow.Color}" Height="4"/>
      <Grid Grid.Row="3" Margin="0,4,0,0">
       <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-      <ContentControl x:Name="BarReset" Content="{Binding}" ContentTemplate="{StaticResource FlyoutResetTimes}" VerticalAlignment="Center"/>
+      <ContentControl x:Name="BarReset" Content="{Binding}" ContentTemplate="{StaticResource FlyoutResetLine}" HorizontalAlignment="Left" VerticalAlignment="Center"/>
       <Button Grid.Column="1" Tag="{Binding}" Click="ShowIssue" Style="{StaticResource QuietButton}" Padding="4,2" AutomationProperties.HelpText="{Binding ActionHint}">
        <TextBlock Text="{Binding Status}" FontSize="10" Foreground="{Binding StatusColor}" TextTrimming="CharacterEllipsis" MaxWidth="106"/>
       </Button>

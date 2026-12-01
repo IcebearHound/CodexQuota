@@ -26,12 +26,20 @@ public sealed class AccountGroupViewModel : Observable, IDisposable
     public string ResetInfoSummary => resetStatus?.UpcomingGlobalReset is { } global ? ResetCardSummary + Environment.NewLine + global : ResetCardSummary;
     public string? ResetTimeTooltip => resetStatus?.UpcomingGlobalReset is not { } global ? FocusWindow?.ResetTooltip
         : FocusWindow is { } window ? L.F("自然重置 · {0}", "Scheduled reset · {0}", window.ResetTooltip) + Environment.NewLine + global : global;
-    public string? CardGlobalResetText => resetStatus?.UpcomingGlobalReset is null ? null
-        : resetStatus.UpcomingGlobalResetAt is { } at ? L.F("全局 · 预计 {0:MM-dd HH:mm}", "Global · Est. {0:MM-dd HH:mm}", at.ToLocalTime())
-        : L.F("全局 · 时间未定", "Global · Time not announced");
-    public string CardScheduledResetText => resetStatus?.UpcomingGlobalReset is null
-        ? FocusWindow?.ResetText ?? "—"
-        : L.F("自然 · {0}", "Scheduled · {0}", FocusWindow?.ResetText ?? "—");
+    public string CardResetText
+    {
+        get
+        {
+            var focus = FocusWindow;
+            var now = DateTimeOffset.UtcNow;
+            if (resetStatus?.UpcomingGlobalReset is null || resetStatus.UpcomingGlobalResetAt <= now)
+                return focus?.ResetText ?? "—";
+            var scheduled = focus?.ScheduledResetAt is { } at ? WindowViewModel.CompactCountdown(at - now) : "—";
+            var global = resetStatus.UpcomingGlobalResetAt is { } estimate
+                ? "≈" + WindowViewModel.CompactCountdown(estimate - now) : L.F("未定", "TBD");
+            return L.F("自然 {0} · 全局 {1}", "Cycle {0} · Global {1}", scheduled, global);
+        }
+    }
     public bool HasMetric => FocusWindow is not null;
     public string MetricTooltip => Identity + Environment.NewLine + SourceSummary + Environment.NewLine + ResetInfoSummary + Environment.NewLine + string.Join(Environment.NewLine, Buckets.SelectMany(bucket => bucket.Windows.Select(window => $"{bucket.Name} · {window.Label} · {window.RingCaption} {window.Percent} · {window.ResetText}"))) + (FocusWindow?.ApiCycleTooltip is { } allowance ? Environment.NewLine + allowance : "") + (Error is { } error ? Environment.NewLine + error : "");
 
@@ -151,7 +159,7 @@ public sealed class AccountGroupViewModel : Observable, IDisposable
 
     private void RaiseResetLabels()
     {
-        Raise(nameof(CardGlobalResetText)); Raise(nameof(CardScheduledResetText));
+        Raise(nameof(CardResetText));
         Raise(nameof(StripExpiry)); Raise(nameof(WidgetResetText)); Raise(nameof(LabeledWidgetResetText)); Raise(nameof(WidgetShowsGlobalReset));
     }
 
