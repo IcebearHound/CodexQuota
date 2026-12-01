@@ -59,6 +59,7 @@ public partial class MainWindow : Window
         var dataIndex = Array.IndexOf(arguments, "--data-dir");
         var root = dataIndex >= 0 && arguments.Length > dataIndex + 1 ? arguments[dataIndex + 1] : demo ? Path.Combine(Path.GetTempPath(), "CodexQuotaDemo") : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CodexQuotaWidget");
         store = new(root); service = new(store); settings = store.LoadSettings();
+        usageStatistics = demo ? DemoStatistics(DateTime.Now) : UsageStatistics.Load(store, DateTimeOffset.UtcNow);
         if (!demo) Inbox.Load(new AccountStore(root));
         mainAccounts = new(visibleAccounts) { Filter = item => item is AccountGroupViewModel group && (!group.IsApi || settings.ShowApiInMain) };
         simplifiedAccounts = new(visibleAccounts) { Filter = item => item is AccountGroupViewModel group && (!group.IsApi || settings.ShowApiInSimplified) };
@@ -109,6 +110,7 @@ public partial class MainWindow : Window
             foreach (var a in accounts) a.UpdateClock();
             UpdateSummary(); CheckNotifications();
             if (demo) return;
+            SaveStatistics();
             _ = ReadPromotionalResetAsync();
             if (settings.MonitorApiCredits && DateTimeOffset.UtcNow >= nextApiRefresh) _ = RefreshApiAccountsAsync();
             if (DateTimeOffset.UtcNow >= nextRefresh) await RefreshQuotasAsync(unsyncedOnly: false);
@@ -134,6 +136,7 @@ public partial class MainWindow : Window
         closedHandled = true;
         var recover = nativeWindowLost && !exiting;
         exiting = true;
+        statisticsWindow?.Close(); SaveStatistics(closing: true);
         Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= DisplaySettingsChanged;
         Microsoft.Win32.SystemEvents.UserPreferenceChanged -= SystemThemeChanged;
         trayMenu?.SetCurrentValue(System.Windows.Controls.ContextMenu.IsOpenProperty, false); trayMenuAnchor?.Close();
@@ -160,6 +163,7 @@ public partial class MainWindow : Window
         Topmost = settings.Topmost && !settings.DesktopOnly;
         if (settingsWindow is { } preferences) preferences.Topmost = Topmost;
         if (notificationCenter is { } center) center.Topmost = Topmost;
+        if (statisticsWindow is { } statistics) statistics.Topmost = Topmost;
         if (guideWindow is { } guide) guide.Topmost = Topmost;
         PinButton.Foreground = (System.Windows.Media.Brush)FindResource(settings.Topmost ? "Accent" : "Muted");
         PinButton.ToolTip = settings.Topmost ? L.T("取消置顶") : L.T("置顶窗口");
@@ -254,6 +258,8 @@ public partial class MainWindow : Window
     }
     private void PublishQuotaSnapshot(AccountViewModel account, UsageSnapshot snapshot, bool fromCache = false)
     {
+        if (!demo && !fromCache && account.Record.IsCurrent && !account.IsCached && !account.HasError)
+            usageStatistics.ObserveQuota(account.Snapshot, snapshot);
         account.SetSnapshot(snapshot, fromCache);
         if (!fromCache) ObserveFrenzyQuota(account, snapshot);
         try { store.SaveCache(account.Record.Id, snapshot); }

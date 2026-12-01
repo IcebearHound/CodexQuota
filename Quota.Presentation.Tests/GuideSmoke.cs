@@ -28,7 +28,8 @@ internal static class GuideSmoke
         if (Directory.Exists(dataDirectory) && Directory.EnumerateFileSystemEntries(dataDirectory).Any() && !File.Exists(fixtureMarker))
             throw new ArgumentException("Choose a fresh data directory for guide smoke checks.");
         var store = new AccountStore(dataDirectory);
-        if (args.Contains("--switching"))
+        var statisticsCollection = !demo && args.Contains("--statistics-smoke");
+        if (args.Contains("--switching") || statisticsCollection)
         {
             if (demo) throw new ArgumentException("Switching checks require the fake CLI.");
             var currentHome = Path.Combine(dataDirectory, "current-home");
@@ -36,6 +37,11 @@ internal static class GuideSmoke
             Environment.SetEnvironmentVariable("CODEX_HOME", currentHome);
             SwitchingSmoke.WriteAuthentication(currentHome, "old-current");
             File.WriteAllText(Path.Combine(currentHome, ".quota-test-scenario"), "switch-race");
+            if (statisticsCollection)
+            {
+                File.WriteAllText(Path.Combine(currentHome, ".quota-test-used-percent"), "20");
+                File.WriteAllText(Path.Combine(currentHome, ".quota-test-resets-at"), DateTimeOffset.UtcNow.AddHours(3).ToUnixTimeSeconds().ToString());
+            }
         }
         if (args.Contains("--reconnect-smoke"))
         {
@@ -51,7 +57,7 @@ internal static class GuideSmoke
             Language = args.Contains("--screenshots") || args.Contains("--account-hover") ? "zh-CN" : "en", Theme = "dark",
             DesktopWidgetEnabled = false, TaskbarWidgetEnabled = false, Topmost = args.Contains("--visibility-smoke"),
             Material = args.Contains("--visibility-smoke") ? "glass" : "solid",
-            AutoCheckUpdates = !args.Contains("--update-prompt") && !args.Contains("--installed-guide") && !args.Contains("--reconnect-smoke") && !args.Contains("--switching") && !args.Contains("--settings-smoke"),
+            AutoCheckUpdates = !args.Contains("--update-prompt") && !args.Contains("--installed-guide") && !args.Contains("--reconnect-smoke") && !args.Contains("--switching") && !args.Contains("--settings-smoke") && !args.Contains("--statistics-smoke"),
             NotifyLowQuota = false, NotifyExhausted = false, NotifyReset = false, NotifyCardExpiry = false,
             CodexPath = demo ? null : Path.GetFullPath(args[fakeIndex + 1])
         });
@@ -90,6 +96,8 @@ internal static class GuideSmoke
                     else if (args.Contains("--attention-smoke")) await AttentionNotificationSmoke.Run((MainWindow)app.MainWindow, args);
                     else if (args.Contains("--frenzy-smoke") && demo) { guide.Dismiss(); await FrenzySmoke.Run((MainWindow)app.MainWindow, args); }
                     else if (args.Contains("--notification-center-smoke") && demo) { guide.Dismiss(); await NotificationCenterSmoke.Run((MainWindow)app.MainWindow, store, args); }
+                    else if (args.Contains("--statistics-smoke") && demo) { guide.Dismiss(); await StatisticsSmoke.Run((MainWindow)app.MainWindow, store, args); }
+                    else if (statisticsCollection) { guide.Dismiss(); await StatisticsSmoke.Collect((MainWindow)app.MainWindow, store); }
                     else if (args.Contains("--session-issues-smoke")) await InterruptedTaskSmoke.Run((MainWindow)app.MainWindow);
                     else if (args.Contains("--status-lamp-smoke") && demo)
                     {
@@ -111,6 +119,7 @@ internal static class GuideSmoke
         }) { IsBackground = true };
         thread.SetApartmentState(ApartmentState.STA); thread.Start();
         if (!thread.Join(TimeSpan.FromSeconds(70))) { Console.Error.WriteLine("FAIL guide UI thread did not finish"); return 1; }
+        if (result == 0 && statisticsCollection) StatisticsSmoke.CheckSaved(store);
         return result;
     }
 

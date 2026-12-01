@@ -163,6 +163,11 @@ await Test("missing monitoring preferences default on and explicit opt-outs surv
     Check(store.LoadSettings() is { ShowTokenRate: true, ShowQuotaPace: false });
     return Task.CompletedTask;
 });
+await Test("usage history measures only observed intervals and persists bounded local totals", () =>
+{
+    StatisticsRegression.Run(Path.Combine(testRoot, "statistics"));
+    return Task.CompletedTask;
+});
 await Test("quota decline rate isolates account and reset windows", () =>
 {
     MonitoringSmoke.CheckQuotaPace();

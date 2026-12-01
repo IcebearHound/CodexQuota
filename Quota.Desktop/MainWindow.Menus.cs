@@ -32,6 +32,7 @@ public partial class MainWindow
             item.Click += (_, _) => action(); menu.Items.Add(item);
         }
         Item(L.T("打开额度监控"), "monitor", ShowFromTray);
+        Item(L.T("使用统计"), "chart-column", ShowStatistics);
         Item(L.F("异常会话", "Session issues"), "activity", ShowSessionIssues);
         Item(L.T("刷新额度"), "refresh-cw", async () => await RefreshAllAsync());
         Item(L.T("通知中心"), "bell", ShowNotifications);

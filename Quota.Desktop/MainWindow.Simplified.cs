@@ -99,6 +99,7 @@ public partial class MainWindow
             item.Click += (_, _) => action(); menu.Items.Add(item);
         }
         Item(L.T("返回完整界面"), "monitor", () => SetSimplifiedMode(false));
+        Item(L.T("使用统计"), "chart-column", ShowStatistics);
         Item(L.T("圆环模式"), "rotate-cw", () => SetSimplifiedLayout("ring"), settings.SimplifiedLayout == "ring");
         Item(L.T("状态条模式"), "activity", () => SetSimplifiedLayout("bar"), settings.SimplifiedLayout == "bar");
         Item(L.T("设置"), "settings-2", () => SettingsClick(this, new()));

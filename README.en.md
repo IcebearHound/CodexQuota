@@ -20,6 +20,16 @@ Screenshots use demo data.
 | --- | --- |
 | <img src="docs/images/main-en.png" alt="Light dashboard with account quotas and reset timers" width="320"> | <img src="docs/images/session-issues-en.png" alt="Light session list with errors, interruptions and actions" width="400"><br>See chat titles, issue types and timestamps.<br>Use the arrow to open a chat or the ignore icon to dismiss an occurrence. |
 
+## Explore recent usage (development version)
+
+Click the chart icon on the full dashboard, or right-click the compact panel, taskbar widget or tray icon and choose **Usage statistics**. Pick today, 7 days or 30 days, then select a metric to chart. Hover to inspect a period; the heatmap shows which local hours were busiest.
+
+<img src="docs/images/statistics-en.png" alt="Seven-day quota loss trend, working time, average working TPS and a weekday-by-hour activity heatmap" width="640">
+
+- **Working time and TPS:** Parallel chats count once toward working time. TPS is the time-weighted average of the local 60-second output readings while work was running. Turning off local output rate in **Settings → Quota monitoring** stops new TPS samples.
+- **Quota loss:** The 5-hour and weekly Codex windows are measured separately for the sign-in active at the time: observed percentage points lost divided by hours of comparable readings. Intervals that cross an hour are split proportionally. Resets, account changes and gaps longer than an hour are not bridged. Zero means the readings showed no loss.
+- Recording starts when you first run a version with statistics and continues in the tray. Only hourly aggregates for the last 30 local calendar days are saved on this device, without account identifiers or chat content. Unsampled periods stay blank.
+
 ## Act on session issues
 
 Hover over the status light to distinguish a quota read error for the current account from a chat error. The tooltip shows why the quota could not be read. For chat errors, click the light to open the issue list. When both occur, the tooltip lists them separately.

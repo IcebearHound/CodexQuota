@@ -77,6 +77,7 @@
      </Button>
     </Grid>
     <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+     <Button x:Name="StatisticsButton" Click="StatisticsClick" Style="{StaticResource IconButton}" Width="29" Height="29" ToolTip="{local:Loc 使用统计}" AutomationProperties.Name="{local:Loc 使用统计}"><local:AppIcon Kind="chart-column"/></Button>
      <Button x:Name="FrenzyBadge" Click="FrenzyOptionsClick" Style="{StaticResource IconButton}" Width="29" Height="29"
              ToolTip="{Binding FrenzyStatus.Tooltip,RelativeSource={RelativeSource AncestorType=local:MainWindow}}" AutomationProperties.Name="{local:Loc 狂暴模式}"
              Visibility="{Binding FrenzyStatus.Visible,RelativeSource={RelativeSource AncestorType=local:MainWindow},Converter={StaticResource Visible}}">

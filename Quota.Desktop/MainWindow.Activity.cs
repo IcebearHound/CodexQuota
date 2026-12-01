@@ -108,6 +108,7 @@ public partial class MainWindow
         catch (Exception failure) when (failure is IOException or UnauthorizedAccessException or InvalidOperationException) { activity = new(CodexActivityKind.Unknown, ReadIssue: CodexActivityReadIssue.ReadFailed); }
         finally { activityReading = false; }
         if (exiting) return;
+        usageStatistics.ObserveActivity(DateTimeOffset.UtcNow, activity);
         if (activityMonitor is { } currentMonitor)
             activityPersistenceNotice = UpdateRecoveryNotice(currentMonitor.PersistenceHealthy,
                 L.F("中断状态未能保存，请检查本地数据目录的写入权限。", "Interruption state could not be saved. Check write access to the local data folder."), activityPersistenceNotice);
