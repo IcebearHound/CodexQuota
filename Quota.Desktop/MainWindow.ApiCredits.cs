@@ -75,7 +75,7 @@ public partial class MainWindow
 
     private async Task RefreshApiAccountsAsync()
     {
-        if (!settings.MonitorApiCredits || demo || exiting || apiBatchRunning) return;
+        if (!settings.MonitorApiCredits || demo || exiting || apiBatchRunning || appUpdateState.Phase == "installing") return;
         nextApiRefresh = DateTimeOffset.UtcNow.AddMinutes(Math.Max(5, settings.RefreshMinutes));
         var targets = accounts.Where(account => account.Record.IsApi).ToArray();
         apiBatchRunning = true;
@@ -92,7 +92,7 @@ public partial class MainWindow
 
     private async Task RefreshApiAccountAsync(AccountViewModel account)
     {
-        if (!settings.MonitorApiCredits || demo || exiting || !IsLoaded || !accounts.Contains(account) ||
+        if (!settings.MonitorApiCredits || demo || exiting || appUpdateState.Phase == "installing" || !IsLoaded || !accounts.Contains(account) ||
             account.IsRefreshing || account.Record.ApiOrganizationId is not { } org) return;
         apiPollingScope ??= CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(apiPollingScope.Token);
@@ -137,7 +137,7 @@ public partial class MainWindow
 
     private async Task ConnectApiAccountAsync(Window owner, AccountViewModel? reconnect = null)
     {
-        if (!settings.MonitorApiCredits || exiting || reconnect?.IsRefreshing == true) return;
+        if (!settings.MonitorApiCredits || exiting || appUpdateState.Phase == "installing" || reconnect?.IsRefreshing == true) return;
         if (demo)
         {
             DialogLayout.Alert(owner, "API", L.F("已显示演示账号。请正常启动应用后连接真实账号。", "The sample account is shown. Launch without demo mode to connect a real account."));

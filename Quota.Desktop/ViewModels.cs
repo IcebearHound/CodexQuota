@@ -121,6 +121,7 @@ public sealed class AccountViewModel(AccountRecord record) : Observable
 {
     public AccountRecord Record { get; } = record;
     public UsageSnapshot? Snapshot { get; private set; }
+    internal UsageSnapshot? DisplaySnapshot => Record.IsApi && HasError ? null : Snapshot;
     public string Name => privacy && Record.Name.Contains('@') ? MaskEmail(Record.Name) : Record.Name;
     public static string MaskEmail(string name)
     {
@@ -191,11 +192,11 @@ public sealed class AccountViewModel(AccountRecord record) : Observable
         : loadedFromCache || (DateTimeOffset.UtcNow - Snapshot.FetchedAt).TotalMinutes > 15 ? L.T("缓存") : L.T("已同步");
     public bool HasError => error is not null;
     internal bool IsStale => syncTimedOut && Snapshot is not null;
-    internal bool HasErrorAccent => HasError && (Record.IsCurrent || !syncTimedOut);
+    internal bool HasErrorAccent => HasError && (Record.IsCurrent || Record.IsApi || !syncTimedOut);
     internal string? ErrorDetail => error is null ? null : Record.IsApi ? error : L.Error(error);
     public string? Error => ErrorDetail is { } detail ? (Record.IsCurrent && Snapshot is not null ? L.T("当前登录未验证，以下为上次读取账号的额度。 ") : "") + detail : null;
     public string ActionHint => error is null ? L.T("已同步") : Record.IsApi ? L.F("刷新账单或重新连接 API 登录", "Refresh billing or reconnect API sign-in") : error.Contains("Codex") && error.Contains("找到") ? L.T("打开设置选择 Codex") : error.Contains("登录") || error.Contains("认证") || error.Contains("目录已丢失") ? L.T("重新登录以恢复认证") : error.Contains("网络") || error.Contains("连接") || error.Contains("超时") ? L.T("检查网络后刷新") : L.T("刷新或重新登录");
-    public bool NoSnapshot => Snapshot is null || Snapshot.Buckets.Count == 0;
+    public bool NoSnapshot => DisplaySnapshot is not { Buckets.Count: > 0 };
     public bool Blocked => Snapshot?.OrdinaryUsageAllowed == false;
     public ObservableCollection<BucketViewModel> Buckets { get; } = [];
     public WindowViewModel? FocusWindow => Buckets.SelectMany(bucket => bucket.Windows).MinBy(window => window.Remaining);
@@ -227,7 +228,7 @@ public sealed class AccountViewModel(AccountRecord record) : Observable
     public void Rename(string name) { Record.Name = AccountStore.CleanName(name); Raise(nameof(Name)); Raise(nameof(Initial)); }
     public void RefreshDerived()
     {
-        Buckets.Clear(); if (Snapshot is not null) foreach (var b in Snapshot.Buckets) Buckets.Add(BuildBucket(b));
+        Buckets.Clear(); if (DisplaySnapshot is { } display) foreach (var b in display.Buckets) Buckets.Add(BuildBucket(b));
         foreach (var name in new[] { nameof(Identity), nameof(Plan), nameof(Status), nameof(StatusColor), nameof(HasError), nameof(Error), nameof(NoSnapshot), nameof(Blocked), nameof(Updated), nameof(UpdatedTooltip), nameof(ActionHint), nameof(ResetCardSummary) }) Raise(name);
     }
     public void UpdateClock() { foreach (var bucket in Buckets) bucket.UpdateClock(); Raise(nameof(Status)); Raise(nameof(Updated)); }

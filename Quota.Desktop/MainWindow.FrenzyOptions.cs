@@ -105,7 +105,7 @@ public partial class MainWindow
             AutomationProperties.SetName(start, warn ? L.F("仍然开启", "Enable anyway") : L.F("开启", "Enable"));
             start.Click += async (_, _) =>
             {
-                if (demo || exiting || switching || loggingIn || frenzyContinuing || frenzyPausingWork) return;
+                if (demo || exiting || switching || loggingIn || frenzyContinuing || frenzyPausingWork || appUpdateState.Phase == "installing") return;
                 var selected = choices.Where(choice => choice.Toggle.IsChecked == true).ToArray();
                 if (selected.Length == 0)
                 {

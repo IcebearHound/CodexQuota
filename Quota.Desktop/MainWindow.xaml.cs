@@ -220,7 +220,7 @@ public partial class MainWindow : Window
     internal async Task RefreshFromWidgetAsync() { await RefreshAllAsync(); }
     private async Task RefreshAccountAsync(string cli, AccountViewModel account)
     {
-        if (switching) return;
+        if (switching || appUpdateState.Phase == "installing") return;
         var watch = frenzy;
         await RefreshAccountTrackedAsync(cli, account);
         if (!refreshing && ReferenceEquals(watch, frenzy)) await TryAutomaticSwitchAsync(cli);

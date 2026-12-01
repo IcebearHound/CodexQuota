@@ -13,7 +13,7 @@ public sealed class CodexStatusViewModel : Observable
     internal const string WarningColor = "#F2B600";
     internal const string SuccessColor = "#00C46A";
     private string language = L.Language;
-    private (bool Quota, bool Session, string? QuotaDetail) errors;
+    private (bool Quota, bool Session, string? QuotaDetail, string? ApiDetail) errors;
     private string? frenzyAlert;
     public CodexSignal Signal { get; private set; }
     public CodexActivityReadIssue ReadIssue { get; private set; }
@@ -73,19 +73,23 @@ public sealed class CodexStatusViewModel : Observable
     }
     private string DescribeErrors()
     {
-        var session = "";
+        var messages = new List<string>();
+        if (errors.Quota)
+        {
+            var quota = L.F("当前账号额度读取异常", "Current account quota read error");
+            if (errors.QuotaDetail is { Length: > 0 } detail) quota += Environment.NewLine + detail;
+            messages.Add(quota + Environment.NewLine + L.F("点击主面板的「来源需处理」查看详情。", "Open the account summary in the main panel for details."));
+        }
+        if (errors.ApiDetail is { } api)
+            messages.Add(L.F("API 账单同步异常", "API billing sync failed") + Environment.NewLine + api);
         if (errors.Session)
         {
             var count = SessionIssues.Count(issue => !issue.IsRead && issue.Kind == CodexActivityKind.Error);
-            session = count > 1
+            messages.Add(count > 1
                 ? L.F("{0} 个 Codex 会话出错。", "{0} Codex chats encountered errors.", count)
-                : L.F("Codex 会话出错。", "A Codex chat encountered an error.");
+                : L.F("Codex 会话出错。", "A Codex chat encountered an error."));
         }
-        if (!errors.Quota) return session;
-        var quota = L.F("当前账号额度读取异常", "Current account quota read error");
-        if (errors.QuotaDetail is { Length: > 0 } detail) quota += Environment.NewLine + detail;
-        quota += Environment.NewLine + L.F("点击主面板的「来源需处理」查看详情。", "Open the account summary in the main panel for details.");
-        return session.Length > 0 ? quota + Environment.NewLine + Environment.NewLine + session : quota;
+        return string.Join(Environment.NewLine + Environment.NewLine, messages);
     }
     public string InputMessage => L.F("Codex 需要你的输入，请返回 Codex 查看并继续。", "Codex needs your input. Return to Codex to review and continue.");
     public string Tooltip
@@ -98,7 +102,8 @@ public sealed class CodexStatusViewModel : Observable
         }
     }
 
-    public void Update(CodexActivitySnapshot activity, bool exhausted = false, bool quotaError = false, bool low = false, string? quotaErrorDetail = null)
+    public void Update(CodexActivitySnapshot activity, bool exhausted = false, bool quotaError = false, bool low = false,
+        string? quotaErrorDetail = null, string? apiErrorDetail = null)
     {
         var previousSignal = Signal; var previousNeedsInput = NeedsInput; var previousReadIssue = ReadIssue;
         var previousErrors = errors;
@@ -111,7 +116,8 @@ public sealed class CodexStatusViewModel : Observable
         SessionIssues = issues;
         InterruptedTasks = interrupted;
         NeedsInput = activity.Kind != CodexActivityKind.Offline && (activity.Waiting > 0 || activity.Kind == CodexActivityKind.NeedsInput);
-        Signal = activity.Kind == CodexActivityKind.Offline ? CodexSignal.Offline
+        Signal = apiErrorDetail is not null ? CodexSignal.Error
+            : activity.Kind == CodexActivityKind.Offline ? CodexSignal.Offline
             : quotaError || activity.Kind == CodexActivityKind.Error ? CodexSignal.Error
             : exhausted ? CodexSignal.Exhausted
             : activity.Kind == CodexActivityKind.Paused ? CodexSignal.Paused
@@ -124,7 +130,7 @@ public sealed class CodexStatusViewModel : Observable
                 CodexActivityKind.Completed => CodexSignal.Completed,
                 _ => CodexSignal.Unknown
             };
-        errors = Signal == CodexSignal.Error ? (quotaError, activity.Kind == CodexActivityKind.Error, quotaError ? quotaErrorDetail : null) : default;
+        errors = Signal == CodexSignal.Error ? (quotaError, activity.Kind == CodexActivityKind.Error, quotaError ? quotaErrorDetail : null, apiErrorDetail) : default;
         if (Signal == previousSignal && NeedsInput == previousNeedsInput && ReadIssue == previousReadIssue && errors == previousErrors
             && !changedTasks && !countsChanged && language == L.Language) return;
         language = L.Language;

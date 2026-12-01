@@ -83,7 +83,7 @@ public partial class MainWindow
 
     private void ObserveFrenzyQuota(AccountViewModel source, UsageSnapshot reading)
     {
-        if (frenzy is not { } watch || !watch.Contains(reading.AccountId)
+        if (appUpdateState.Phase == "installing" || frenzy is not { } watch || !watch.Contains(reading.AccountId)
             || source.Record.IsCurrent && reading.AccountId != frenzyExpectedCurrent) return;
         if (!watch.Observe(reading)) return;
         if (reading.AccountId == frenzyExpectedCurrent) nextAutomaticRestart = default;

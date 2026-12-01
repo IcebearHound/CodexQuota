@@ -88,6 +88,33 @@ internal static class ApiCreditsSmoke
                 ((TextBlock)strip.FindName("StripApiExpiry")).Text == "Expires " + api.FocusWindow!.CompactResetText,
                 "The taskbar API slot shows the amount and expiry");
             Capture(strip, preview, "api-taskbar.png");
+            var updateStatus = typeof(MainWindow).GetMethod("UpdateCodexStatus", Instance)!;
+            flyout.Show();
+            apiSource.SetError("API billing timeout fixture", timedOut: true);
+            updateStatus.Invoke(main, null);
+            await Settle(strip); await Settle(flyout); await Settle(main);
+            Check(main.CodexStatus.Signal == CodexSignal.Error && main.CodexStatus.Color == "#F04438"
+                && main.CodexStatus.Tooltip.Contains("API billing sync failed") && main.CodexStatus.Tooltip.Contains(apiSource.Name),
+                "An API timeout turns the shared lamp red and identifies the failed organization");
+            Check(apiSource.Snapshot is not null && api.FocusWindow is null && apiSource.FocusWindow is null
+                && api.StatusColor == ThemeService.DangerColor && !api.MetricTooltip.Contains("$59"),
+                "Failed API readings are hidden without discarding the saved snapshot");
+            Check(((TextBlock)strip.FindName("StripApiAmount")).Text == "—" && ((TextBlock)strip.FindName("StripApiExpiry")).Text == "—"
+                && ShowsUnknown(main) && ShowsUnknown(flyout), "Failed API billing shows a dash in the main panel, taskbar strip, and flyout");
+            Capture(flyout, preview, "api-sync-failed.png");
+            typeof(MainWindow).GetMethod("SetSimplifiedMode", Instance)!.Invoke(main, [true]);
+            await Settle(main);
+            Check(ShowsUnknown(main), "The compact dashboard also hides the failed API balance");
+            typeof(MainWindow).GetMethod("SetSimplifiedMode", Instance)!.Invoke(main, [false]);
+            apiSource.IsRefreshing = true;
+            updateStatus.Invoke(main, null);
+            Check(api.FocusWindow is null && main.CodexStatus.Signal == CodexSignal.Error, "A retry keeps the error and unknown balance until it succeeds");
+            apiSource.SetSnapshot((reading with { GrantedUsd = null }).ToSnapshot(apiSource.Record.ApiOrganizationId!));
+            apiSource.IsRefreshing = false;
+            updateStatus.Invoke(main, null);
+            await Settle(strip);
+            Check(main.CodexStatus.Signal != CodexSignal.Error && ((TextBlock)strip.FindName("StripApiAmount")).Text == "$59",
+                "Successful billing restores the balance and clears the API error lamp");
             strip.SelectDisplayedApiAccount(api);
             Check(ReferenceEquals(strip.DataContext, primary) && ReferenceEquals(apiPanel.DataContext, api) &&
                 flyoutCards.Items.Contains(api) && full.Items.Contains(api) && simplified.Items.Contains(api),
@@ -131,6 +158,9 @@ internal static class ApiCreditsSmoke
         }
         finally { settings.TaskbarPlacement = oldPlacement; flyout.Close(); strip.Close(); }
         Console.WriteLine("PASS API opt-in, side-by-side native taskbar, independent selection, USD and expiry, and all four visibility controls");
+
+        bool ShowsUnknown(Window window) => Descendants<TextBlock>(window).Any(block => block.IsVisible && ReferenceEquals(block.DataContext, api) && block.Text == "—")
+            && !Descendants<TextBlock>(window).Any(block => block.IsVisible && ReferenceEquals(block.DataContext, api) && block.Text.StartsWith("$59"));
     }
 
     private static async Task CheckCycleAllowanceEditor(MainWindow main, AccountViewModel apiSource)

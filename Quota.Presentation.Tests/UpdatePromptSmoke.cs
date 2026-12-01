@@ -69,6 +69,24 @@ internal static class UpdatePromptSmoke
         var preview = Array.IndexOf(args, "--preview-dir");
         if (preview >= 0) ProductScreenshotSmoke.Capture(prompt, args[preview + 1], "update-prompt.png");
 
+        var updateState = (AppUpdateState)state;
+        Field("refreshing").SetValue(main, true);
+        var reads = (Dictionary<AccountViewModel, Task>)Field("accountRefreshes").GetValue(main)!;
+        var account = new AccountViewModel(new() { Id = "current" });
+        var reading = new TaskCompletionSource();
+        reads[account] = reading.Task;
+        foreach (var blocker in new[] { "loggingIn", "switching", "frenzyContinuing" })
+        {
+            Field(blocker).SetValue(main, true);
+            Check(!main.TryBeginUpdateHandoff(CancellationToken.None) && updateState.Phase == "available", $"update protects {blocker}");
+            Field(blocker).SetValue(main, false);
+        }
+        Check(main.TryBeginUpdateHandoff(CancellationToken.None) && updateState.Phase == "installing" && !reading.Task.IsCompleted,
+            "verified packages hand off immediately during an in-flight background quota refresh");
+        var notStarted = (Task)Method("RefreshAccountAsync").Invoke(main, ["unused-fixture-cli", new AccountViewModel(new())])!;
+        Check(notStarted.IsCompletedSuccessfully && reads.Count == 1, "no new quota read starts during handoff");
+        reads.Remove(account); Field("refreshing").SetValue(main, false); updateState.Set("available");
+
         if (!args.Contains("--demo"))
         {
             var accepted = false;

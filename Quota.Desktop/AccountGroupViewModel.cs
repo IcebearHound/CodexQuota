@@ -207,10 +207,12 @@ public sealed class AccountGroupViewModel : Observable, IDisposable
         Buckets.Clear();
         for (var index = 0; index < selected.Length; index++)
         {
-            foreach (var bucket in selected[index].Snapshot!.Buckets)
+            var source = selected[index];
+            if (source.DisplaySnapshot is not { } display) continue;
+            foreach (var bucket in display.Buckets)
             {
                 var label = selected.Length > 1 ? L.F("{0} · 工作区 {1}", "{0} · workspace {1}", bucket.Name, index + 1) : null;
-                Buckets.Add(selected[index].BuildBucket(bucket, label));
+                Buckets.Add(source.BuildBucket(bucket, label));
             }
         }
         foreach (var bucket in Buckets) foreach (var window in bucket.Windows) window.ShowUsed = showUsed;

@@ -144,8 +144,11 @@ public partial class MainWindow
         var remaining = current is { HasError: false, IsCached: false }
             ? current.Snapshot?.Buckets.SelectMany(bucket => bucket.Windows).Select(window => (double?)window.Remaining).Min() : null;
         var quotaError = current is { IsRefreshing: false } ? current.ErrorDetail : null;
+        var apiErrors = settings.MonitorApiCredits ? accounts.Where(source => source.Record.IsApi && source.HasError)
+            .Select(source => $"{source.Name} · {source.ErrorDetail}").ToArray() : [];
         var display = (sessionIssues ??= new(store)).Apply(activity);
-        CodexStatus.Update(display, remaining <= 0, quotaError is not null, remaining <= settings.LowQuotaThreshold, quotaError);
+        CodexStatus.Update(display, remaining <= 0, quotaError is not null, remaining <= settings.LowQuotaThreshold, quotaError,
+            apiErrors.Length > 0 ? string.Join(Environment.NewLine, apiErrors) : null);
         UpdateTokenRate();
         sessionIssuesWindow?.SetIssues(CodexStatus.SessionIssues);
         UpdateActivityNotification(display);

@@ -247,9 +247,9 @@ public partial class MainWindow
             DialogLayout.Alert(owner, L.F("原地更新不可用", "In-place update unavailable"),
                 L.F("请使用 2.3 或之后版本的完整便携版目录。源码运行或旧版 Windows 小组件包不支持原地更新。", "Use the complete portable folder from version 2.3 or later. Source builds and old Windows Widgets packages do not support in-place updates.")); return;
         }
-        if (loggingIn || switching || refreshing)
+        if (UpdateWouldInterruptAccountChanges)
         {
-            DialogLayout.Alert(owner, L.F("请稍后更新", "Update when ready"), L.F("请等待账号连接、切换或额度刷新完成后再更新。", "Wait for account connection, switching or quota refresh to finish before updating.")); return;
+            ShowUpdateAccountConflict(owner); return;
         }
         if (!confirmed && !DialogLayout.Confirm(owner, L.F("更新到 {0}", "Update to {0}", update.Version),
             L.F("后台下载并校验后，应用会短暂退出、原地替换并重新打开。账号与设置保留，启动失败自动恢复上一版。", "After downloading and verification, the app will briefly quit, replace its files and reopen. Accounts and settings are retained; startup failure rolls back to the previous version."),
@@ -267,8 +267,12 @@ public partial class MainWindow
             await Task.Run(() => UpdatePackage.ExtractAsync(Path.Combine(job, "download.zip"), Path.Combine(job, "stage"), update.Version, updateDownload.Token));
             var product = FileVersionInfo.GetVersionInfo(Path.Combine(job, "stage", "CodexQuota.exe")).ProductVersion?.Split('+')[0];
             if (product != update.Version.ToString()) throw new InvalidDataException("The application version differs from release metadata.");
-            if (loggingIn || switching || refreshing) throw new IOException("Wait for the current account operation to finish and retry.");
-            appUpdateState.Set("installing");
+            if (!TryBeginUpdateHandoff(cancellation))
+            {
+                appUpdateState.Set("available");
+                ShowUpdateAccountConflict(owner);
+                return;
+            }
             IsEnabled = false; if (settingsWindow is { } preferences) preferences.IsEnabled = false;
             if (taskbarWidget is { } strip) strip.IsEnabled = false;
             if (guideWindow is { } guide) guide.IsEnabled = false;
@@ -301,6 +305,21 @@ public partial class MainWindow
             if (!exiting) { IsEnabled = true; if (settingsWindow is { } preferences) preferences.IsEnabled = true; if (taskbarWidget is { } strip) strip.IsEnabled = true; if (guideWindow is { } guide) guide.IsEnabled = true; }
         }
     }
+    private bool UpdateWouldInterruptAccountChanges => loggingIn || switching || apiLoginWindow is not null || frenzyContinuing || frenzyPausingWork;
+
+    internal bool TryBeginUpdateHandoff(CancellationToken cancellation)
+    {
+        cancellation.ThrowIfCancellationRequested();
+        if (UpdateWouldInterruptAccountChanges) return false;
+        // Read-only quota refreshes do not prevent handoff. Installing blocks new reads;
+        // the app lifetime cancels any outstanding refresh on orderly shutdown.
+        appUpdateState.Set("installing");
+        return true;
+    }
+
+    private static void ShowUpdateAccountConflict(Window owner) => DialogLayout.Alert(owner, L.F("暂时无法重启", "Can’t restart yet"),
+        L.F("请先结束账号连接、换号或正在由狂暴模式接管的续跑，再重试更新。后台额度刷新不会阻止更新。",
+            "Finish signing in or switching accounts, or stop the continuation managed by Frenzy, then retry. Background quota checks do not block the update."));
     private string? RecoveryJob()
     {
         if (settings.LastUpdateJob is not { } job) return null;
