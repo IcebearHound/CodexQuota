@@ -17,6 +17,7 @@ var pass = 0;
 var cases = new (string Name, Action Verify)[]
 {
     ("desktop keeps its stable Windows application identity", AppIdentitySmoke.Run),
+    ("quota toast uses a branded Windows template with escaped localized text", QuotaToastSmoke.CheckPayload),
     ("startup registration uses an interactive undelayed sign-in task and migrates legacy state", StartupRegistrationSmoke.Run),
     ("status read failures expose specific localized reasons and recover", () =>
     {

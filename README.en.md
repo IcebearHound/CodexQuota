@@ -51,6 +51,8 @@ Click the bell on the dashboard, widget, or tray menu to open the standalone **N
 
 Open **Notification settings** from the center to control global reset announcements, banked reset announcements, and reset-card expiry alerts separately. Muting announcements does not hide the current announcement, and clearing history does not change alert preferences.
 
+Windows delivers low-quota, API grant and expiry, and reset-card expiry alerts. Select a system notification to open the app's Notification Center. If Windows suppresses banners, use the bell to see the history.
+
 Under **Settings → Frenzy mode**, choose **Enable frenzy mode** and select your connected accounts. The **Frenzy mode** guide chapter explains how it works and links to the same settings. A banked reset requires redemption in Codex and does not refill quota by itself. Frenzy shows a red warning if there is only a banked reset or no public announcement.
 
 - Frenzy requires local work to resume. If a turn stops because its main quota is exhausted, the app verifies a selected account in list order and continues the original chat there. If no account has quota, it waits for a scheduled renewal. Select a saved login for the active account to keep it in rotation after switching away.

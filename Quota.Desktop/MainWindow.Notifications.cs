@@ -197,7 +197,7 @@ public partial class MainWindow
                 if (alert.Kind == "exhausted") exhausted.Add(text);
                 else if (alert.Kind == "reset" && !group.IsApi)
                     ShowResetNotice("scheduled-reset/" + group.Key, L.F("Codex 自然重置", "Scheduled Codex reset"), text, "rotate-cw", CodexStatusViewModel.SuccessColor);
-                else ShowQuotaBalloon(alert.Kind, group.IsApi, text);
+                else ShowQuotaNotification(alert.Kind, group.IsApi, text);
             }
             if (exhausted.Count > 0)
                 ShowAttentionNotification("quota/exhausted", L.F("额度已耗尽", "Quota exhausted"),
@@ -208,27 +208,28 @@ public partial class MainWindow
             notificationNotice = UpdateRecoveryNotice(false, L.T("通知状态未能保存，请检查本地目录权限。"), notificationNotice);
         }
     }
-    private void ShowQuotaBalloon(string kind, bool api, string detail)
+    private void ShowQuotaNotification(string kind, bool api, string detail)
     {
         var title = (kind, api) switch
         {
             ("low", true) => L.F("API 赠送额度偏低", "API credits running low"),
             ("low", false) => L.F("Codex 额度偏低", "Codex quota running low"),
             ("reset", _) => L.F("API 赠送额度已发放", "New API promotional credits"),
-            (_, true) => L.F("API 赠送额度到期", "API credits expiry"),
+            (_, true) => L.F("API 赠送额度即将到期", "API credits expiring"),
             ("expired", _) => L.F("重置卡已到期", "Reset card expired"),
             _ => L.F("重置卡即将到期", "Reset card expiring")
         };
         Inbox.Record(title, detail, kind is "expiry" or "expired" && !api ? NotificationCategory.Reset : NotificationCategory.Quota,
             kind == "reset" ? NotificationTone.Success : NotificationTone.Warning);
-        tray.ShowBalloonTip(8000, "Codex Quota", detail, kind == "low" ? System.Windows.Forms.ToolTipIcon.Warning : System.Windows.Forms.ToolTipIcon.Info);
+        (Application.Current as App)?.QuotaNotifications?.Show(title, detail);
     }
     private static string ApiAlertText(AccountGroupViewModel group, QuotaAlert alert) => alert.Kind switch
     {
-        "low" => L.F("{0} 赠送额度偏低，剩余 {1}（{2:0.#}%）。", "{0} promotional credits are low: {1} left ({2:0.#}%).", group.DisplayName, group.FocusWindow?.ApiRemainingText ?? "—", alert.Value),
+        "low" => L.F("{0} 赠送额度偏低，剩余 {1}（{2:0.#}%）。", "{0} promotional credits are low: {1} left ({2:0.#}%).", group.Name, group.FocusWindow?.ApiRemainingText ?? "—", alert.Value),
         "exhausted" => L.F("{0} 的赠送额度已用尽。", "{0} has used up its promotional credits.", group.DisplayName),
-        "reset" => L.F("{0} 有新发放的赠送额度。", "{0} has received new promotional credits.", group.DisplayName),
-        _ when alert.Value == 0 => L.F("{0} 的下一笔赠送额度今天到期。", "The next grant for {0} expires today.", group.DisplayName),
-        _ => L.F("{0} 的下一笔赠送额度将在 {1} 天内到期。", "The next grant for {0} expires within {1} days.", group.DisplayName, alert.Value)
+        "reset" => L.F("{0} 有新发放的赠送额度。", "{0} has received new promotional credits.", group.Name),
+        _ when alert.Value == 0 => L.F("{0}：下一笔额度今天到期。", "{0}: Next grant expires today.", group.Name),
+        _ => L.F("{0}：下一笔额度 {1} 天内到期。", alert.Value == 1
+            ? "{0}: Next grant expires within {1} day." : "{0}: Next grant expires within {1} days.", group.Name, alert.Value)
     };
 }

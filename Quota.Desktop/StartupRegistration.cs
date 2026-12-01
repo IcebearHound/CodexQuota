@@ -179,7 +179,7 @@ internal sealed class StartupRegistration
 
     private static bool HasCustomProfile(string? args) => args?.Contains(" --data-dir ", StringComparison.Ordinal) == true;
 
-    private static string QuotePath(string value)
+    internal static string QuotePath(string value)
     {
         var path = Path.GetFullPath(value);
         var trailingSlashes = path.Length - path.TrimEnd('\\').Length;

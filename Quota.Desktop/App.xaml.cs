@@ -13,16 +13,33 @@ public partial class App : System.Windows.Application
     private RegisteredWaitHandle? wakeRegistration;
     private EventWaitHandle? refresh;
     private RegisteredWaitHandle? refreshRegistration;
+    private EventWaitHandle? notificationWake;
+    private RegisteredWaitHandle? notificationWakeRegistration;
     private DispatcherTimer? desktopRecovery;
     private bool shuttingDown;
     private bool showAfterDesktopRecovery;
+    private bool openNotifications;
     private EventWaitHandle? updateStop;
     private RegisteredWaitHandle? updateStopRegistration;
+    internal QuotaToast? QuotaNotifications { get; private set; }
     private void WakeWindow()
     {
         if (shuttingDown || Dispatcher.HasShutdownStarted) return;
         if (desktopRecovery is not null) { showAfterDesktopRecovery = true; return; }
         if (MainWindow is MainWindow { IsLoaded: true } window) window.ShowFromTray();
+    }
+    private void OpenNotifications()
+    {
+        if (shuttingDown || Dispatcher.HasShutdownStarted) return;
+        openNotifications = true;
+        ShowPendingNotifications();
+    }
+    private void ShowPendingNotifications()
+    {
+        if (!openNotifications || shuttingDown || desktopRecovery is not null
+            || MainWindow is not MainWindow { IsLoaded: true, IsExiting: false } window) return;
+        openNotifications = false;
+        window.ShowNotifications();
     }
     internal void RecoverDesktopWindow(MainWindow previous, bool demo, bool show)
     {
@@ -58,14 +75,20 @@ public partial class App : System.Windows.Application
         }
         if (e.Args is ["--unregister-startup"] or ["--refresh-installed-startup"])
         {
+            var exitCode = 0;
             try
             {
                 var startup = StartupRegistration.ForCurrentProcess();
                 if (e.Args[0] == "--unregister-startup") startup.RemoveForCurrentExecutable();
                 else startup.RefreshRegisteredPath(installedCopyOnly: true);
-                Shutdown();
             }
-            catch (Exception error) when (StartupRegistration.IsAccessFailure(error)) { Shutdown(1); }
+            catch (Exception error) when (StartupRegistration.IsAccessFailure(error)) { exitCode = 1; }
+            if (e.Args[0] == "--unregister-startup")
+            {
+                try { QuotaToast.UnregisterInstalledCopy(); }
+                catch (Exception error) when (StartupRegistration.IsAccessFailure(error)) { exitCode = 1; }
+            }
+            Shutdown(exitCode);
             return;
         }
         var healthIndex = Array.IndexOf(e.Args, "--update-health");
@@ -74,21 +97,34 @@ public partial class App : System.Windows.Application
         base.OnStartup(e);
         CodexAppIdentity.Apply();
         var demo = Array.IndexOf(e.Args, "--demo") >= 0;
-        var background = Array.IndexOf(e.Args, "--background") >= 0;
+        openNotifications = e.Args.Length > 0 && e.Args[0] == QuotaToast.OpenArgument;
+        var background = openNotifications || Array.IndexOf(e.Args, "--background") >= 0;
         var instanceName = demo ? "Local\\CodexQuotaWidget.Demo.v2" : "Local\\CodexQuotaWidget.v2";
+        var profileSuffix = "";
         var dataIndex = Array.IndexOf(e.Args, "--data-dir");
         var dataDirectory = demo ? System.IO.Path.Combine(System.IO.Path.GetTempPath(), "CodexQuotaDemo") : AccountStore.DefaultDirectory;
         if (dataIndex >= 0 && e.Args.Length > dataIndex + 1)
         {
             dataDirectory = System.IO.Path.GetFullPath(e.Args[dataIndex + 1]);
             var directory = dataDirectory.TrimEnd(System.IO.Path.DirectorySeparatorChar).ToUpperInvariant();
-            instanceName += "." + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(directory)))[..16];
+            profileSuffix = "." + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(directory)))[..16];
+            instanceName += profileSuffix;
         }
         instance = new Mutex(true, instanceName, out var created);
         wake = new EventWaitHandle(false, EventResetMode.AutoReset, instanceName + ".Wake");
         refresh = new EventWaitHandle(false, EventResetMode.AutoReset, instanceName + ".Refresh");
-        if (!created) { if (background) refresh.Set(); else wake.Set(); Shutdown(); return; }
+        notificationWake = new EventWaitHandle(false, EventResetMode.AutoReset, instanceName + ".Notifications");
+        if (!created)
+        {
+            if (openNotifications) notificationWake.Set();
+            else if (background) refresh.Set();
+            else wake.Set();
+            Shutdown();
+            return;
+        }
+        if (!demo) QuotaNotifications = new(dataDirectory, profileSuffix);
         wakeRegistration = ThreadPool.RegisterWaitForSingleObject(wake, (_, _) => Dispatcher.BeginInvoke(WakeWindow), null, Timeout.Infinite, false);
+        notificationWakeRegistration = ThreadPool.RegisterWaitForSingleObject(notificationWake, (_, _) => Dispatcher.BeginInvoke(OpenNotifications), null, Timeout.Infinite, false);
         refreshRegistration = ThreadPool.RegisterWaitForSingleObject(refresh, (_, _) => Dispatcher.BeginInvoke(async () => { if (MainWindow is MainWindow { IsLoaded: true } window) await window.RefreshFromWidgetAsync(); }), null, Timeout.Infinite, false);
         DispatcherUnhandledException += (_, args) =>
         {
@@ -119,7 +155,7 @@ public partial class App : System.Windows.Application
         }
         catch (WaitHandleCannotBeOpenedException) { }
     }
-    private static void ShowMainWindow(Window window, bool background)
+    private void ShowMainWindow(Window window, bool background)
     {
         if (background)
         {
@@ -135,8 +171,15 @@ public partial class App : System.Windows.Application
             };
             window.Loaded += hideOnce;
         }
+        RoutedEventHandler? showNotificationsOnce = null;
+        showNotificationsOnce = (_, _) =>
+        {
+            window.Loaded -= showNotificationsOnce;
+            Dispatcher.BeginInvoke(DispatcherPriority.Loaded, ShowPendingNotifications);
+        };
+        window.Loaded += showNotificationsOnce;
         window.Show();
     }
     protected override void OnSessionEnding(SessionEndingCancelEventArgs e) { base.OnSessionEnding(e); shuttingDown = !e.Cancel; if (shuttingDown) desktopRecovery?.Stop(); }
-    protected override void OnExit(ExitEventArgs e) { shuttingDown = true; updateStopRegistration?.Unregister(null); updateStop?.Dispose(); desktopRecovery?.Stop(); refreshRegistration?.Unregister(null); refresh?.Dispose(); wakeRegistration?.Unregister(null); wake?.Dispose(); instance?.Dispose(); base.OnExit(e); }
+    protected override void OnExit(ExitEventArgs e) { shuttingDown = true; updateStopRegistration?.Unregister(null); updateStop?.Dispose(); desktopRecovery?.Stop(); refreshRegistration?.Unregister(null); refresh?.Dispose(); wakeRegistration?.Unregister(null); wake?.Dispose(); notificationWakeRegistration?.Unregister(null); notificationWake?.Dispose(); instance?.Dispose(); base.OnExit(e); }
 }

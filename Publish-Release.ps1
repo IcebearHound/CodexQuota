@@ -1,7 +1,9 @@
 param([Parameter(Mandatory=$true)][string]$OutputDirectory, [string]$Dotnet = 'dotnet', [string]$InstallerCompiler)
 $ErrorActionPreference = 'Stop'
 $project = Join-Path $PSScriptRoot 'Quota.Desktop/Quota.Desktop.csproj'
-$version = ([xml](Get-Content -LiteralPath $project -Raw)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
+$projectProperties = ([xml](Get-Content -LiteralPath $project -Raw)).Project.PropertyGroup
+$version = $projectProperties.Version | Where-Object { $_ } | Select-Object -First 1
+$framework = $projectProperties.TargetFramework | Where-Object { $_ } | Select-Object -First 1
 $output = [IO.Path]::GetFullPath($OutputDirectory)
 $name = "CodexQuota-$version-win-x64"
 $payload = Join-Path $output $name
@@ -16,7 +18,7 @@ if (Test-Path -LiteralPath $payload) { throw 'Use a fresh output directory; exis
 New-Item -ItemType Directory -Force -Path $payload | Out-Null
 & $Dotnet publish $project -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:PublishReferencesDocumentationFiles=false -p:DebugType=None -p:DebugSymbols=false -p:IncludeSourceRevisionInInformationalVersion=false -o $payload
 if ($LASTEXITCODE) { throw 'Desktop publish failed' }
-$deps = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'Quota.Desktop/bin/Release/net10.0-windows/win-x64/CodexQuota.deps.json') -Raw | ConvertFrom-Json
+$deps = Get-Content -LiteralPath (Join-Path $PSScriptRoot "Quota.Desktop/bin/Release/$framework/win-x64/CodexQuota.deps.json") -Raw | ConvertFrom-Json
 $runtimeVersion = (($deps.libraries.PSObject.Properties.Name | Where-Object { $_ -like 'runtimepack.Microsoft.NETCore.App.Runtime.win-x64/*' }) -split '/')[-1]
 $desktopVersion = (($deps.libraries.PSObject.Properties.Name | Where-Object { $_ -like 'runtimepack.Microsoft.WindowsDesktop.App.Runtime.win-x64/*' }) -split '/')[-1]
 $cache = if ($env:NUGET_PACKAGES) { $env:NUGET_PACKAGES } else { Join-Path $env:USERPROFILE '.nuget/packages' }

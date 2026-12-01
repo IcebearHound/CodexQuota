@@ -80,7 +80,6 @@ public partial class MainWindow : Window
         tray = new Forms.NotifyIcon { Text = L.T("Codex Quota · 额度监控"), Icon = MakeIcon(), Visible = true };
         tray.MouseUp += (_, args) => { if (args.Button == Forms.MouseButtons.Right) Dispatcher.BeginInvoke(ShowTrayMenu); };
         tray.DoubleClick += (_, _) => Dispatcher.Invoke(ShowFromTray);
-        tray.BalloonTipClicked += (_, _) => Dispatcher.BeginInvoke(ShowNotifications);
         PreviewKeyDown += OnKeyDown;
         MouseMove += (_, args) => { if (settings.DesktopOnly && desktopHost.IsDragging && args.LeftButton == MouseButtonState.Pressed) { desktopHost.MoveDrag(this); SnapSimplifiedPanel(); } };
         MouseLeftButtonUp += (_, _) => { if (desktopHost.IsDragging) { desktopHost.EndDrag(this); SnapSimplifiedPanel(); SavePlacement(); } };

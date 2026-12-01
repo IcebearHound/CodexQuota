@@ -38,8 +38,8 @@ internal static class NotificationCenterSmoke
         Call("NotifyPromotionalReset", reset);
         Call("ShowAttentionNotification", "session/fixture/2", "会话发生错误", "有 1 个会话需要处理，可在异常会话列表中查看。", "activity",
             CodexStatusViewModel.ErrorColor, null, false);
-        Call("ShowQuotaBalloon", "low", false, "日常账号的每周额度剩余 4%。");
-        Call("ShowQuotaBalloon", "expiry", true, "API · 团队账号 的赠送额度将于 3 天内到期。");
+        Call("ShowQuotaNotification", "low", false, "日常账号的每周额度剩余 4%。");
+        Call("ShowQuotaNotification", "expiry", true, "团队账号：下一笔额度 3 天内到期。");
         Call("ShowResetNotice", "frenzy/turn/fixture", "狂暴模式 · 任务已完成", "返回 Codex 查看结果，或开始新的任务。", "flame",
             CodexStatusViewModel.ErrorColor, null, true, false, null);
         Call("ShowNotice", "本地项目分组已经同步。", false, true);
@@ -48,8 +48,9 @@ internal static class NotificationCenterSmoke
         await Settle();
         Check(main.Inbox.Entries.Count == 6 && main.Inbox.UnreadCount == 6 && Find<ItemsControl>("HistoryList").Items.Count == 6
             && main.Inbox.Entries[0].Category == NotificationCategory.Application
+            && main.Inbox.Entries.Any(entry => entry.Title == "API 赠送额度即将到期" && entry.Category == NotificationCategory.Quota)
             && main.Inbox.Entries.Any(entry => entry.Destination == NotificationDestination.SessionIssues),
-            "Balloon, queued, suppressed, inline and promotion notifications reach history once");
+            "System quota alerts, queued, suppressed, inline and promotion notifications reach history once");
         Check(!notification.IsVisible && main.Inbox.Entries.Any(entry => entry.ResetSource),
             "Dismissing transient toasts leaves history and source attribution intact");
         Check(Find<TextBlock>("ResetCaption").Text == "全局重置预告"
