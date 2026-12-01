@@ -4,6 +4,7 @@ using System.Linq;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Data;
 using System.Windows.Media;
 using Quota.Core;
 
@@ -30,24 +31,20 @@ public partial class MainWindow
         DialogLayout.Frame(dialog, root);
         if (displayed is { } evt)
         {
-            var card = new StackPanel();
-            card.Children.Add(DialogLayout.Text(ResetStatusViewModel.TitleOf(evt), 14));
-            card.Children.Add(DialogLayout.Text(ResetStatusViewModel.Describe(evt), 12, true));
+            var card = SettingsControls.Section(root, ResetStatusViewModel.TitleOf(evt),
+                ResetStatusViewModel.IconOf(evt), ResetStatusViewModel.Describe(evt));
             var source = new TextBlock { FontSize = 11 };
             source.Inlines.Add(ResetStatusViewModel.SourceLink()); card.Children.Add(source);
-            root.Children.Add(SettingsControls.Card(card));
         }
         if (frenzy is not null)
         {
             root.Children.Add(DialogLayout.Text(FrenzyStatus.Tooltip, 12, true));
-            var stop = new Button { Content = L.F("停止狂暴模式", "Stop frenzy"), HorizontalAlignment = HorizontalAlignment.Right };
-            stop.Click += (_, _) => StopFrenzy();
+            var stop = SettingsControls.Action(L.F("停止狂暴模式", "Stop frenzy"), "power", StopFrenzy);
             root.Children.Add(stop);
             if (frenzyContinuationScope is { } running)
             {
-                var cancelTurn = new Button { Content = L.F("中止正在续跑的任务", "Interrupt the continuation"), HorizontalAlignment = HorizontalAlignment.Right,
-                    Margin = new Thickness(0, 8, 0, 0) };
-                cancelTurn.Click += (_, _) => { if (ReferenceEquals(frenzyContinuationScope, running)) running.Cancel(); dialog.Close(); };
+                var cancelTurn = SettingsControls.Action(L.F("中止正在续跑的任务", "Interrupt the continuation"), "pause",
+                    () => { if (ReferenceEquals(frenzyContinuationScope, running)) running.Cancel(); dialog.Close(); });
                 root.Children.Add(cancelTurn);
             }
         }
@@ -62,9 +59,9 @@ public partial class MainWindow
                 "Start on the active account. If the turn stops because subscription quota is exhausted, continue it on a selected account in list order. Those accounts receive the original chat context."), 12, true));
             var choices = new List<(AccountViewModel Source, string Identity, CheckBox Toggle)>();
             var current = accounts.FirstOrDefault(account => account.Record.IsCurrent);
-            root.Children.Add(DialogLayout.Text(L.F("参与账号", "Participating accounts"), 14));
             var currentName = visibleAccounts.FirstOrDefault(group => group.IsCurrent)?.DisplayName ?? L.T("当前 Codex 账号");
-            root.Children.Add(DialogLayout.Text(L.F("{0} · 当前登录", "{0} · active login", currentName), 12, true));
+            var participants = SettingsControls.Section(root, L.F("参与账号", "Participating accounts"), "user-round",
+                L.F("{0} · 当前登录", "{0} · active login", currentName));
             var preferred = settings.FrenzyProfiles ?? [];
             foreach (var group in visibleAccounts.Where(group => !group.IsApi))
             {
@@ -72,23 +69,28 @@ public partial class MainWindow
                 if (source is null)
                 {
                     if (!group.IsCurrent && group.Sources.Any(source => source.Managed))
-                        root.Children.Add(new CheckBox { Content = group.DisplayName + " · " + L.F("请先刷新", "Refresh first"), IsEnabled = false });
+                    {
+                        var disabled = SettingsControls.CreateToggle(group.DisplayName + " · " + L.F("请先刷新", "Refresh first"), "refresh-cw", false);
+                        disabled.IsEnabled = false;
+                        participants.Children.Add(disabled);
+                    }
                     continue;
                 }
                 var identity = source.Snapshot!.AccountId!;
-                var toggle = new CheckBox { Content = group.DisplayName + (group.IsCurrent ? L.F(" · 换号后仍参与", " · keep in rotation after switching") : ""),
-                    IsChecked = preferred.Contains(source.Record.Id, StringComparer.Ordinal) };
-                AutomationProperties.SetName(toggle, toggle.Content.ToString()!);
-                choices.Add((source, identity, toggle)); root.Children.Add(toggle);
+                var toggle = SettingsControls.CreateToggle(group.DisplayName + (group.IsCurrent ? L.F(" · 换号后仍参与", " · keep in rotation after switching") : ""),
+                    "user-round", preferred.Contains(source.Record.Id, StringComparer.Ordinal));
+                choices.Add((source, identity, toggle)); participants.Children.Add(toggle);
             }
             var problem = DialogLayout.Text("", 12, true);
+            problem.SetResourceReference(TextBlock.ForegroundProperty, "Error");
             problem.Visibility = Visibility.Collapsed;
             root.Children.Add(problem);
             void Error(string message) { problem.Text = message; problem.Visibility = Visibility.Visible; }
-            var actions = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 6, 0, 0) };
-            var cancel = new Button { Content = L.F("取消", "Cancel"), IsCancel = true, Margin = new Thickness(0, 0, 8, 0) };
-            var start = new Button { Content = warn ? L.F("仍然开启", "Enable anyway") : L.F("开启", "Enable"), IsDefault = !warn };
-            cancel.Click += (_, _) => dialog.Close();
+            var actions = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 6, 0, 0) };
+            var cancel = SettingsControls.Action("取消", "x", dialog.Close); cancel.IsCancel = true;
+            var start = new Button { Content = SettingsControls.Label(warn ? L.F("仍然开启", "Enable anyway") : L.F("开启", "Enable"), "flame"),
+                IsDefault = !warn, Margin = new Thickness(0, 0, 0, 8) };
+            AutomationProperties.SetName(start, warn ? L.F("仍然开启", "Enable anyway") : L.F("开启", "Enable"));
             start.Click += async (_, _) =>
             {
                 if (demo || exiting || switching || loggingIn || frenzyContinuing || frenzyPausingWork) return;
@@ -153,15 +155,41 @@ public partial class MainWindow
         Margin = new Thickness(0, 5, 0, 8), Child = DialogLayout.Text(message, 12)
     };
 
-    private void BuildFrenzyOptions(Panel body)
+    internal void BuildFrenzyOptions(Panel body, bool inGuide = false)
     {
-        var card = SettingsControls.Section(body, L.F("原会话续跑", "Continue the original chat"), "flame",
-            L.F("订阅额度耗尽后，使用选定的备用账号续跑。", "Continue on selected backup accounts when subscription quota runs out."));
-        card.Children.Add(SettingsControls.Action(frenzy is null ? L.F("开启狂暴模式", "Enable frenzy mode") : L.F("查看或停止狂暴模式", "View or stop frenzy"), "flame", ShowFrenzyOptions));
-        SettingsControls.Toggle(card, L.F("全部到账后关闭狂暴模式", "Turn frenzy off after all accounts reset"), "power",
-            settings.FrenzyStopOnReset, on => { settings.FrenzyStopOnReset = on; SaveSettings(); });
-        SettingsControls.Toggle(card, L.F("全部到账后暂停任务", "Pause work after all accounts reset"), "activity",
-            settings.FrenzyPauseOnReset, on => { settings.FrenzyPauseOnReset = on; SaveSettings(); },
-            L.F("若无法直接暂停桌面会话和目标，则正常退出 Codex 桌面端。不强制关闭命令行会话。", "If desktop chats and goals cannot be paused directly, quit the Codex desktop app normally. CLI sessions are not force-closed."));
+        if (inGuide)
+            body.Children.Add(SettingsControls.Action(L.F("打开狂暴模式设置", "Open Frenzy settings"), "settings-2",
+                () => ShowSettingsPage("狂暴模式"), primary: true));
+        else
+        {
+            var status = SettingsControls.Section(body, L.F("运行状态", "Status"), "flame");
+            var label = DialogLayout.Text(L.F("未开启", "Off"), 13, true);
+            if (frenzy is not null) label.SetBinding(TextBlock.TextProperty, new Binding(nameof(FrenzyStatusViewModel.Tooltip)) { Source = FrenzyStatus });
+            status.Children.Add(label);
+            status.Children.Add(SettingsControls.Action(frenzy is null ? L.F("开启狂暴模式", "Enable frenzy mode") : L.F("查看或停止狂暴模式", "View or stop frenzy"),
+                "flame", ShowFrenzyOptions, primary: true));
+        }
+        var intro = SettingsControls.Section(body, L.F("工作方式", "How it works"), "info");
+        intro.Children.Add(SettingsControls.Heading(L.F("先用当前账号", "Start on your current account"), "user-round",
+            L.F("先在 Codex 启动任务，再开启狂暴模式。只有任务因订阅额度耗尽而停下时，才会按显示顺序用选定的账号续跑。备用账号会收到原会话上下文。",
+                "Start a Codex task before enabling Frenzy. If subscription quota stops it, Frenzy continues with the selected accounts in list order. Those accounts receive the original chat context.")));
+        intro.Children.Add(SettingsControls.Heading(L.F("等待全局重置", "Wait for the global reset"), "globe",
+            L.F("账号可能分批到账。重置卡需手动使用，不会自动恢复额度。开启后 2 小时内仍没有可核实的全局预告，狂暴模式会自动关闭。",
+                "Accounts may reset at different times. Redeem reset cards manually; they do not refill quota on their own. Frenzy turns off if no verified global reset is announced within two hours.")));
+        var afterReset = SettingsControls.Section(body, L.F("所有参与账号到账后", "After all participating accounts reset"), "check",
+            L.F("停止本轮续跑。下方两项可独立设置。", "Frenzy stops starting new continuations for this reset. These options are independent."));
+        SettingsControls.Toggle(afterReset, L.F("全部到账后关闭狂暴模式", "Turn frenzy off after all accounts reset"), "power",
+            settings.FrenzyStopOnReset, on => { settings.FrenzyStopOnReset = on; SaveFrenzyPreferences(inGuide); });
+        SettingsControls.Toggle(afterReset, L.F("全部到账后暂停任务", "Pause work after all accounts reset"), "pause",
+            settings.FrenzyPauseOnReset, on => { settings.FrenzyPauseOnReset = on; SaveFrenzyPreferences(inGuide); },
+            L.F("停止本应用发起的续跑，并尝试正常退出 Codex 桌面端。不强制关闭独立的命令行会话。",
+                "Interrupt app-managed continuation and attempt to quit the Codex desktop app normally. Separate CLI sessions are not force-closed."));
+    }
+
+    private void SaveFrenzyPreferences(bool inGuide)
+    {
+        SaveSettings();
+        if (inGuide && settingsPage == "狂暴模式") QueueSettingsRender();
+        if (!inGuide) guideWindow?.RefreshFrenzyOptions();
     }
 }

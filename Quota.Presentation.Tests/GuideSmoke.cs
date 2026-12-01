@@ -51,7 +51,7 @@ internal static class GuideSmoke
             Language = args.Contains("--screenshots") || args.Contains("--account-hover") ? "zh-CN" : "en", Theme = "dark",
             DesktopWidgetEnabled = false, TaskbarWidgetEnabled = false, Topmost = args.Contains("--visibility-smoke"),
             Material = args.Contains("--visibility-smoke") ? "glass" : "solid",
-            AutoCheckUpdates = !args.Contains("--update-prompt") && !args.Contains("--installed-guide") && !args.Contains("--reconnect-smoke") && !args.Contains("--switching"),
+            AutoCheckUpdates = !args.Contains("--update-prompt") && !args.Contains("--installed-guide") && !args.Contains("--reconnect-smoke") && !args.Contains("--switching") && !args.Contains("--settings-smoke"),
             NotifyLowQuota = false, NotifyExhausted = false, NotifyReset = false, NotifyCardExpiry = false,
             CodexPath = demo ? null : Path.GetFullPath(args[fakeIndex + 1])
         });
@@ -83,6 +83,7 @@ internal static class GuideSmoke
                     else if (args.Contains("--desktop-recovery")) await NativeWindowSmoke.CheckMainRecovery(app);
                     else if (args.Contains("--appearance-smoke")) await AppearanceSmoke.Run((MainWindow)app.MainWindow, args);
                     else if (args.Contains("--account-hover") && demo) { guide.Dismiss(); await AccountHoverSmoke.Run((MainWindow)app.MainWindow, args); }
+                    else if (args.Contains("--settings-smoke") && demo) await SettingsSmoke.Run(guide, (MainWindow)app.MainWindow, store, args);
                     else if (args.Contains("--ui-polish")) await UiPolishSmoke.Run((MainWindow)app.MainWindow);
                     else if (args.Contains("--taskbar-colors")) NativeWindowSmoke.CheckTaskbarPolling((MainWindow)app.MainWindow);
                     else if (args.Contains("--taskbar-performance")) await TaskbarPerformanceSmoke.Run((MainWindow)app.MainWindow);
@@ -189,7 +190,7 @@ internal static class GuideSmoke
             await Task.Delay(280);
             Capture(guide, output, "guide-monitoring-en.png");
             Capture(main, output, "dashboard-monitoring-en.png");
-            guide.ShowPage(5); await Settle(guide); await Task.Delay(280);
+            guide.ShowPage(GuideWindow.StartupChapter); await Settle(guide); await Task.Delay(280);
             Capture(guide, output, "guide-startup-en.png");
             guide.ShowPage(0); await Settle(guide);
             token = Toggle(guide, "Local output rate (TPS)");
@@ -237,7 +238,7 @@ internal static class GuideSmoke
         {
             Toggle(guide, "额度消耗速率").IsChecked = true; await Settle(main);
             Capture(main, output, "dashboard-monitoring.png");
-            guide.ShowPage(5); await Settle(guide); await Task.Delay(280);
+            guide.ShowPage(GuideWindow.StartupChapter); await Settle(guide); await Task.Delay(280);
             Capture(guide, output, "guide-startup.png"); guide.ShowPage(0); await Settle(guide);
         }
         Toggle(guide, "本机输出速率（TPS）").IsChecked = false; await Settle(main);
@@ -416,19 +417,19 @@ internal static class GuideSmoke
         {
             var width = size.Width;
             guide.Width = width; guide.Height = size.Height;
-            for (var page = 0; page < 6; page++)
+            for (var page = 0; page <= GuideWindow.StartupChapter; page++)
             {
                 guide.ShowPage(page); await Settle(guide);
                 var surface = (Border)guide.Content;
                 Check(surface.CornerRadius == new CornerRadius(8) && surface.Clip is RectangleGeometry { RadiusX: 8, RadiusY: 8 } clip && Math.Abs(clip.Rect.Width - surface.ActualWidth) < 1, "guide corners and content clip stay consistent on every page and size");
                 var navigation = Descendants<RadioButton>(guide).Where(button => button.GroupName == "guide-chapters").ToArray();
-                Check(navigation.Length == 6 && navigation.All(button => AutomationProperties.GetName(button).Length > 0), "chapter navigation names");
+                Check(navigation.Length == 7 && navigation.All(button => AutomationProperties.GetName(button).Length > 0), "chapter navigation names");
                 var close = Descendants<Button>(guide).Single(button => Equals(button.ToolTip, L.T("关闭")));
                 Check(AutomationProperties.GetName(close) == L.T("关闭") && close.Padding == new Thickness(0), "guide close icon has a localized accessible name and centered content");
                 var navGrid = (UniformGrid)VisualTreeHelper.GetParent(navigation[0]);
-                Check(navGrid.Columns == (width >= 830 ? 6 : 3), "responsive chapter columns");
+                Check(navGrid.Columns == (width < 440 ? 3 : 4), "responsive chapter columns");
                 foreach (var button in navigation) CheckInside(button, guide, "chapter bounds");
-                var next = Descendants<Button>(guide).Single(button => Equals(button.Content, page == 5 ? "Finish" : "Next"));
+                var next = Descendants<Button>(guide).Single(button => Equals(button.Content, page == GuideWindow.StartupChapter ? "Finish" : "Next"));
                 var skip = Descendants<Button>(guide).Single(button => Equals(button.Content, "Set up later"));
                 CheckInside(next, guide, "next button bounds"); CheckInside(skip, guide, "skip button bounds");
                 Check(!Bounds(next, guide).IntersectsWith(Bounds(skip, guide)), "footer buttons overlap");
@@ -447,7 +448,7 @@ internal static class GuideSmoke
                 Console.WriteLine($"PASS guide chapter {page + 1} at {width} × {size.Height} DIP");
             }
         }
-        guide.Width = 480; guide.ShowPage(5); await Settle(guide);
+        guide.Width = 480; guide.ShowPage(GuideWindow.StartupChapter); await Settle(guide);
         var startup = Descendants<CheckBox>(guide).Single(box => AutomationProperties.GetName(box) == "Start with Windows");
         Check(startup.IsChecked == false, "guide recommends without enabling startup");
         startup.IsChecked = true; await Settle(guide);
@@ -465,7 +466,7 @@ internal static class GuideSmoke
         await NativeWindowSmoke.Run((MainWindow)Application.Current.MainWindow, args);
         await CheckLampLifetime();
         guide.ShowPage(3); await Settle(guide);
-        Descendants<CheckBox>(guide).Single(box => Equals(box.Content, "自动轮播演示")).IsChecked = true;
+        Descendants<CheckBox>(guide).Single(box => AutomationProperties.GetName(box) == "自动轮播演示").IsChecked = true;
         var preview = Descendants<StatusPreviewPanel>(guide).Single();
         var playback = (DispatcherTimer)typeof(StatusPreviewPanel).GetField("Playback", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(preview)!;
         guide.WindowState = WindowState.Minimized; await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
@@ -503,7 +504,7 @@ internal static class GuideSmoke
             if (i == 5) Check(lamp.Status!.Tooltip.Contains("Current account quota read error") && !lamp.Status.Tooltip.Contains("encountered an error"), "quota error preview shows only the account error");
             if (i == 6) Check(lamp.Status!.Tooltip.Contains("Codex chat encountered an error") && !lamp.Status.Tooltip.Contains("quota"), "chat error preview shows only the session error");
             Check(Descendants<TextBlock>(guide).Any(text => text.Text.EndsWith(" · breathing")) == lamp.Status!.Breathing, "guide pattern describes the actual lamp animation");
-            Check(Descendants<CheckBox>(guide).Single(box => Equals(box.Content, "Play states automatically")).IsChecked == false, "manual selection pauses playback");
+            Check(Descendants<CheckBox>(guide).Single(box => AutomationProperties.GetName(box) == "Play states automatically").IsChecked == false, "manual selection pauses playback");
             Check(Descendants<TextBlock>(guide).Any(text => text.Text.Contains("Sample prompt")) == (i == 2), "input prompt visibility");
         }
     }

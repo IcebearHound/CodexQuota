@@ -6,6 +6,7 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Data;
 using System.Windows.Media;
 using System.Windows.Threading;
 
@@ -13,6 +14,11 @@ namespace Quota.Desktop;
 
 public partial class MainWindow
 {
+    private static readonly (string Page, string Icon)[] SettingsPages =
+    [
+        ("外观", "palette"), ("小组件", "layout-grid"), ("账号", "user-round"), ("通知", "bell"),
+        ("狂暴模式", "flame"), ("状态检测", "activity"), ("额度监测", "timer"), ("通用", "settings-2")
+    ];
     private Window? settingsWindow;
     private string settingsPage = "外观";
     private string? renderedSettingsPage, settingsChromeLanguage;
@@ -48,7 +54,10 @@ public partial class MainWindow
         L.LanguageChanged += SettingsLanguageChanged;
         dialog.SizeChanged += (_, args) =>
         {
-            if (args.WidthChanged && dialog.IsLoaded && (dialog.ActualWidth < 640) != narrowSettings) QueueSettingsRender();
+            if (!args.WidthChanged || !dialog.IsLoaded) return;
+            if ((dialog.ActualWidth < 640) != narrowSettings) QueueSettingsRender();
+            else if (narrowSettings && (args.PreviousSize.Width < 500) != (args.NewSize.Width < 500))
+                UpdateSettingsTabLabels(compact: args.NewSize.Width < 500);
         };
         dialog.Activated += (_, _) =>
         {
@@ -93,36 +102,43 @@ public partial class MainWindow
         if (settingsWindow is not { } dialog) return;
         dialog.Title = L.T("设置");
         var offset = renderedSettingsPage == settingsPage ? settingsScroll?.VerticalOffset ?? 0 : 0;
-        var narrow = (dialog.IsLoaded ? dialog.ActualWidth : dialog.Width) < 640;
+        var width = dialog.IsLoaded ? dialog.ActualWidth : dialog.Width;
+        var narrow = width < 640;
         if (settingsScroll is null || narrowSettings != narrow || settingsChromeLanguage != L.Language)
         {
             narrowSettings = narrow;
             settingsChromeLanguage = L.Language;
-            settingsNavigation = new UniformGrid { Columns = narrow ? 2 : 1, VerticalAlignment = VerticalAlignment.Top };
-            foreach (var (page, icon) in new[] { ("外观", "palette"), ("小组件", "layout-grid"), ("账号", "log-in"), ("通知", "bell"), ("狂暴模式", "flame"), ("状态检测", "activity"), ("额度监测", "rotate-cw"), ("通用", "settings-2") })
+            settingsNavigation = new UniformGrid { Columns = narrow ? 4 : 1, VerticalAlignment = VerticalAlignment.Top };
+            foreach (var (page, _) in SettingsPages)
             {
-                var tab = new RadioButton { Content = SettingsControls.Label(page, icon, 13), Tag = page, GroupName = "settings-pages", Style = (Style)FindResource("SettingsNavigation") };
+                var tab = new RadioButton { Tag = page, GroupName = "settings-pages", Style = (Style)FindResource("SettingsNavigation") };
                 AutomationProperties.SetName(tab, L.T(page));
                 tab.Checked += (_, _) => OpenSettingsPage(page); settingsNavigation.Children.Add(tab);
             }
+            UpdateSettingsTabLabels(compact: narrow && width < 500);
             SettingsFrame(dialog, settingsNavigation, narrow);
         }
         foreach (RadioButton tab in settingsNavigation!.Children)
             tab.IsChecked = Equals(tab.Tag, settingsPage);
-        var body = new StackPanel { Margin = new Thickness(0, 2, 10, 12) };
-        var title = DialogLayout.Text(settingsPage, 27); title.FontWeight = FontWeights.SemiBold; title.Margin = new Thickness(0, 0, 0, 6); body.Children.Add(title);
+        var body = new StackPanel { Margin = new Thickness(0, 2, 10, 16), MaxWidth = 740 };
         var description = settingsPage switch
         {
             "外观" => L.F("调整主题、显示方式与窗口层级。", "Choose your theme, display and window behavior."),
             "小组件" => L.F("任务栏小组件的开关、位置和精简布局。", "Taskbar widget visibility, position and simplified layout."),
             "账号" => L.F("连接账号，管理认证来源与隐私。", "Connect accounts and manage authentication and privacy."),
-            "通知" => L.F("查看活动重置预告，管理额度提醒。", "View reset announcements and manage quota alerts."),
-            "狂暴模式" => L.F("选择续跑账号，设置全部到账后的操作。", "Choose continuation accounts and what happens after they all reset."),
+            "通知" => L.F("管理额度、全局重置和重置卡提醒。", "Manage alerts for quota, global resets and reset cards."),
+            "狂暴模式" => L.F("额度耗尽时，用选定的备用账号继续原会话。", "Continue the original chat on selected backup accounts when quota runs out."),
             "状态检测" => L.F("选择状态查看灯色、动画与含义。", "Select a state to see its light, animation and meaning."),
             "额度监测" => L.F("通过示例了解额度口径与独立重置窗口。", "Explore quota display and independent reset windows with examples."),
             _ => L.F("语言、刷新频率与 Codex 程序。", "Language, refresh frequency and the Codex executable.")
         };
-        var subtitle = DialogLayout.Text(description, 13, true); subtitle.LineHeight = 20; subtitle.Margin = new Thickness(0, 0, 0, 18); body.Children.Add(subtitle);
+        var title = DialogLayout.Text(settingsPage, narrow ? 23 : 26);
+        title.FontWeight = FontWeights.SemiBold;
+        title.Margin = new Thickness(0, 0, 0, 5);
+        AutomationProperties.SetHeadingLevel(title, AutomationHeadingLevel.Level1);
+        body.Children.Add(title);
+        var subtitle = DialogLayout.Text(description, 13, true);
+        subtitle.LineHeight = narrow ? 18 : 20; subtitle.Margin = new Thickness(0, 0, 0, narrow ? 12 : 16); body.Children.Add(subtitle);
         switch (settingsPage)
         {
             case "外观": BuildAppearanceSettings(body); break;
@@ -131,8 +147,10 @@ public partial class MainWindow
             case "通知": BuildNotificationSettings(body); break;
             case "狂暴模式": BuildFrenzyOptions(body); break;
             case "状态检测":
-                body.Children.Add(SettingsControls.Action(L.F("异常会话", "Session issues"), "activity", ShowSessionIssues));
-                body.Children.Add(new StatusPreviewPanel()); break;
+                body.Children.Add(new StatusPreviewPanel());
+                var issues = SettingsControls.Section(body, L.F("会话诊断", "Session diagnostics"), "activity");
+                issues.Children.Add(SettingsControls.Action(L.F("异常会话", "Session issues"), "info", ShowSessionIssues));
+                break;
             case "额度监测":
                 BuildMonitoringOptions(body);
                 BuildApiCreditOptions(body, dialog);
@@ -146,25 +164,61 @@ public partial class MainWindow
         renderedSettingsPage = settingsPage;
     }
 
-    private void SettingChoices(Panel parent, string title, string icon, string[] labels, string[] values, string[] icons, string selected, Action<string> change, string description = "")
+    private void UpdateSettingsTabLabels(bool compact)
     {
-        var section = SettingsControls.Section(parent, title, icon, description);
+        if (settingsNavigation is null) return;
+        for (var i = 0; i < SettingsPages.Length; i++)
+        {
+            var (page, icon) = SettingsPages[i];
+            var tab = (RadioButton)settingsNavigation.Children[i];
+            var label = compact && L.IsEnglish ? page switch
+            {
+                "通知" => "Alerts",
+                "狂暴模式" => "Frenzy",
+                "状态检测" => "Status",
+                "额度监测" => "Quota",
+                _ => L.T(page)
+            } : L.T(page);
+            tab.Content = compact ? SettingsControls.StackedLabel(label, icon, size: 11, iconSize: 14, gap: 3) : SettingsControls.Label(label, icon, 13);
+            tab.ToolTip = compact ? L.T(page) : null;
+            tab.HorizontalContentAlignment = compact ? HorizontalAlignment.Center : HorizontalAlignment.Left;
+            if (narrowSettings)
+            {
+                tab.Padding = compact ? new Thickness(4, 4, 4, 4) : new Thickness(7, 6, 4, 6);
+                tab.Margin = new Thickness(0, 0, 4, 4);
+            }
+        }
+    }
+
+    private void SettingChoices(Panel parent, string title, string icon, string[] labels, string[] values, string[] icons, string selected,
+        Action<string> change, string description = "", bool grouped = false)
+    {
+        if (grouped) parent.Children.Add(SettingsControls.Heading(title, icon, description));
+        var section = grouped ? parent : SettingsControls.Section(parent, title, icon, description);
         SettingsControls.Choices(section, title, labels, values, icons, selected, value => { change(value); CommitSettings(); });
     }
 
     private void BuildAppearanceSettings(Panel body)
     {
-        SettingChoices(body, "主题", "sun", ["跟随系统", "深色", "浅色"], ["system", "dark", "light"], ["monitor", "moon", "sun"], settings.Theme, value => settings.Theme = value);
-        BuildPaletteSettings(body);
-        SettingChoices(body, "显示模式", "layout-grid", ["紧凑圆环", "圆环 + 账号条"], ["compact", "normal"], ["layout-grid", "activity"], settings.Compact ? "compact" : "normal", value =>
+        var visuals = SettingsControls.Section(body, L.F("主题与材质", "Theme and material"), "palette");
+        SettingChoices(visuals, "主题", "sun", ["跟随系统", "深色", "浅色"], ["system", "dark", "light"], ["monitor", "moon", "sun"],
+            settings.Theme, value => settings.Theme = value, grouped: true);
+        SettingsControls.Divider(visuals);
+        BuildPaletteSettings(visuals);
+        var panel = SettingsControls.Section(body, L.F("主面板", "Main panel"), "panel-top");
+        SettingChoices(panel, "显示模式", "layout-grid", ["紧凑圆环", "圆环 + 账号条"], ["compact", "normal"], ["rotate-cw", "activity"], settings.Compact ? "compact" : "normal", value =>
         {
             settings.Compact = value == "compact";
             settings.Width = settings.Compact ? 400 : 560; settings.Height = settings.Compact ? 464 : 350;
             if (!settings.SimplifiedMode) { Width = settings.Width; Height = settings.Height; }
-        });
-        SettingChoices(body, "主面板精简布局", "layout-grid", ["圆环模式", "状态条模式"], ["ring", "bar"], ["rotate-cw", "activity"], settings.SimplifiedLayout, value => settings.SimplifiedLayout = value);
-        body.Children.Add(SettingsControls.Action(settings.SimplifiedMode ? "返回完整界面" : "精简模式", "minimize-2", () => { SetSimplifiedMode(!settings.SimplifiedMode); QueueSettingsRender(); }));
-        SettingChoices(body, "额度口径", "rotate-cw", ["剩余用量", "已用量"], ["remaining", "used"], ["minus", "plus"], settings.ShowUsed ? "used" : "remaining", value => settings.ShowUsed = value == "used");
+        }, grouped: true);
+        SettingsControls.Divider(panel);
+        SettingChoices(panel, "主面板精简布局", "minimize-2", ["圆环模式", "状态条模式"], ["ring", "bar"], ["rotate-cw", "activity"],
+            settings.SimplifiedLayout, value => settings.SimplifiedLayout = value, grouped: true);
+        panel.Children.Add(SettingsControls.Action(settings.SimplifiedMode ? "返回完整界面" : "精简模式", "minimize-2", () => { SetSimplifiedMode(!settings.SimplifiedMode); QueueSettingsRender(); }));
+        SettingsControls.Divider(panel);
+        SettingChoices(panel, "额度口径", "timer", ["剩余用量", "已用量"], ["remaining", "used"], ["minus", "plus"],
+            settings.ShowUsed ? "used" : "remaining", value => settings.ShowUsed = value == "used", grouped: true);
         SettingChoices(body, "窗口位置", "pin", ["始终置顶", "普通窗口", "仅桌面"], ["top", "normal", "desktop"], ["pin", "layout-grid", "monitor"], settings.DesktopOnly ? "desktop" : settings.Topmost ? "top" : "normal", value =>
         {
             settings.DesktopOnly = value == "desktop"; settings.Topmost = value == "top";
@@ -174,19 +228,17 @@ public partial class MainWindow
 
     private void BuildWidgetSettings(Panel body)
     {
-        var placement = SettingsControls.Section(body, L.F("任务栏小组件", "Taskbar widget"), "monitor", L.F("位置与布局实时生效，独立于主面板精简布局。", "Position and layout apply immediately, independently of the main compact layout."));
-        placement.Children.Add(new WidgetPlacementPanel(this));
-        body.Children.Add(SettingsControls.Action("展开任务栏账号面板", "chevron-right", () => taskbarWidget?.ShowAccounts()));
+        body.Children.Add(new WidgetPlacementPanel(this, showFlyoutAction: true));
         var api = SettingsControls.Section(body, L.F("显示 API 额度", "Show API credits"), "layers",
             L.F("分别控制各组件显示，不影响账单查询或提醒。", "Choose where API credits appear without changing billing checks or alerts."));
-        void Toggle(string zh, string en, bool value, Action<bool> set, string hint = "") => SettingsControls.Toggle(api, L.F(zh, en), "monitor", value,
+        void Toggle(string zh, string en, string icon, bool value, Action<bool> set, string hint = "") => SettingsControls.Toggle(api, L.F(zh, en), icon, value,
             on => { set(on); ApplyAccountVisibility(); UpdateSummary(); SaveSettings(); }, hint);
-        Toggle("完整主面板", "Full main panel", settings.ShowApiInMain, value => settings.ShowApiInMain = value);
-        Toggle("精简小组件", "Simplified widget", settings.ShowApiInSimplified, value => settings.ShowApiInSimplified = value);
-        Toggle("任务栏常驻组件", "Taskbar strip", settings.ShowApiInTaskbar, value => settings.ShowApiInTaskbar = value,
+        Toggle("完整主面板", "Full main panel", "panel-top", settings.ShowApiInMain, value => settings.ShowApiInMain = value);
+        Toggle("精简小组件", "Simplified widget", "minimize-2", settings.ShowApiInSimplified, value => settings.ShowApiInSimplified = value);
+        Toggle("任务栏常驻组件", "Taskbar strip", "panel-bottom", settings.ShowApiInTaskbar, value => settings.ShowApiInTaskbar = value,
             L.F("有空位时并排显示 Codex 与 API。将鼠标移到 API 区域后滚动，可切换 API 账号。",
                 "Show Codex and API side by side when space allows. Scroll over the API section to change API accounts."));
-        Toggle("任务栏展开面板", "Taskbar flyout", settings.ShowApiInFlyout, value => settings.ShowApiInFlyout = value);
+        Toggle("任务栏展开面板", "Taskbar flyout", "layers", settings.ShowApiInFlyout, value => settings.ShowApiInFlyout = value);
     }
 
     private void BuildAccountSettings(Panel body)
@@ -200,19 +252,23 @@ public partial class MainWindow
         actions.Children.Add(SettingsControls.Action("删除同步账号", "x", () => { RemoveSyncedAccounts(); QueueSettingsRender(); })); connections.Children.Add(actions);
         if (settingsConnectionResult is { } result) connections.Children.Add(DialogLayout.Text(result.Description, 12, true));
         BuildAccountSwitchingOptions(body);
-        var management = SettingsControls.Section(body, "管理账号", "log-in");
+        var management = SettingsControls.Section(body, "管理账号", "user-round");
+        SettingsControls.Toggle(management, "隐藏账号邮箱", "eye-off", settings.Privacy, value => { settings.Privacy = value; CommitSettings(); QueueSettingsRender(); });
         foreach (var group in visibleAccounts.ToArray())
         {
+            SettingsControls.Divider(management);
             var row = new Grid { Margin = new Thickness(0, 6, 0, 10) };
+            row.ColumnDefinitions.Add(new() { Width = new GridLength(26) });
             row.ColumnDefinitions.Add(new()); row.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+            row.Children.Add(new AppIcon { Kind = group.IsApi ? "layers" : "user-round", HorizontalAlignment = HorizontalAlignment.Left });
             var details = new StackPanel();
             var name = DialogLayout.Text(group.Name, 12); name.FontWeight = FontWeights.SemiBold; name.Margin = new Thickness(0, 0, 0, 4); details.Children.Add(name);
-            var status = DialogLayout.Text(group.Plan + " · " + group.Status, 11, true); status.Margin = new Thickness(0); details.Children.Add(status); row.Children.Add(details);
+            var status = DialogLayout.Text(group.Plan + " · " + group.Status, 12, true); status.Margin = new Thickness(0); details.Children.Add(status);
+            Grid.SetColumn(details, 1); row.Children.Add(details);
             var manage = new Button { Content = new AppIcon { Kind = "ellipsis" }, Style = (Style)FindResource("IconButton"), Tag = group, ToolTip = L.T("账号操作") };
             AutomationProperties.SetName(manage, L.F("管理 {0}", "Manage {0}", group.Name));
-            manage.Click += AccountMenu; Grid.SetColumn(manage, 1); row.Children.Add(manage); management.Children.Add(row);
+            manage.Click += AccountMenu; Grid.SetColumn(manage, 2); row.Children.Add(manage); management.Children.Add(row);
         }
-        SettingsControls.Toggle(management, "隐藏账号邮箱", "eye-off", settings.Privacy, value => { settings.Privacy = value; CommitSettings(); QueueSettingsRender(); });
     }
 
     private async Task SettingsConnectionAsync(bool import)
@@ -226,55 +282,78 @@ public partial class MainWindow
     private void BuildNotificationSettings(Panel body)
     {
         var reset = RecentPromotion(DateTimeOffset.UtcNow);
-        var announcements = SettingsControls.Section(body, L.F("活动重置", "Promotional resets"), "bell",
-            reset is null ? L.F("暂无活动重置预告。", "No promotional reset announced.") : ResetStatusViewModel.TitleOf(reset));
-        if (reset is not null) announcements.Children.Add(DialogLayout.Text(ResetStatusViewModel.Describe(reset), 12, true));
-        var source = new TextBlock { FontSize = 11, Margin = new Thickness(0, 0, 0, 6) };
+        var announcements = SettingsControls.Section(body, L.F("活动重置预告", "Reset announcements"), "bell");
+        SettingsControls.Toggle(announcements, L.F("全局重置预告提醒", "Global reset announcements"), "globe", settings.NotifyGlobalReset,
+            on => { settings.NotifyGlobalReset = on; SaveSettings(); },
+            L.F("公开预告发布时提醒。额度可能分批到账。", "Notify when a global reset is announced. Quota may arrive in batches."));
+        SettingsControls.Toggle(announcements, L.F("重置卡发放提醒", "Banked reset announcements"), "ticket", settings.NotifyBankedReset,
+            on => { settings.NotifyBankedReset = on; SaveSettings(); },
+            L.F("公开预告发放重置卡时提醒。卡需在 Codex 中手动使用。", "Notify when a banked reset is announced. Redeem the card manually in Codex."));
+        SettingsControls.Divider(announcements);
+        announcements.Children.Add(SettingsControls.Heading(reset is null ? L.F("暂无活动重置预告", "No current reset announcement") : ResetStatusViewModel.TitleOf(reset),
+            reset is null ? "info" : ResetStatusViewModel.IconOf(reset), reset is null ? "" : ResetStatusViewModel.Describe(reset)));
+        var source = new TextBlock { FontSize = 12, Margin = new Thickness(26, 0, 0, 2) };
         source.Inlines.Add(ResetStatusViewModel.SourceLink()); announcements.Children.Add(source);
-        SettingsControls.Toggle(announcements, L.F("重置与狂暴提醒：弹窗和声音", "Reset and frenzy alerts: pop-up and sound"), "bell",
-            settings.PromotionalPopups, on => { settings.PromotionalPopups = on; SaveSettings(); },
-            L.F("关闭时只显示右下角通知。", "When off, show only the bottom-right notification."));
 
-        var quota = SettingsControls.Section(body, L.F("额度提醒", "Quota alerts"), "bell");
-        SettingsControls.Toggle(quota, "低额度提醒", "bell", settings.NotifyLowQuota, value => { settings.NotifyLowQuota = value; CommitSettings(); });
-        SettingsControls.Input(quota, "低额度阈值 (%)", settings.LowQuotaThreshold.ToString(CultureInfo.InvariantCulture), value =>
+        var delivery = SettingsControls.Section(body, L.F("提醒方式", "Delivery"), "bell-ring");
+        SettingsControls.Toggle(delivery, L.F("重置与狂暴提醒：弹窗和声音", "Reset and frenzy alerts: pop-up and sound"), "bell-ring",
+            settings.PromotionalPopups, on => { settings.PromotionalPopups = on; SaveSettings(); },
+            L.F("为已开启的活动重置、自然重置及狂暴模式提醒加上弹窗和声音。关闭时只在右下角显示。",
+                "Add a pop-up and sound to enabled announcements, scheduled resets and Frenzy alerts. When off, these appear only in the bottom-right corner."));
+
+        var quota = SettingsControls.Section(body, L.F("额度提醒", "Quota alerts"), "activity",
+            L.F("也适用于 API 赠送额度。账单未提供发放总额时，无法计算低额度百分比。",
+                "Also applies to API credits. Low-balance alerts require the original grant amount."));
+        SettingsControls.Toggle(quota, "低额度提醒", "activity", settings.NotifyLowQuota, value => { settings.NotifyLowQuota = value; SaveSettings(); });
+        SettingsControls.Input(quota, "低额度阈值 (%)", "settings-2", settings.LowQuotaThreshold.ToString(CultureInfo.InvariantCulture), value =>
         {
             if (!double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var number) || !double.IsFinite(number) || number < 1 || number > 50) return false;
-            settings.LowQuotaThreshold = number; CommitSettings(); return true;
+            settings.LowQuotaThreshold = number; SaveSettings(); return true;
         }, L.T("可设置 1–50，达到阈值后提醒。"), L.F("请输入 1–50 之间的数字。", "Enter a number from 1 to 50."));
-        SettingsControls.Toggle(quota, "额度用尽时提醒", "minus", settings.NotifyExhausted, value => { settings.NotifyExhausted = value; CommitSettings(); });
-        SettingsControls.Toggle(quota, "额度重置时提醒", "rotate-cw", settings.NotifyReset, value => { settings.NotifyReset = value; CommitSettings(); });
-        var cards = SettingsControls.Section(body, "账号重置卡", "refresh-cw", L.T("自动从账号读取可用重置卡和真实到期时间。"));
-        SettingsControls.Toggle(cards, "重置卡到期提醒", "bell", settings.NotifyCardExpiry, value => { settings.NotifyCardExpiry = value; CommitSettings(); });
-        SettingsControls.Input(cards, "提前提醒天数", settings.CardReminderDays, value =>
+        SettingsControls.Toggle(quota, "额度用尽时提醒", "minus", settings.NotifyExhausted, value => { settings.NotifyExhausted = value; SaveSettings(); });
+        SettingsControls.Toggle(quota, L.F("额度自然重置提醒", "Scheduled quota reset alerts"), "rotate-cw", settings.NotifyReset,
+            value => { settings.NotifyReset = value; SaveSettings(); });
+
+        var expiry = SettingsControls.Section(body, L.F("到期提醒", "Expiry alerts"), "clock");
+        SettingsControls.Toggle(expiry, "重置卡到期提醒", "ticket", settings.NotifyCardExpiry, value => { settings.NotifyCardExpiry = value; SaveSettings(); },
+            L.F("按各账号已领取重置卡的到期时间提醒。", "Use the expiry dates of reset cards already issued to each account."));
+        SettingsControls.Toggle(expiry, L.F("API 额度到期提醒", "API credit expiry alerts"), "layers", settings.NotifyApiExpiry,
+            value => { settings.NotifyApiExpiry = value; SaveSettings(); },
+            L.F("监控 API 赠送额度时生效。", "Applies while API credit monitoring is enabled."));
+        SettingsControls.Input(expiry, "提前提醒天数", "clock", settings.CardReminderDays, value =>
         {
             var days = value.Split(',');
             if (days.Any(day => !int.TryParse(day.Trim(), out var number) || number < 0 || number > 365)) return false;
-            settings.CardReminderDays = value; CommitSettings(); return true;
-        }, L.T("用英文逗号分隔，例如 3,1。到期当天也会提醒。"), L.F("请输入 0–365 的整天数，用英文逗号分隔。", "Enter whole days from 0 to 365, separated by commas."));
+            settings.CardReminderDays = value; SaveSettings(); return true;
+        }, L.F("重置卡和 API 赠送额度共用。用英文逗号分隔，例如 3,1；到期当天也会提醒。",
+            "Shared by reset cards and API credits. Use commas, e.g. 3,1. The expiry day is always included."),
+            L.F("请输入 0–365 的整天数，用英文逗号分隔。", "Enter whole days from 0 to 365, separated by commas."));
+
+        var cards = SettingsControls.Section(body, "账号重置卡", "ticket", L.T("自动从账号读取可用重置卡和真实到期时间。"));
         cards.Children.Add(SettingsControls.Action("刷新重置卡", "refresh-cw", async () => { await RefreshAllAsync(); QueueSettingsRender(); }));
         foreach (var group in visibleAccounts.Where(group => !group.IsApi).ToArray())
         {
-            cards.Children.Add(DialogLayout.Text(group.Name, 12));
-            cards.Children.Add(DialogLayout.Text(group.ResetCardSummary, 11, true));
+            SettingsControls.Divider(cards);
+            var row = SettingsControls.Heading(group.DisplayName, "user-round");
+            var detail = DialogLayout.Text("", 12, true);
+            detail.SetBinding(TextBlock.TextProperty, new Binding(nameof(AccountGroupViewModel.ResetCardSummary)) { Source = group });
+            detail.Margin = new Thickness(26, 0, 0, 0);
+            row.Margin = new Thickness(0, 2, 0, 4);
+            cards.Children.Add(row); cards.Children.Add(detail);
         }
-        var api = SettingsControls.Section(body, L.F("API 赠送额度到期", "API promotional credit expiry"), "layers",
-            L.F("沿用上面的提前天数。低额度、用尽和续期提醒沿用额度提醒开关；没有发放总额时无法计算低额度百分比。",
-                "Uses the lead times above. Low-balance, exhaustion and renewal use the quota alert switches; a low-balance percentage requires the original grant amount."));
-        SettingsControls.Toggle(api, L.F("API 额度到期提醒", "API credit expiry alerts"), "bell", settings.NotifyApiExpiry,
-            value => { settings.NotifyApiExpiry = value; CommitSettings(); });
     }
 
     private void BuildGeneralSettings(Panel body)
     {
-        SettingChoices(body, "语言", "languages", ["简体中文", "English"], ["zh-CN", "en"], ["languages", "languages"], settings.Language, value => SetGuideLanguage(value));
-        SettingChoices(body, "自动刷新", "refresh-cw", ["1 分钟", "5 分钟", "15 分钟", "30 分钟"], ["1", "5", "15", "30"], ["refresh-cw", "refresh-cw", "refresh-cw", "refresh-cw"], settings.RefreshMinutes.ToString(), value =>
+        var language = SettingsControls.Section(body, "语言", "languages");
+        SettingsControls.Choices(language, "语言", ["简体中文", "English"], ["zh-CN", "en"], ["languages", "languages"], settings.Language, SetGuideLanguage);
+        SettingChoices(body, "自动刷新", "clock", ["1 分钟", "5 分钟", "15 分钟", "30 分钟"], ["1", "5", "15", "30"], ["clock", "clock", "clock", "clock"], settings.RefreshMinutes.ToString(), value =>
         {
             settings.RefreshMinutes = int.Parse(value, CultureInfo.InvariantCulture); nextRefresh = DateTimeOffset.UtcNow.AddMinutes(settings.RefreshMinutes);
             nextApiRefresh = DateTimeOffset.UtcNow.AddMinutes(Math.Max(5, settings.RefreshMinutes));
         });
         var behavior = SettingsControls.Section(body, L.F("窗口行为", "Window behavior"), "layout-grid");
-        SettingsControls.Toggle(behavior, "关闭窗口时收起到托盘", "minus", settings.CloseToTray, value => { settings.CloseToTray = value; CommitSettings(); });
+        SettingsControls.Toggle(behavior, "关闭窗口时收起到托盘", "inbox", settings.CloseToTray, value => { settings.CloseToTray = value; CommitSettings(); });
         BuildStartupSetting(behavior);
         var cli = SettingsControls.Section(body, "Codex 程序", "folder-search");
         cli.Children.Add(DialogLayout.Text(Quota.Core.CliLocator.Find(settings.CodexPath) ?? L.T("未找到程序，请手动选择。"), 11, true));
@@ -309,7 +388,7 @@ public partial class MainWindow
         var chrome = new Border { Child = header, BorderThickness = new Thickness(0, 0, 0, 1) };
         chrome.SetResourceReference(Border.BorderBrushProperty, "BorderBrush"); frame.Children.Add(chrome);
         var layout = new Grid(); Grid.SetRow(layout, 1); frame.Children.Add(layout);
-        var scroll = settingsScroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Margin = narrow ? new Thickness(16, 12, 7, 0) : new Thickness(26, 20, 12, 0) };
+        var scroll = settingsScroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Margin = narrow ? new Thickness(14, 12, 4, 0) : new Thickness(24, 18, 9, 0) };
         if (narrow)
         {
             layout.RowDefinitions.Add(new() { Height = GridLength.Auto }); layout.RowDefinitions.Add(new());
@@ -319,10 +398,11 @@ public partial class MainWindow
         }
         else
         {
-            layout.ColumnDefinitions.Add(new() { Width = new GridLength(158) }); layout.ColumnDefinitions.Add(new());
+            layout.ColumnDefinitions.Add(new() { Width = new GridLength(172) }); layout.ColumnDefinitions.Add(new());
             var sidebar = new DockPanel();
             var saved = SettingsControls.Label(L.F("自动保存", "Auto-save"), "check", 11); saved.Margin = new Thickness(10, 16, 0, 4);
-            DockPanel.SetDock(saved, Dock.Bottom); sidebar.Children.Add(saved); sidebar.Children.Add(navigation);
+            DockPanel.SetDock(saved, Dock.Bottom); sidebar.Children.Add(saved);
+            sidebar.Children.Add(new ScrollViewer { Content = navigation, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
             var nav = new Border { Child = sidebar, Padding = new Thickness(10, 12, 10, 14), BorderThickness = new Thickness(0, 0, 1, 0) };
             nav.SetResourceReference(Border.BackgroundProperty, "SidebarFill"); nav.SetResourceReference(Border.BorderBrushProperty, "BorderBrush"); layout.Children.Add(nav); Grid.SetColumn(scroll, 1);
         }

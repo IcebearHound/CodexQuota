@@ -235,7 +235,8 @@ internal static class NativeWindowSmoke
             settingsWindow.SizeToContent = SizeToContent.Manual; settingsWindow.Width = 360; settingsWindow.Height = 420;
             await Settle(settingsWindow);
             var tabs = Descendants<RadioButton>(settingsWindow).Where(button => button.GroupName == "settings-pages").ToArray();
-            Check(((System.Windows.Controls.Primitives.UniformGrid)VisualTreeHelper.GetParent(tabs[0])).Columns == 2, "narrow settings use two navigation columns");
+            Check(((System.Windows.Controls.Primitives.UniformGrid)VisualTreeHelper.GetParent(tabs[0])).Columns == 4 &&
+                tabs.All(tab => tab.Content is StackPanel), "narrow settings use four compact icon tabs per row");
             var before = tabs[0].TranslatePoint(new Point(), settingsWindow);
             var scroll = Descendants<ScrollViewer>(settingsWindow).Single(viewer => viewer.Content is StackPanel);
             scroll.ScrollToBottom(); await Settle(settingsWindow);
@@ -307,7 +308,7 @@ internal static class NativeWindowSmoke
             }
         }
         L.Apply("zh-CN"); theme.Invoke(null, ["dark"]);
-        Console.WriteLine("PASS seven settings pages in both languages, both themes and both widths with standalone demos");
+        Console.WriteLine("PASS eight settings pages in both languages, both themes and both widths with standalone demos");
     }
 
     private static void CheckPlacementNotice(MainWindow main)

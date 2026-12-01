@@ -16,7 +16,7 @@ public partial class MainWindow
     private Window? resetPopup;
     private Action<bool> playResetSound = warning =>
         (warning ? System.Media.SystemSounds.Exclamation : System.Media.SystemSounds.Asterisk).Play();
-    private sealed record ResetNotice(string Key, string Title, string Detail, string Glyph, string Color, string? Source, bool RedBorder);
+    private sealed record ResetNotice(string Key, string Title, string Detail, string Glyph, string Color, string? Source, bool RedBorder, PromotionalResetKind? Promotion);
     private readonly Queue<ResetNotice> resetNotices = new();
     private void ShowAttentionNotification(string key, string title, string detail, string glyph, string color, string? source = null, bool redBorder = false)
     {
@@ -34,10 +34,10 @@ public partial class MainWindow
     }
 
     private void ShowResetNotice(string key, string title, string detail, string glyph, string color,
-        string? source = null, bool redBorder = false, bool urgent = false)
+        string? source = null, bool redBorder = false, bool urgent = false, PromotionalResetKind? promotion = null)
     {
         if (exiting || !IsLoaded) return;
-        var alert = new ResetNotice("reset-notice/" + key, title, detail, glyph, color, source, redBorder);
+        var alert = new ResetNotice("reset-notice/" + key, title, detail, glyph, color, source, redBorder, promotion);
         if (urgent)
         {
             PresentResetNotice(alert);
@@ -49,12 +49,36 @@ public partial class MainWindow
 
     private void PresentNextResetNotice()
     {
-        if (!exiting && attentionNotification is not { IsVisible: true } && resetNotices.TryDequeue(out var notice))
+        while (!exiting && attentionNotification is not { IsVisible: true } && resetNotices.TryDequeue(out var notice))
             PresentResetNotice(notice);
+    }
+
+    private bool PromotionalNoticeEnabled(PromotionalResetKind kind)
+        => kind == PromotionalResetKind.Global ? settings.NotifyGlobalReset : settings.NotifyBankedReset;
+
+    private void NotifyPromotionalReset(PromotionalReset reset)
+    {
+        if (reset.Kind == PromotionalResetKind.Global)
+        {
+            if (settings.LastPromotionalResetNotice == reset.Id) return;
+            settings.LastPromotionalResetNotice = reset.Id;
+        }
+        else
+        {
+            if (settings.LastBankedResetNotice == reset.Id) return;
+            settings.LastBankedResetNotice = reset.Id;
+        }
+        // Muted announcements remain visible in Settings, but are not replayed later.
+        SaveSettings();
+        if (!PromotionalNoticeEnabled(reset.Kind)) return;
+        ShowResetNotice("promotion/" + reset.Id, ResetStatusViewModel.TitleOf(reset),
+            ResetStatusViewModel.Describe(reset), ResetStatusViewModel.IconOf(reset), CodexStatusViewModel.WarningColor,
+            PromotionalResetFeed.Source, promotion: reset.Kind);
     }
 
     private void PresentResetNotice(ResetNotice notice)
     {
+        if (notice.Promotion is { } kind && !PromotionalNoticeEnabled(kind)) return;
         ShowAttentionNotification(notice.Key, notice.Title, notice.Detail, notice.Glyph, notice.Color, notice.Source, notice.RedBorder);
         if (!settings.PromotionalPopups) return;
         resetPopup?.Close();

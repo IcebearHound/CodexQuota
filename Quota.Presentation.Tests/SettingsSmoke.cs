@@ -1,0 +1,148 @@
+using System.IO;
+using System.Reflection;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Threading;
+using Quota.Core;
+using Quota.Desktop;
+
+internal static class SettingsSmoke
+{
+    public static async Task Run(GuideWindow guide, MainWindow main, AccountStore store, string[] args)
+    {
+        var screenshotFlag = Array.IndexOf(args, "--preview-dir");
+        var output = screenshotFlag < 0 ? null : args[screenshotFlag + 1];
+        if (output is not null) Directory.CreateDirectory(output);
+        var settings = (WidgetSettings)Field("settings").GetValue(main)!;
+        settings.Theme = "light";
+        Call(main, "SetGuideLanguage", "zh-CN");
+        guide.ShowPage(0);
+        await Settle(guide);
+        Descendants<RadioButton>(guide).Single(tab => tab.GroupName == "guide-chapters" && AutomationProperties.GetName(tab) == "狂暴模式").IsChecked = true;
+        await Settle(guide);
+        Check(Descendants<TextBlock>(guide).Any(text => text.Text.Contains("备用账号会收到原会话上下文")), "Guide explains the account hand-off");
+        Toggle(guide, "全部到账后暂停任务").IsChecked = true;
+        Check(store.LoadSettings().FrenzyPauseOnReset && Field("frenzy").GetValue(main) is null, "Guide saves preferences without enabling frenzy");
+        if (output is not null) await Task.Delay(250);
+        Capture(guide, "guide-frenzy-zh");
+        Click(Descendants<Button>(guide).Single(button => AutomationProperties.GetName(button) == "打开狂暴模式设置"));
+        var dialog = (Window)Field("settingsWindow").GetValue(main)!;
+        await Settle(dialog);
+        Check(Selected(dialog).Tag is "狂暴模式" && Toggle(dialog, "全部到账后暂停任务").IsChecked == true, "Guide opens the matching settings page");
+        Toggle(dialog, "全部到账后暂停任务").IsChecked = false;
+        await Settle(guide);
+        Check(Toggle(guide, "全部到账后暂停任务").IsChecked == false && !store.LoadSettings().FrenzyPauseOnReset, "Guide reflects a setting changed in Settings");
+        guide.Dismiss();
+
+        var now = DateTimeOffset.UtcNow;
+        var global = new PromotionalReset("global-settings", PromotionalResetKind.Global, now, now.AddHours(1), null);
+        var banked = new PromotionalReset("banked-settings", PromotionalResetKind.Banked, now, null, null, BankedAvailable: true);
+        Field("promotionalReset").SetValue(main, global);
+        Field("lastResetFeedSuccess").SetValue(main, now);
+        Call(main, "UpdateFrenzyPresentation");
+        var labels = new[] { "appearance", "widgets", "accounts", "notifications", "frenzy", "status", "monitoring", "general" };
+        foreach (var language in new[] { "zh-CN", "en" })
+        {
+            Call(main, "SetGuideLanguage", language);
+            foreach (var width in new[] { 820d, 560d, 320d })
+            {
+                dialog.Width = width;
+                dialog.Height = width == 320 ? 380 : 700;
+                await Settle(dialog);
+                var tabs = Descendants<RadioButton>(dialog).Where(tab => tab.GroupName == "settings-pages").ToArray();
+                Check(tabs.Length == labels.Length, "All settings pages are reachable");
+                for (var i = 0; i < tabs.Length; i++)
+                {
+                    var tab = tabs[i];
+                    Check(tab.IsVisible && HasIcon(tab) && InsideWidth(tab, dialog), "Settings nav remains labeled, visible and in bounds");
+                    tab.IsChecked = true;
+                    await Settle(dialog);
+                    var scroll = Descendants<ScrollViewer>(dialog).Single(view => view.Content is StackPanel);
+                    var context = $"{language} {width} {labels[i]}";
+                    Check(scroll.ViewportHeight > 100 && scroll.ExtentWidth <= scroll.ViewportWidth + 1, "Scrollable settings content: " + context);
+                    foreach (var control in Descendants<Control>((StackPanel)scroll.Content))
+                    {
+                        if (control is CheckBox or RadioButton or Button && control.IsVisible)
+                            Check((HasIcon((ContentControl)control) || control is RadioButton { GroupName: "palette-presets" })
+                                && InsideWidth(control, dialog), $"Missing or clipped icon/control: {context}, {AutomationProperties.GetName(control)}");
+                        if (control is TextBox input)
+                            Check(AutomationProperties.GetLabeledBy(input) is Label label && HasIcon(label) && InsideWidth(input, dialog), "Input label/icon: " + context);
+                    }
+                    if (width == 820 && language == "zh-CN" || width == 320 && language == "en" && labels[i] is "notifications" or "status" or "appearance")
+                        Capture(dialog, labels[i] + "-" + language + "-" + width);
+                }
+            }
+        }
+        Console.WriteLine("PASS eight settings pages in Chinese and English, across wide, medium and minimum widths");
+
+        Call(main, "SetGuideLanguage", "zh-CN");
+        Call(main, "ShowSettingsPage", "通知");
+        dialog.Width = 820;
+        dialog.Height = 700;
+        await Settle(dialog);
+        var globalToggle = Toggle(dialog, "全局重置预告提醒");
+        var bankedToggle = Toggle(dialog, "重置卡发放提醒");
+        var expiryToggle = Toggle(dialog, "重置卡到期提醒");
+        Check(globalToggle.IsChecked == true && bankedToggle.IsChecked == true, "Existing settings keep both announcement types on by default");
+        expiryToggle.IsChecked = true;
+        globalToggle.IsChecked = false;
+        Check(store.LoadSettings() is { NotifyGlobalReset: false, NotifyBankedReset: true, NotifyCardExpiry: true }, "Global, banked and expiry preferences persist separately");
+        Call(main, "NotifyPromotionalReset", global);
+        Check(Field("attentionNotification").GetValue(main) is null && main.ResetStatus.Visible, "Muting global announcements preserves the bell and its data");
+        Call(main, "NotifyPromotionalReset", banked);
+        var notice = (AttentionNotificationWindow)Field("attentionNotification").GetValue(main)!;
+        Check(notice.IsVisible && notice.NotificationKey.EndsWith(banked.Id) && Field("resetPopup").GetValue(main) is null, "Banked announcement appears with pop-ups off");
+        notice.Dismiss();
+        globalToggle.IsChecked = true;
+        bankedToggle.IsChecked = false;
+        Toggle(dialog, "重置与狂暴提醒：弹窗和声音").IsChecked = true;
+        var sounds = 0;
+        Field("playResetSound").SetValue(main, (Action<bool>)(_ => sounds++));
+        Call(main, "NotifyPromotionalReset", global);
+        Call(main, "NotifyPromotionalReset", banked with { Id = "another-banked" });
+        Check(!notice.IsVisible && sounds == 0, "Muted banked announcements cannot pop up or play sound; old global notices are not replayed");
+        Call(main, "NotifyPromotionalReset", global with { Id = "another-global" });
+        Check(notice.IsVisible && sounds == 1 && Field("resetPopup").GetValue(main) is Window { IsVisible: true }, "A new enabled global announcement follows the delivery preference");
+        bankedToggle.IsChecked = true;
+        Call(main, "NotifyPromotionalReset", banked with { Id = "queued-banked" });
+        bankedToggle.IsChecked = false;
+        notice.Dismiss();
+        Check(!notice.IsVisible && sounds == 1 && store.LoadSettings().NotifyCardExpiry, "Disabling a queued announcement suppresses it, without muting expiry");
+        ((Window?)Field("resetPopup").GetValue(main))?.Close();
+
+        TextBox Input(string name) => Descendants<TextBox>(dialog).Single(input => AutomationProperties.GetName(input) == name);
+        var threshold = Input("低额度阈值 (%)");
+        threshold.Text = "51";
+        Check(store.LoadSettings().LowQuotaThreshold == 5 && AutomationProperties.GetHelpText(threshold).Contains("请输入"), "Invalid numeric inputs do not overwrite the active setting");
+        threshold.Text = "12.5";
+        Input("提前提醒天数").Text = "14,3";
+        Check(store.LoadSettings() is { LowQuotaThreshold: 12.5, CardReminderDays: "14,3" }, "Valid notification values save from the icon-labeled inputs");
+        dialog.Close();
+        Console.WriteLine("PASS guide hand-off, independent announcement delivery and notification persistence");
+
+        void Capture(Window window, string name) { if (output is not null) ProductScreenshotSmoke.Capture(window, output, name + ".png"); }
+    }
+
+    private static CheckBox Toggle(Window window, string label) => Descendants<CheckBox>(window).Single(box => AutomationProperties.GetName(box) == label);
+    private static RadioButton Selected(Window window) => Descendants<RadioButton>(window).Single(tab => tab.GroupName == "settings-pages" && tab.IsChecked == true);
+    private static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+    private static bool HasIcon(ContentControl control) => control.Content is DependencyObject content && Descendants<AppIcon>(content).Any();
+    private static bool InsideWidth(FrameworkElement element, Window window)
+    {
+        var bounds = element.TransformToAncestor(window).TransformBounds(new(0, 0, element.ActualWidth, element.ActualHeight));
+        return bounds.Left >= -1 && bounds.Right <= window.ActualWidth + 1;
+    }
+    private static object? Call(MainWindow main, string name, params object?[] args)
+        => typeof(MainWindow).GetMethod(name, BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(main, args);
+    private static FieldInfo Field(string name) => typeof(MainWindow).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!;
+    private static void Check(bool condition, string message) { if (!condition) throw new InvalidOperationException(message); }
+    private static async Task Settle(Window window) { await Dispatcher.Yield(DispatcherPriority.ApplicationIdle); window.UpdateLayout(); }
+    private static IEnumerable<T> Descendants<T>(DependencyObject root) where T : DependencyObject
+    {
+        if (root is T match) yield return match;
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+            foreach (var child in Descendants<T>(VisualTreeHelper.GetChild(root, i))) yield return child;
+    }
+}

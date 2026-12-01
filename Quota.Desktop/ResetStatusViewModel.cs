@@ -29,6 +29,8 @@ public sealed class ResetStatusViewModel : Observable
         ? L.F("Codex 全局重置预告", "Codex global reset announcement")
         : L.F("Codex 重置卡（Banked Reset）", "Codex banked reset");
 
+    internal static string IconOf(PromotionalReset evt) => evt.Kind == PromotionalResetKind.Global ? "globe" : "ticket";
+
     internal static string Describe(PromotionalReset evt)
     {
         var time = evt.ExpectedAt is { } target ? L.F("当地时间预计 {0:M/d HH:mm}（UTC{0:zzz}）。",

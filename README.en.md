@@ -47,12 +47,14 @@ When Codex Quota restarts the desktop app, it reopens the most recently running 
 
 ### Promotional resets and frenzy mode
 
-Click the bell to open **Notifications** and see public reset announcements from [codex-reset.com](https://codex-reset.com/). Expected times use the Windows local timezone. In Settings, select **Frenzy mode** just below **Notifications**, then choose **Enable frenzy mode** and select your connected accounts. A banked reset requires redemption in Codex and does not refill quota by itself. Frenzy shows a red warning if there is only a banked reset or no public announcement.
+Click the bell to open **Notifications** and see public reset announcements from [codex-reset.com](https://codex-reset.com/). Expected times use the Windows local timezone. You can independently mute global reset announcements, banked reset announcements, and reset-card expiry alerts. Muting announcements does not hide them.
+
+Under **Settings → Frenzy mode**, choose **Enable frenzy mode** and select your connected accounts. The **Frenzy mode** guide chapter explains how it works and links to the same settings. A banked reset requires redemption in Codex and does not refill quota by itself. Frenzy shows a red warning if there is only a banked reset or no public announcement.
 
 - Frenzy requires local work to resume. If a turn stops because its main quota is exhausted, the app verifies a selected account in list order and continues the original chat there. If no account has quota, it waits for a scheduled renewal. Select a saved login for the active account to keep it in rotation after switching away.
 - The public estimate is not the delivery time. Each account leaves rotation only after fresh readings show an early refill and a restarted usage period. Readings without enough evidence remain unconfirmed.
 - A finished or interrupted turn triggers a red notification and a flashing red status light. If continuation needs an approval or user input, open the original chat to continue.
-- **Turn frenzy off after all accounts reset** is on by default. The independent **Pause work after all accounts reset** option is off by default. It stops app-managed continuation and falls back to quitting the Codex desktop app normally when the desktop chats or goals cannot be paused directly. Independent CLI sessions are not forced closed.
+- **Turn frenzy off after all accounts reset** is on by default. The independent **Pause work after all accounts reset** option is off by default. It interrupts app-managed continuation and attempts to quit the Codex desktop app normally. Independent CLI sessions are not forced closed.
 - **Reset and frenzy alerts: pop-up and sound**, under **Notifications**, is off by default. The bottom-right notification still appears; enabling the option adds a pop-up and chime.
 
 ### Keep local project groups when switching accounts

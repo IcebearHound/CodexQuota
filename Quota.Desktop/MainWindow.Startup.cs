@@ -23,11 +23,10 @@ public partial class MainWindow
     internal void BuildStartupSetting(Panel parent)
     {
         var registration = StartupRegistration.ForCurrentProcess();
-        var toggle = new CheckBox { Content = SettingsControls.Label("开机启动", "power"), Margin = new Thickness(0, 6, 0, 6) };
-        System.Windows.Automation.AutomationProperties.SetName(toggle, L.T("开机启动"));
+        var toggle = SettingsControls.CreateToggle("开机启动", "power", false);
         var description = L.F("登录 Windows 时直接启动到托盘，不打开主窗口。", "Start in the tray at Windows sign-in without opening the main window.");
-        var hint = DialogLayout.Text(description, 11, true);
-        hint.Margin = new Thickness(44, 0, 0, 10);
+        var hint = DialogLayout.Text(description, 12, true);
+        hint.Margin = new Thickness(26, 0, 0, 0);
         void ReadState()
         {
             try { toggle.IsChecked = !demo && registration.IsEnabled; }

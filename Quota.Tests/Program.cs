@@ -752,6 +752,18 @@ await Test("quota decreases without a due reset never emit a reset notification"
     Check(engine.Evaluate([new("a", "w", 60, now.AddDays(1).ToUnixTimeSeconds())], settings, now).Count == 0);
     return Task.CompletedTask;
 });
+await Test("legacy profiles retain both reset announcements and can mute them independently", () =>
+{
+    var root = Path.Combine(testRoot, "reset-announcement-preferences");
+    var store = new AccountStore(root);
+    File.WriteAllText(Path.Combine(root, "settings.json"), """{"NotifyCardExpiry":false,"PromotionalPopups":true}""");
+    var settings = store.LoadSettings();
+    Check(settings is { NotifyGlobalReset: true, NotifyBankedReset: true, NotifyCardExpiry: false, PromotionalPopups: true });
+    settings.NotifyGlobalReset = false;
+    store.SaveSettings(settings);
+    Check(store.LoadSettings() is { NotifyGlobalReset: false, NotifyBankedReset: true, NotifyCardExpiry: false, PromotionalPopups: true });
+    return Task.CompletedTask;
+});
 await Test("reset card reminders fire at configured thresholds and on expiry only once", () =>
 {
     var root = Path.Combine(testRoot, "expiry-alerts"); Directory.CreateDirectory(root);

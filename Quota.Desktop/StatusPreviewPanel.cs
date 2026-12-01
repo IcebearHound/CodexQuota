@@ -86,7 +86,9 @@ public sealed class StatusPreviewPanel : StackPanel
         statusCard = Card(statusDetail, Narrow ? 18 : 24);
         if (!Narrow) Grid.SetColumn(statusCard, 1);
         grid.Children.Add(statusCard); body.Children.Add(grid);
-        autoplay = new CheckBox { Content = L.F("自动轮播演示", "Play states automatically"), IsChecked = automatic, Margin = new Thickness(0, 15, 0, 12), IsEnabled = SystemParameters.ClientAreaAnimation };
+        autoplay = SettingsControls.CreateToggle(L.F("自动轮播演示", "Play states automatically"), "play", automatic);
+        autoplay.Margin = new Thickness(0, 8, 0, 8);
+        autoplay.IsEnabled = SystemParameters.ClientAreaAnimation;
         autoplay.Checked += (_, _) => { automatic = true; UpdatePlayback(); }; autoplay.Unchecked += (_, _) => { automatic = false; UpdatePlayback(); }; body.Children.Add(autoplay);
         body.Children.Add(Text(L.F("状态灯汇总本机 Codex 进程、会话事件和当前账号额度。额度读取异常和会话错误同时发生时，悬停会分别列出。未写入事件的等待可能暂时无法识别。", "The light reflects the local Codex process, chat events and current account quota. Hover to see quota and chat errors listed separately when both occur. Waits without recorded events may be unavailable."), 11, true, 0));
         SelectStatus(statusIndex);

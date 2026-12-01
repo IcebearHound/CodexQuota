@@ -140,6 +140,8 @@ public sealed class WidgetSettings
     public bool FrenzyStopOnReset { get; set; } = true;
     public bool FrenzyPauseOnReset { get; set; }
     public bool PromotionalPopups { get; set; }
+    public bool NotifyGlobalReset { get; set; } = true;
+    public bool NotifyBankedReset { get; set; } = true;
     public bool SyncSidebarProjectGroups { get; set; } = true;
     public bool MonitorApiCredits { get; set; }
     public bool ShowApiInMain { get; set; } = true;

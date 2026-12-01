@@ -52,7 +52,7 @@ internal static class FrenzySmoke
         Click(Descendants<Button>(preferences).Single(button => AutomationProperties.GetName(button) == "开启狂暴模式"));
         var options = (Window)Field("frenzyDialog").GetValue(main)!;
         await Settle(options);
-        Check(Descendants<Button>(options).Any(button => Equals(button.Content, "开启"))
+        Check(Descendants<Button>(options).Any(button => AutomationProperties.GetName(button) == "开启" && HasIcon(button, "flame"))
             && !Descendants<TextBlock>(options).Any(block => block.Text.Contains("续跑消息") || block.Text.Contains("遇到审批或输入请求")),
             "The shortcut opens the real enable flow without exposing the continuation prompt");
         options.Close();

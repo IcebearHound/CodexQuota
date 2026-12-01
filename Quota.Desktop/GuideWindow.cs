@@ -28,8 +28,10 @@ public sealed class GuideWindow : Window
     private readonly CancellationTokenSource lifetime = new();
     private const int ApiCreditChapter = 2;
     private const int PlacementChapter = 4;
-    private const int LastChapter = 5;
-    private readonly string[] chapterIcons = ["info", "log-in", "layers", "sun", "monitor", "power"];
+    internal const int FrenzyChapter = 5;
+    internal const int StartupChapter = 6;
+    private const int LastChapter = StartupChapter;
+    private static readonly string[] ChapterIcons = ["timer", "log-in", "layers", "activity", "monitor", "flame", "power"];
     private int page;
     private bool busy, closed;
     private AccountConnectionResult? connectionResult;
@@ -62,7 +64,7 @@ public sealed class GuideWindow : Window
         frame.RowDefinitions.Add(new() { Height = GridLength.Auto });
         frame.RowDefinitions.Add(new());
         frame.RowDefinitions.Add(new() { Height = GridLength.Auto });
-        scroll = new() { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Margin = new Thickness(28, 0, 28, 0) };
+        scroll = new() { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
         Grid.SetRow(scroll, 2);
         var outer = Card(frame, 0);
         outer.CornerRadius = new CornerRadius(WindowSurface.CornerRadius);
@@ -116,7 +118,9 @@ public sealed class GuideWindow : Window
         }
     }
 
-    private string[] Chapters => [L.F("额度监测", "Quota monitoring"), L.F("连接账号", "Connect accounts"), L.F("API 赠送额度", "API credits"), L.F("状态灯", "Status lights"), L.F("放置小组件", "Widget placement"), L.F("开机自启", "Start with Windows")];
+    private static string[] Chapters =>
+        [L.T("额度监测"), L.F("连接账号", "Connect accounts"), L.F("API 赠送额度", "API credits"),
+        L.F("状态灯", "Status lights"), L.F("放置小组件", "Widget placement"), L.T("狂暴模式"), L.F("开机自启", "Start with Windows")];
 
     private void Render()
     {
@@ -136,24 +140,20 @@ public sealed class GuideWindow : Window
         header.MouseLeftButtonDown += (_, args) => { if (args.OriginalSource is TextBlock || args.OriginalSource == header) DragMove(); };
         frame.Children.Add(header);
         var navWidth = IsLoaded ? ActualWidth : Width;
-        var compactNavigation = navWidth < 460;
-        var navigationColumns = navWidth < 830 ? 3 : Chapters.Length;
-        var nav = new UniformGrid { Columns = navigationColumns, Margin = new Thickness(28, 0, 21, Short ? 12 : 24) };
-        for (var i = 0; i < Chapters.Length; i++)
+        var compactNavigation = navWidth < 380;
+        var inset = compactNavigation ? 16 : 28;
+        scroll.Margin = new Thickness(inset, 0, inset, 0);
+        var chapters = Chapters;
+        var nav = new UniformGrid { Columns = navWidth < 440 ? 3 : 4, Margin = new Thickness(inset, 0, inset - 7, Short ? 6 : 16) };
+        for (var i = 0; i < chapters.Length; i++)
         {
             var destination = i;
-            var content = new StackPanel { Orientation = Orientation.Horizontal };
-            if (!compactNavigation) content.Children.Add(Glyph(chapterIcons[i]));
-            content.Children.Add(new TextBlock
-            {
-                Text = Chapters[i], FontSize = 11, Margin = new Thickness(compactNavigation ? 0 : 7, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center,
-                TextAlignment = compactNavigation ? TextAlignment.Center : TextAlignment.Left,
-                TextWrapping = TextWrapping.Wrap, MaxWidth = Math.Max(44, (navWidth - 56) / nav.Columns - (compactNavigation ? 20 : 60))
-            });
-            var choice = new RadioButton { Content = content, IsChecked = page == i, GroupName = "guide-chapters", Style = (Style)FindResource("IntervalChoice"), IsEnabled = !busy };
-            if (navigationColumns == 3) choice.Margin = new Thickness(0, 0, 7, 6);
-            if (compactNavigation) choice.Padding = new Thickness(5, 6, 5, 6);
-            AutomationProperties.SetName(choice, Chapters[i]);
+            var choice = new RadioButton { Content = compactNavigation
+                    ? new TextBlock { Text = chapters[i], TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center, FontSize = 11 }
+                    : SettingsControls.Label(chapters[i], ChapterIcons[i], 11),
+                IsChecked = page == i, GroupName = "guide-chapters", Style = (Style)FindResource("IntervalChoice"), IsEnabled = !busy,
+                Margin = new Thickness(0, 0, 7, 6), Padding = new Thickness(compactNavigation ? 3 : 8, 6, compactNavigation ? 3 : 8, 6) };
+            AutomationProperties.SetName(choice, chapters[i]);
             choice.Checked += (_, _) => ShowPage(destination); nav.Children.Add(choice);
         }
         Grid.SetRow(nav, 1); frame.Children.Add(nav); frame.Children.Add(scroll);
@@ -164,9 +164,10 @@ public sealed class GuideWindow : Window
             case ApiCreditChapter: ApiCreditPage(); break;
             case 3: StatusPage(); break;
             case PlacementChapter: PlacementPage(); break;
-            case LastChapter: StartupPage(); break;
+            case FrenzyChapter: FrenzyPage(); break;
+            case StartupChapter: StartupPage(); break;
         }
-        var footer = new Grid { Margin = Short ? new Thickness(28, 10, 28, 12) : new Thickness(28, 18, 28, 22) };
+        var footer = new Grid { Margin = Short ? new Thickness(inset, 10, inset, 12) : new Thickness(inset, 18, inset, 22) };
         footer.ColumnDefinitions.Add(new()); footer.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         var skip = Button(L.F("稍后设置", "Set up later"), Dismiss, true); footer.Children.Add(skip); skip.HorizontalAlignment = HorizontalAlignment.Left;
         var actions = new StackPanel { Orientation = Orientation.Horizontal };
@@ -191,6 +192,7 @@ public sealed class GuideWindow : Window
     internal void RefreshMonitoringOptions() { if (page == 0 && !closed) Render(); }
     internal void RefreshAccountSwitchingOptions() { if (page == 1 && !closed) Render(); }
     internal void RefreshApiCreditOptions() { if (page == ApiCreditChapter && !closed) Render(); }
+    internal void RefreshFrenzyOptions() { if (page == FrenzyChapter && !closed) Render(); }
     private void ApiCreditPage()
     {
         Heading(L.F("把 API 赠送额度单独看", "Track API promotional credits separately"),
@@ -266,6 +268,12 @@ public sealed class GuideWindow : Window
         var section = SettingsControls.Section(body, L.F("随 Windows 启动", "Launch at sign-in"), "power");
         main.BuildStartupSetting(section);
         body.Children.Add(Text(L.F("之后可在「设置 → 通用 → 窗口行为」随时更改。", "Change this any time in Settings → General → Window behavior."), 11, true));
+    }
+
+    private void FrenzyPage()
+    {
+        Heading(L.T("狂暴模式"), L.F("额度耗尽时，用选定的备用账号继续原会话。", "Continue the original chat on selected backup accounts when quota runs out."));
+        main.BuildFrenzyOptions(body, inGuide: true);
     }
 
     private void Heading(string title, string description)

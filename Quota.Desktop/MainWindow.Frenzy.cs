@@ -52,15 +52,7 @@ public partial class MainWindow
             lastResetFeedSuccess = now;
             if (frenzy is { } active && RecentPromotion(now) is { Kind: PromotionalResetKind.Global } global)
                 active.AttachAnnouncement(global);
-            if (RecentPromotion(now) is { } reset && (reset.Kind == PromotionalResetKind.Banked
-                ? settings.LastBankedResetNotice != reset.Id : settings.LastPromotionalResetNotice != reset.Id))
-            {
-                if (reset.Kind == PromotionalResetKind.Banked) settings.LastBankedResetNotice = reset.Id;
-                else settings.LastPromotionalResetNotice = reset.Id;
-                SaveSettings();
-                ShowResetNotice("promotion/" + reset.Id, ResetStatusViewModel.TitleOf(reset),
-                    ResetStatusViewModel.Describe(reset), "bell", CodexStatusViewModel.WarningColor, PromotionalResetFeed.Source);
-            }
+            if (RecentPromotion(now) is { } reset) NotifyPromotionalReset(reset);
         }
         catch (PromotionalResetThrottledException error) when (error.RetryAt > nextResetFeedRead)
         {

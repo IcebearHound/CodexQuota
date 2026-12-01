@@ -30,70 +30,115 @@ internal static class SettingsControls
         return card;
     }
 
+    internal static StackPanel StackedLabel(string text, string icon, int size = 12, int iconSize = 16, int gap = 5)
+    {
+        var label = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
+        label.Children.Add(new AppIcon { Kind = icon, Width = iconSize, Height = iconSize, Margin = new Thickness(0, 0, 0, gap) });
+        var caption = new TextBlock { Text = L.T(text), FontSize = size, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center };
+        caption.SetBinding(TextBlock.ForegroundProperty, new Binding("Foreground") { RelativeSource = new RelativeSource(RelativeSourceMode.FindAncestor, typeof(Control), 1) });
+        label.Children.Add(caption);
+        return label;
+    }
+
     internal static StackPanel Section(Panel parent, string title, string icon, string description = "")
     {
         var content = new StackPanel();
-        var heading = new Grid { Margin = new Thickness(0, 0, 0, 12) };
-        heading.ColumnDefinitions.Add(new() { Width = new GridLength(26) });
-        heading.ColumnDefinitions.Add(new());
-        var glyph = new AppIcon { Kind = icon, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 3, 0, 0) };
-        glyph.SetResourceReference(AppIcon.ForegroundProperty, "Accent"); heading.Children.Add(glyph);
-        var details = new StackPanel();
-        var name = DialogLayout.Text(title, 14); name.FontWeight = FontWeights.SemiBold; name.Margin = new Thickness(0); details.Children.Add(name);
-        if (description.Length > 0)
-        {
-            var text = DialogLayout.Text(description, 12, true); text.Margin = new Thickness(0, 4, 0, 0); details.Children.Add(text);
-        }
-        Grid.SetColumn(details, 1); heading.Children.Add(details); content.Children.Add(heading);
+        content.Children.Add(Heading(title, icon, description, size: 15));
         parent.Children.Add(Card(content));
         return content;
     }
 
-    internal static Button Action(string label, string icon, Action action)
+    internal static Grid Heading(string title, string icon, string description = "", int size = 13)
+    {
+        var heading = new Grid { Margin = new Thickness(0, 0, 0, 10) };
+        heading.ColumnDefinitions.Add(new() { Width = new GridLength(26) });
+        heading.ColumnDefinitions.Add(new());
+        var glyph = new AppIcon { Kind = icon, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
+            Margin = new Thickness(0, size > 14 ? 3 : 1, 0, 0) };
+        glyph.SetResourceReference(AppIcon.ForegroundProperty, "Accent"); heading.Children.Add(glyph);
+        var details = new StackPanel();
+        var name = DialogLayout.Text(title, size); name.FontWeight = FontWeights.SemiBold; name.Margin = new Thickness(0); details.Children.Add(name);
+        if (description.Length > 0)
+        {
+            var text = DialogLayout.Text(description, 12, true); text.Margin = new Thickness(0, 4, 0, 0); details.Children.Add(text);
+        }
+        Grid.SetColumn(details, 1); heading.Children.Add(details);
+        return heading;
+    }
+
+    internal static Button Action(string label, string icon, Action action, bool primary = false)
     {
         var button = new Button { Content = Label(label, icon), Margin = new Thickness(0, 0, 8, 8), HorizontalAlignment = HorizontalAlignment.Left };
+        if (primary)
+        {
+            button.SetResourceReference(Control.BackgroundProperty, "SelectedFill");
+            button.SetResourceReference(Control.BorderBrushProperty, "Accent");
+        }
         AutomationProperties.SetName(button, L.T(label));
         button.Click += (_, _) => action();
         return button;
     }
 
-    internal static void Choices(Panel parent, string label, string[] labels, string[] values, string[] icons, string selected, Action<string> change)
+    internal static void Divider(Panel parent)
     {
-        var grid = new UniformGrid { Columns = labels.Length > 3 ? 2 : labels.Length, Margin = new Thickness(0, 0, -6, 0) };
+        var line = new Border { Height = 1, Margin = new Thickness(0, 6, 0, 6) };
+        line.SetResourceReference(Border.BackgroundProperty, "BorderBrush");
+        parent.Children.Add(line);
+    }
+
+    internal static UniformGrid Choices(Panel parent, string label, string[] labels, string[] values, string[] icons, string selected, Action<string> change)
+    {
+        var grid = new UniformGrid { Columns = labels.Length, Margin = new Thickness(0, 0, -6, 0) };
         for (var index = 0; index < labels.Length; index++)
         {
             var value = values[index];
-            var content = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
-            content.Children.Add(new AppIcon { Kind = icons[index], Margin = new Thickness(0, 0, 0, 5) });
-            var text = new TextBlock { Text = L.T(labels[index]), FontSize = 12, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center };
-            text.SetBinding(TextBlock.ForegroundProperty, new Binding("Foreground") { RelativeSource = new RelativeSource(RelativeSourceMode.FindAncestor, typeof(RadioButton), 1) });
-            content.Children.Add(text);
-            var radio = new RadioButton { Content = content, IsChecked = selected == value, GroupName = label, Style = (Style)Application.Current.FindResource("IntervalChoice"), Margin = new Thickness(0, 0, 6, 6), VerticalContentAlignment = VerticalAlignment.Center };
+            var radio = new RadioButton { Content = StackedLabel(labels[index], icons[index]), IsChecked = selected == value,
+                GroupName = label, Style = (Style)Application.Current.FindResource("IntervalChoice"), Margin = new Thickness(0, 0, 6, 6), VerticalContentAlignment = VerticalAlignment.Center };
             AutomationProperties.SetName(radio, L.T(labels[index]));
             radio.Checked += (_, _) => change(value); grid.Children.Add(radio);
         }
         parent.Children.Add(grid);
+        return grid;
+    }
+
+    internal static CheckBox CreateToggle(string label, string icon, bool value, string description = "")
+    {
+        var content = Label(label, icon, 13);
+        if (description.Length > 0)
+        {
+            content.RowDefinitions.Add(new()); content.RowDefinitions.Add(new() { Height = GridLength.Auto });
+            var hint = DialogLayout.Text(description, 12, true);
+            hint.Margin = new Thickness(0, 4, 0, 0);
+            Grid.SetRow(hint, 1); Grid.SetColumn(hint, 1); content.Children.Add(hint);
+        }
+        var toggle = new CheckBox { Content = content, IsChecked = value, Style = (Style)Application.Current.FindResource("SettingsToggle") };
+        AutomationProperties.SetName(toggle, L.T(label));
+        if (description.Length > 0) AutomationProperties.SetHelpText(toggle, L.T(description));
+        return toggle;
     }
 
     internal static void Toggle(Panel parent, string label, string icon, bool value, Action<bool> change, string description = "")
     {
-        var toggle = new CheckBox { Content = Label(label, icon), IsChecked = value, Margin = new Thickness(0, 6, 0, 6) };
-        AutomationProperties.SetName(toggle, L.T(label));
+        var toggle = CreateToggle(label, icon, value, description);
         toggle.Checked += (_, _) => change(true);
         toggle.Unchecked += (_, _) => change(false);
         parent.Children.Add(toggle);
-        if (description.Length > 0)
-        {
-            var hint = DialogLayout.Text(description, 11, true); hint.Margin = new Thickness(44, 0, 0, 10); parent.Children.Add(hint);
-        }
     }
 
-    internal static void Input(Panel parent, string label, string value, Func<string, bool> update, string hint, string invalidHint)
+    internal static void Input(Panel parent, string label, string icon, string value, Func<string, bool> update, string hint, string invalidHint)
     {
-        var title = DialogLayout.Text(label, 12); title.Margin = new Thickness(0, 10, 0, 7); parent.Children.Add(title);
-        var input = new TextBox { Text = value, FontSize = 12, Padding = new Thickness(10, 8, 10, 8) };
+        var row = new Grid { Margin = new Thickness(0, 4, 0, 8) };
+        row.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
+        row.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        row.RowDefinitions.Add(new() { Height = GridLength.Auto });
+        row.RowDefinitions.Add(new() { Height = GridLength.Auto });
+        var input = new TextBox { Text = value, FontSize = 13, Width = 86, Padding = new Thickness(8, 5, 8, 5),
+            Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+        var title = new Label { Content = Label(label, icon, 13), Target = input, Padding = new Thickness(0), VerticalAlignment = VerticalAlignment.Center };
+        title.SetResourceReference(Control.ForegroundProperty, "Text");
+        AutomationProperties.SetLabeledBy(input, title);
         AutomationProperties.SetName(input, L.T(label));
-        var feedback = DialogLayout.Text(hint, 11, true); feedback.Margin = new Thickness(0, 6, 0, 10);
+        var feedback = DialogLayout.Text(hint, 12, true); feedback.Margin = new Thickness(25, 4, 0, 0);
         input.TextChanged += (_, _) =>
         {
             var valid = update(input.Text.Trim());
@@ -103,14 +148,14 @@ internal static class SettingsControls
             AutomationProperties.SetHelpText(input, feedback.Text);
         };
         AutomationProperties.SetHelpText(input, hint);
-        parent.Children.Add(input); parent.Children.Add(feedback);
+        Grid.SetColumn(input, 1); Grid.SetRow(feedback, 1); Grid.SetColumnSpan(feedback, 2);
+        row.Children.Add(title); row.Children.Add(input); row.Children.Add(feedback); parent.Children.Add(row);
     }
 
     internal static Border ConnectionCard(string icon, string title, string description, Action connect, bool enabled = true)
     {
         var content = new StackPanel();
-        var heading = DialogLayout.Text(title, 14); heading.FontWeight = FontWeights.SemiBold; content.Children.Add(heading);
-        content.Children.Add(DialogLayout.Text(description, 12, true));
+        content.Children.Add(Heading(title, icon, description, size: 14));
         var button = Action(title, icon, connect); button.IsEnabled = enabled; content.Children.Add(button);
         return Card(content);
     }

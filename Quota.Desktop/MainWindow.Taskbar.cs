@@ -18,6 +18,7 @@ public partial class MainWindow
     private DateTime? taskbarHiddenSince;
     private string? lastTaskbarState;
     internal void OpenTaskbarSettings() => ShowSettingsPage("小组件");
+    internal void ShowWidgetAccounts() => taskbarWidget?.ShowAccounts();
     internal void SetTaskbarLayout(bool statusBar)
     {
         settings.DetailedTaskbar = statusBar;

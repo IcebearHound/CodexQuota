@@ -11,8 +11,12 @@ public partial class MainWindow
 {
     private void BuildPaletteSettings(Panel parent)
     {
-        var section = SettingsControls.Section(parent, "调色板", "palette");
-        var choices = new UniformGrid { Columns = narrowSettings ? 3 : ThemeService.Palettes.Length, Margin = new Thickness(0, 0, -6, 0) };
+        parent.Children.Add(SettingsControls.Heading("调色板", "palette"));
+        var choices = new UniformGrid { Columns = ThemeService.Palettes.Length, Margin = new Thickness(0, 0, -6, 0) };
+        choices.SizeChanged += (_, args) =>
+        {
+            if (args.WidthChanged) choices.Columns = args.NewSize.Width < 380 ? 3 : ThemeService.Palettes.Length;
+        };
         foreach (var preset in ThemeService.Palettes)
         {
             var content = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
@@ -42,10 +46,11 @@ public partial class MainWindow
             };
             choices.Children.Add(choice);
         }
-        section.Children.Add(choices);
+        parent.Children.Add(choices);
+        SettingsControls.Divider(parent);
         SettingChoices(parent, "面板材质", "layers", ["纯色面板", "液态玻璃"], ["solid", "glass"], ["layout-grid", "layers"], settings.Material,
             value => settings.Material = value,
-            L.F("液态玻璃以原生模糊和中性雾面柔化背景。", "Liquid glass softens the background with native blur and a neutral frost."));
+            L.F("液态玻璃以原生模糊和中性雾面柔化背景。", "Liquid glass softens the background with native blur and a neutral frost."), grouped: true);
 
     }
 }

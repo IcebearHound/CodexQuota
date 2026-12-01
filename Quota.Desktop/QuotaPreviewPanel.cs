@@ -52,7 +52,8 @@ public sealed class QuotaPreviewPanel : StackPanel
         }
         if (Narrow) Grid.SetRow(bars, 1); else Grid.SetColumn(bars, 1);
         sample.Children.Add(bars); body.Children.Add(Card(sample, 20));
-        var toggle = new CheckBox { Content = L.F("试试切换为已用额度", "Preview used quota"), IsChecked = showUsed, Margin = new Thickness(0, 14, 0, 16) };
+        var toggle = SettingsControls.CreateToggle(L.F("试试切换为已用额度", "Preview used quota"), "activity", showUsed);
+        toggle.Margin = new Thickness(0, 8, 0, 12);
         toggle.Checked += (_, _) => { showUsed = true; Build(); }; toggle.Unchecked += (_, _) => { showUsed = false; Build(); }; body.Children.Add(toggle);
         Fact("refresh-cw", L.F("每个窗口独立重置", "Independent reset windows"), L.F("短期与每周额度分别计时。主圆环突出当前受限窗口，详情可查看各窗口。", "Short-term and weekly limits reset independently. The main ring highlights the limiting window. Open account details for every window."));
         Fact("link-2", L.F("同邮箱自动合并", "Accounts merge by email"), L.F("本机、CC Switch 和原生登录的同邮箱账号合并展示，并保留各工作区的额度。", "Accounts from local Codex, CC Switch and browser sign-in merge by email, retaining workspace limits."));
