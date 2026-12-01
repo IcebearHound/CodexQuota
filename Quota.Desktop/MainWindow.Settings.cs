@@ -80,7 +80,6 @@ public partial class MainWindow
         });
     }
     private void CommitSettings() { ApplySettings(); SaveSettings(); }
-    internal void ShowNotifications() => ShowSettingsPage("通知");
     private void NotificationsClick(object sender, RoutedEventArgs e) => ShowNotifications();
     private void ShowSettingsPage(string page)
     {

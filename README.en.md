@@ -47,7 +47,9 @@ When Codex Quota restarts the desktop app, it reopens the most recently running 
 
 ### Promotional resets and frenzy mode
 
-Click the bell to open **Notifications** and see public reset announcements from [codex-reset.com](https://codex-reset.com/). Expected times use the Windows local timezone. You can independently mute global reset announcements, banked reset announcements, and reset-card expiry alerts. Muting announcements does not hide them.
+Click the bell on the dashboard, widget, or tray menu to open the standalone **Notification Center**. It shows live local Codex status and public announcements from [codex-reset.com](https://codex-reset.com/) in the Windows local timezone. The center retains the latest 200 notifications on this device. You can filter unread notices, mark them as read, or clear history.
+
+Open **Notification settings** from the center to control global reset announcements, banked reset announcements, and reset-card expiry alerts separately. Muting announcements does not hide the current announcement, and clearing history does not change alert preferences.
 
 Under **Settings → Frenzy mode**, choose **Enable frenzy mode** and select your connected accounts. The **Frenzy mode** guide chapter explains how it works and links to the same settings. A banked reset requires redemption in Codex and does not refill quota by itself. Frenzy shows a red warning if there is only a banked reset or no public announcement.
 

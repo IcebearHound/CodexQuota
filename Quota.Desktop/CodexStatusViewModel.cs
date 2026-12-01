@@ -20,6 +20,8 @@ public sealed class CodexStatusViewModel : Observable
     public IReadOnlyList<CodexInterruptedTask> InterruptedTasks { get; private set; } = Array.Empty<CodexInterruptedTask>();
     public IReadOnlyList<CodexSessionIssue> SessionIssues { get; private set; } = Array.Empty<CodexSessionIssue>();
     public int UnreadSessionCount => SessionIssues.Count(issue => !issue.IsRead);
+    public int RunningCount { get; private set; }
+    public int WaitingCount { get; private set; }
     public bool CanOpenInterruptedTask => Signal == CodexSignal.Paused || InterruptedTasks.Count > 0 || SessionIssues.Count > 0;
     public event EventHandler? OpenInterruptedTaskRequested;
     public void OpenInterruptedTask() { if (CanOpenInterruptedTask) OpenInterruptedTaskRequested?.Invoke(this, EventArgs.Empty); }
@@ -100,6 +102,8 @@ public sealed class CodexStatusViewModel : Observable
     {
         var previousSignal = Signal; var previousNeedsInput = NeedsInput; var previousReadIssue = ReadIssue;
         var previousErrors = errors;
+        var countsChanged = (RunningCount, WaitingCount) != (activity.Running, activity.Waiting);
+        (RunningCount, WaitingCount) = (activity.Running, activity.Waiting);
         ReadIssue = activity.ReadIssue;
         var interrupted = (activity.InterruptedTasks ?? Array.Empty<CodexInterruptedTask>()).Where(task => CodexThreadLink.NormalizeId(task.ThreadId) is not null).OrderByDescending(task => task.InterruptedAt).ToArray();
         var issues = activity.SessionIssues ?? Array.Empty<CodexSessionIssue>();
@@ -121,7 +125,8 @@ public sealed class CodexStatusViewModel : Observable
                 _ => CodexSignal.Unknown
             };
         errors = Signal == CodexSignal.Error ? (quotaError, activity.Kind == CodexActivityKind.Error, quotaError ? quotaErrorDetail : null) : default;
-        if (Signal == previousSignal && NeedsInput == previousNeedsInput && ReadIssue == previousReadIssue && errors == previousErrors && !changedTasks && language == L.Language) return;
+        if (Signal == previousSignal && NeedsInput == previousNeedsInput && ReadIssue == previousReadIssue && errors == previousErrors
+            && !changedTasks && !countsChanged && language == L.Language) return;
         language = L.Language;
         Raise(nameof(Signal)); Raise(nameof(ReadIssue)); Raise(nameof(Animation)); Raise(nameof(Breathing)); Raise(nameof(Flashing)); Raise(nameof(Color)); Raise(nameof(Message)); Raise(nameof(NeedsInput)); Raise(nameof(InputMessage));
         Raise(nameof(SessionIssues)); Raise(nameof(UnreadSessionCount)); Raise(nameof(InterruptedTasks)); Raise(nameof(CanOpenInterruptedTask)); Raise(nameof(Tooltip));

@@ -113,7 +113,7 @@ public partial class MainWindow
                         _ => L.F("Codex 已重启。", "Codex restarted.")
                     };
                     ShowAttentionNotification("quota/auto-switch", L.F("已切换到 {0}", "Switched to {0}", name), detail, "arrow-right-left", CodexStatusViewModel.SuccessColor);
-                    if (outcome == CodexRestartOutcome.SessionUnavailable) ShowNotice(detail);
+                    if (outcome == CodexRestartOutcome.SessionUnavailable) ShowNotice(detail, includeInHistory: false);
                 }
                 return;
             }
@@ -136,7 +136,7 @@ public partial class MainWindow
     {
         nextAutomaticRestart = DateTimeOffset.UtcNow.AddMinutes(5);
         if (exiting) return;
-        ShowNotice(automaticSwitchNotice = detail);
+        ShowNotice(automaticSwitchNotice = detail, includeInHistory: false);
         ShowAttentionNotification("quota/auto-switch-failed", L.F("未完成自动切换", "Automatic switch incomplete"),
             detail, "arrow-right-left", CodexStatusViewModel.WarningColor);
     }

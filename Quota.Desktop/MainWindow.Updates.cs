@@ -228,6 +228,13 @@ public partial class MainWindow
         owner.IsVisibleChanged += OwnerVisibilityChanged;
         prompt.Closed += (_, _) => { owner.IsVisibleChanged -= OwnerVisibilityChanged; updatePrompt = null; };
         prompt.Show();
+        if (rateLimited)
+            Inbox.Record(L.F("版本检查受限", "Update check rate limited"), appUpdateState.Message,
+                NotificationCategory.Application, NotificationTone.Warning, NotificationDestination.Updates);
+        else if (update is not null)
+            Inbox.Record(L.F("发现新版本 {0}", "New version {0} available", update.Version),
+                L.F("打开版本设置查看或安装。", "Open update settings to view or install it."),
+                NotificationCategory.Application, NotificationTone.Neutral, NotificationDestination.Updates, occurrence: "update/" + update.Version);
     }
     private async Task InstallAppUpdateAsync(bool confirmed = false)
     {

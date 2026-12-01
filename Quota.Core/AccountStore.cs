@@ -29,6 +29,9 @@ public sealed class AccountStore
     public void SaveActivityJournal(CodexActivityJournal journal) => Write("activity-state.json", journal);
     public AlertState? LoadAlertState() => Read<AlertState>("notification-state.json");
     public void SaveAlertState(AlertState state) => Write("notification-state.json", state);
+    public List<NotificationEntry> LoadNotificationHistory() => Read<List<NotificationEntry>>("notification-history.json") ?? [];
+    // Clearing the inbox must not leave a second copy of the cleared records.
+    public void SaveNotificationHistory(IReadOnlyList<NotificationEntry> entries) => Write("notification-history.json", entries, retainBackup: false);
     public WidgetSettings LoadSettings()
     {
         var settings = Read<WidgetSettings>("settings.json") ?? new();
@@ -166,7 +169,7 @@ public sealed class AccountStore
         }
         return default;
     }
-    private void Write<T>(string relative, T value)
+    private void Write<T>(string relative, T value, bool retainBackup = true)
     {
         var path = Path.Combine(Root, relative); Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
@@ -176,7 +179,7 @@ public sealed class AccountStore
             if (File.Exists(path))
             {
                 // Do not replace the last good backup with an invalid primary after recovery.
-                var backup = IsReadable<T>(path) ? path + ".bak" : null;
+                var backup = retainBackup && IsReadable<T>(path) ? path + ".bak" : null;
                 File.Replace(temp, path, backup, true);
             }
             else File.Move(temp, path);

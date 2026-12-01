@@ -10,6 +10,7 @@ public sealed class ResetStatusViewModel : Observable
     public bool Visible { get; private set; }
     public string Label { get; private set; } = "";
     public string Tooltip { get; private set; } = "";
+    internal PromotionalReset? Current { get; private set; }
 
     internal bool Update(PromotionalReset? reset)
     {
@@ -18,9 +19,10 @@ public sealed class ResetStatusViewModel : Observable
             ? global.ExpectedAt is { } time ? L.F("全局 {0:M/d HH:mm}", "Global {0:M/d HH:mm}", time.ToLocalTime())
                 : L.F("全局重置", "Global reset")
             : visible ? L.F("重置卡", "Banked") : "";
-        var tooltip = reset is not null ? TitleOf(reset) + "\n" + Describe(reset) + "\n" + SourceName : L.T("通知");
-        if ((visible, label, tooltip) == (Visible, Label, Tooltip)) return false;
+        var tooltip = reset is not null ? TitleOf(reset) + "\n" + Describe(reset) + "\n" + SourceName : L.T("通知中心");
+        if ((visible, label, tooltip, reset) == (Visible, Label, Tooltip, Current)) return false;
         (Visible, Label, Tooltip) = (visible, label, tooltip);
+        Current = reset;
         Raise("");
         return true;
     }
@@ -49,9 +51,13 @@ public sealed class ResetStatusViewModel : Observable
         link.RequestNavigate += (_, args) =>
         {
             args.Handled = true;
-            try { Process.Start(new ProcessStartInfo(PromotionalResetFeed.Source) { UseShellExecute = true }); }
-            catch (System.ComponentModel.Win32Exception) { }
+            OpenSource();
         };
         return link;
+    }
+    internal static void OpenSource()
+    {
+        try { Process.Start(new ProcessStartInfo(PromotionalResetFeed.Source) { UseShellExecute = true }); }
+        catch (System.ComponentModel.Win32Exception) { }
     }
 }

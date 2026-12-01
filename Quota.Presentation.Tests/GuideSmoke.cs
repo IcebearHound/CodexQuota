@@ -89,6 +89,7 @@ internal static class GuideSmoke
                     else if (args.Contains("--taskbar-performance")) await TaskbarPerformanceSmoke.Run((MainWindow)app.MainWindow);
                     else if (args.Contains("--attention-smoke")) await AttentionNotificationSmoke.Run((MainWindow)app.MainWindow, args);
                     else if (args.Contains("--frenzy-smoke") && demo) { guide.Dismiss(); await FrenzySmoke.Run((MainWindow)app.MainWindow, args); }
+                    else if (args.Contains("--notification-center-smoke") && demo) { guide.Dismiss(); await NotificationCenterSmoke.Run((MainWindow)app.MainWindow, store, args); }
                     else if (args.Contains("--session-issues-smoke")) await InterruptedTaskSmoke.Run((MainWindow)app.MainWindow);
                     else if (args.Contains("--status-lamp-smoke") && demo)
                     {

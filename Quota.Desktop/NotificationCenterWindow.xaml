@@ -1,0 +1,137 @@
+<Window x:Class="Quota.Desktop.NotificationCenterWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:Quota.Desktop">
+ <Window.Resources>
+  <Style x:Key="InboxFilter" TargetType="RadioButton">
+   <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
+   <Setter Property="Margin" Value="0,0,5,0"/>
+   <Setter Property="Template">
+    <Setter.Value>
+     <ControlTemplate TargetType="RadioButton">
+      <Border x:Name="Chip" Background="Transparent" BorderBrush="Transparent" BorderThickness="1" CornerRadius="6" Padding="9,4">
+       <ContentPresenter VerticalAlignment="Center" RecognizesAccessKey="True"/>
+      </Border>
+      <ControlTemplate.Triggers>
+       <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Chip" Property="Background" Value="{DynamicResource ButtonFill}"/></Trigger>
+       <Trigger Property="IsChecked" Value="True">
+        <Setter TargetName="Chip" Property="Background" Value="{DynamicResource SelectedFill}"/>
+        <Setter Property="Foreground" Value="{DynamicResource Text}"/>
+       </Trigger>
+       <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Chip" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
+      </ControlTemplate.Triggers>
+     </ControlTemplate>
+    </Setter.Value>
+   </Setter>
+  </Style>
+ </Window.Resources>
+ <Grid x:Name="CenterBody" Margin="20,16,20,8">
+  <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+  <UniformGrid x:Name="Overview" Columns="2" Margin="0,0,-10,16">
+   <Border CornerRadius="12" BorderThickness="1" BorderBrush="{DynamicResource BorderBrush}" Background="{DynamicResource Surface}" Padding="13,11" Margin="0,0,10,0">
+    <StackPanel>
+     <TextBlock Text="{local:Loc 本机 Codex}" Foreground="{DynamicResource Muted}" FontSize="11" Margin="0,0,0,7"/>
+     <Grid>
+      <Grid.ColumnDefinitions><ColumnDefinition Width="22"/><ColumnDefinition/></Grid.ColumnDefinitions>
+      <local:StatusLamp x:Name="LiveLamp" HorizontalAlignment="Left" Margin="2,0,0,0" Width="9" Height="9"/>
+      <TextBlock x:Name="LiveTitle" Grid.Column="1" FontSize="15" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+     </Grid>
+     <TextBlock x:Name="LiveDetail" FontSize="12" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"
+                MaxHeight="36" Margin="0,6,0,6" ToolTip="{Binding Text,RelativeSource={RelativeSource Self}}"/>
+     <Button x:Name="SessionLink" Click="SessionClick" Style="{StaticResource QuietButton}"
+             Foreground="{DynamicResource Accent}" FontSize="11" Padding="0,2" HorizontalAlignment="Left"/>
+    </StackPanel>
+   </Border>
+   <Border CornerRadius="12" BorderThickness="1" BorderBrush="{DynamicResource BorderBrush}" Background="{DynamicResource Surface}" Padding="13,11" Margin="0,0,10,0">
+    <StackPanel>
+     <TextBlock x:Name="ResetCaption" Foreground="{DynamicResource Muted}" FontSize="11" Margin="0,0,0,7"/>
+     <Grid>
+      <Grid.ColumnDefinitions><ColumnDefinition Width="22"/><ColumnDefinition/></Grid.ColumnDefinitions>
+      <local:AppIcon x:Name="ResetIcon" Kind="globe" Width="15" Height="15" Foreground="{DynamicResource Accent}" HorizontalAlignment="Left"/>
+      <TextBlock x:Name="ResetTitle" Grid.Column="1" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap"/>
+     </Grid>
+     <TextBlock x:Name="ResetDetail" FontSize="12" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,6,0,6"/>
+     <TextBlock x:Name="ResetSource" FontSize="11" Margin="0,2,0,0"/>
+    </StackPanel>
+   </Border>
+  </UniformGrid>
+  <StackPanel Grid.Row="1">
+   <DockPanel LastChildFill="True" Margin="0,0,0,9">
+    <Button x:Name="NotificationSettings" DockPanel.Dock="Right" Click="SettingsClick" Style="{StaticResource QuietButton}"
+            ToolTip="{local:Loc 通知设置}" AutomationProperties.Name="{local:Loc 通知设置}" Padding="5,3">
+     <StackPanel Orientation="Horizontal"><local:AppIcon Kind="settings-2" Width="14" Height="14"/><TextBlock Text="{local:Loc 通知设置}" FontSize="12" Margin="5,0,0,0"/></StackPanel>
+    </Button>
+    <TextBlock Text="{local:Loc 通知记录}" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center"/>
+   </DockPanel>
+   <DockPanel LastChildFill="False" Margin="0,0,0,5">
+    <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
+     <RadioButton x:Name="ShowAll" Content="{local:Loc 全部}" Style="{StaticResource InboxFilter}" GroupName="InboxFilter" IsChecked="True" Checked="FilterChanged"/>
+     <RadioButton x:Name="ShowUnread" Style="{StaticResource InboxFilter}" GroupName="InboxFilter" Checked="FilterChanged"/>
+    </StackPanel>
+    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+     <Button x:Name="ReadAll" Content="{local:Loc 全部标为已读}" Click="ReadAllClick" Style="{StaticResource QuietButton}" Padding="7,4" FontSize="12"/>
+     <Button x:Name="ClearHistory" Content="{local:Loc 清空记录}" Click="ClearClick" Style="{StaticResource QuietButton}" Padding="6,4" FontSize="12"/>
+    </StackPanel>
+   </DockPanel>
+  </StackPanel>
+  <Grid Grid.Row="2">
+   <ItemsControl x:Name="HistoryList" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling">
+    <ItemsControl.Template>
+     <ControlTemplate TargetType="ItemsControl">
+      <ScrollViewer CanContentScroll="True" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><ItemsPresenter/></ScrollViewer>
+     </ControlTemplate>
+    </ItemsControl.Template>
+    <ItemsControl.ItemsPanel><ItemsPanelTemplate><VirtualizingStackPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+    <ItemsControl.ItemTemplate>
+     <DataTemplate>
+      <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0" Padding="1,11,7,11">
+       <Grid>
+        <Grid.ColumnDefinitions><ColumnDefinition Width="43"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+        <Border Width="32" Height="32" Background="{DynamicResource ButtonFill}" CornerRadius="9" HorizontalAlignment="Left" VerticalAlignment="Top">
+         <Grid>
+          <local:AppIcon Kind="{Binding Glyph}" Width="16" Height="16">
+          <local:AppIcon.Style>
+           <Style TargetType="local:AppIcon">
+            <Setter Property="Foreground" Value="{DynamicResource Accent}"/>
+            <Style.Triggers>
+             <DataTrigger Binding="{Binding Tone}" Value="Error"><Setter Property="Foreground" Value="{DynamicResource Error}"/></DataTrigger>
+             <DataTrigger Binding="{Binding Tone}" Value="Warning"><Setter Property="Foreground" Value="{DynamicResource Warning}"/></DataTrigger>
+            </Style.Triggers>
+           </Style>
+          </local:AppIcon.Style>
+          </local:AppIcon>
+          <Ellipse Width="5" Height="5" Fill="{DynamicResource Accent}" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-1,-1,0"
+                   Visibility="{Binding IsUnread,Converter={StaticResource Visible}}"/>
+         </Grid>
+        </Border>
+        <StackPanel Grid.Column="1" Margin="0,0,4,0">
+         <TextBlock Text="{Binding Title}" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"/>
+         <TextBlock Text="{Binding Detail}" FontSize="12" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" MaxHeight="70"
+                    TextTrimming="CharacterEllipsis" ToolTip="{Binding Detail}" Margin="0,3,0,5"/>
+         <WrapPanel>
+          <TextBlock Text="{Binding Metadata}" FontSize="11" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/>
+          <Button Content="{Binding DestinationLabel}" Click="DestinationClick" Tag="{Binding}" Style="{StaticResource QuietButton}"
+                  Foreground="{DynamicResource Accent}" FontSize="11" Padding="6,1" Margin="6,0,0,0" Visibility="{Binding HasDestination,Converter={StaticResource Visible}}"/>
+          <Button Content="{local:Loc 数据：codex-reset.com}" Click="SourceClick" Style="{StaticResource QuietButton}"
+                  Foreground="{DynamicResource Accent}" FontSize="11" Padding="6,1" Margin="6,0,0,0" Visibility="{Binding ResetSource,Converter={StaticResource Visible}}"/>
+         </WrapPanel>
+        </StackPanel>
+        <Button Grid.Column="2" Click="ReadClick" Tag="{Binding}" Style="{StaticResource IconButton}" Width="26" Height="26" VerticalAlignment="Top"
+                Visibility="{Binding IsUnread,Converter={StaticResource Visible}}" ToolTip="{local:Loc 标为已读}" AutomationProperties.Name="{local:Loc 标为已读}">
+         <local:AppIcon Kind="check" Width="14" Height="14"/>
+        </Button>
+       </Grid>
+      </Border>
+     </DataTemplate>
+    </ItemsControl.ItemTemplate>
+   </ItemsControl>
+   <StackPanel x:Name="EmptyState" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="12" IsHitTestVisible="False">
+    <local:AppIcon Kind="inbox" Width="28" Height="28" Foreground="{DynamicResource Muted}" Margin="0,0,0,9"/>
+    <TextBlock x:Name="EmptyHeading" FontSize="15" FontWeight="SemiBold" TextAlignment="Center"/>
+    <TextBlock x:Name="EmptyDetail" FontSize="12" Foreground="{DynamicResource Muted}" TextAlignment="Center" TextWrapping="Wrap" Margin="0,5,0,0"/>
+   </StackPanel>
+  </Grid>
+  <TextBlock x:Name="StorageWarning" Grid.Row="3" Text="{local:Loc 通知记录暂时无法保存}" Foreground="{DynamicResource Error}"
+             FontSize="11" TextWrapping="Wrap" Margin="0,4,0,3" Visibility="Collapsed"/>
+ </Grid>
+</Window>

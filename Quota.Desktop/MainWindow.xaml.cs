@@ -59,6 +59,7 @@ public partial class MainWindow : Window
         var dataIndex = Array.IndexOf(arguments, "--data-dir");
         var root = dataIndex >= 0 && arguments.Length > dataIndex + 1 ? arguments[dataIndex + 1] : demo ? Path.Combine(Path.GetTempPath(), "CodexQuotaDemo") : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CodexQuotaWidget");
         store = new(root); service = new(store); settings = store.LoadSettings();
+        if (!demo) Inbox.Load(new AccountStore(root));
         mainAccounts = new(visibleAccounts) { Filter = item => item is AccountGroupViewModel group && (!group.IsApi || settings.ShowApiInMain) };
         simplifiedAccounts = new(visibleAccounts) { Filter = item => item is AccountGroupViewModel group && (!group.IsApi || settings.ShowApiInSimplified) };
         Width = settings.Width; Height = settings.Height;
@@ -79,6 +80,7 @@ public partial class MainWindow : Window
         tray = new Forms.NotifyIcon { Text = L.T("Codex Quota · 额度监控"), Icon = MakeIcon(), Visible = true };
         tray.MouseUp += (_, args) => { if (args.Button == Forms.MouseButtons.Right) Dispatcher.BeginInvoke(ShowTrayMenu); };
         tray.DoubleClick += (_, _) => Dispatcher.Invoke(ShowFromTray);
+        tray.BalloonTipClicked += (_, _) => Dispatcher.BeginInvoke(ShowNotifications);
         PreviewKeyDown += OnKeyDown;
         MouseMove += (_, args) => { if (settings.DesktopOnly && desktopHost.IsDragging && args.LeftButton == MouseButtonState.Pressed) { desktopHost.MoveDrag(this); SnapSimplifiedPanel(); } };
         MouseLeftButtonUp += (_, _) => { if (desktopHost.IsDragging) { desktopHost.EndDrag(this); SnapSimplifiedPanel(); SavePlacement(); } };
@@ -137,7 +139,7 @@ public partial class MainWindow : Window
         Microsoft.Win32.SystemEvents.UserPreferenceChanged -= SystemThemeChanged;
         trayMenu?.SetCurrentValue(System.Windows.Controls.ContextMenu.IsOpenProperty, false); trayMenuAnchor?.Close();
         apiLoginWindow?.Close(); apiPollingScope?.Cancel(); apiPollingScope?.Dispose();
-        updatePrompt?.Close(); frenzyDialog?.Close(); resetPopup?.Close(); settingsWindow?.Close(); sessionIssuesWindow?.Close(); guideWindow?.Close(); attentionNotification?.Close();
+        updatePrompt?.Close(); frenzyDialog?.Close(); resetPopup?.Close(); settingsWindow?.Close(); notificationCenter?.Close(); sessionIssuesWindow?.Close(); guideWindow?.Close(); attentionNotification?.Close();
         foreach (var group in visibleAccounts) group.Dispose();
         foreach (var source in observedSources) source.PropertyChanged -= AccountSourceChanged;
         lifetime.Cancel(); resetHttp?.Dispose(); updateCheckHttp?.Dispose(); StopMonitoringQuotaConnection(); activityTimer.Stop(); taskbarMonitor.Stop(); taskbarWidget?.Close(); tray.Visible = false;
@@ -158,6 +160,7 @@ public partial class MainWindow : Window
         ThemeService.ApplyAppearance(settings.Theme, settings.Palette, settings.Material);
         Topmost = settings.Topmost && !settings.DesktopOnly;
         if (settingsWindow is { } preferences) preferences.Topmost = Topmost;
+        if (notificationCenter is { } center) center.Topmost = Topmost;
         if (guideWindow is { } guide) guide.Topmost = Topmost;
         PinButton.Foreground = (System.Windows.Media.Brush)FindResource(settings.Topmost ? "Accent" : "Muted");
         PinButton.ToolTip = settings.Topmost ? L.T("取消置顶") : L.T("置顶窗口");
@@ -176,7 +179,13 @@ public partial class MainWindow : Window
     private void SaveSettings() { try { store.SaveSettings(settings); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { ShowNotice(L.T("设置未能保存，请检查本地文件权限。")); } }
     private void ResizeFocusCard(object sender, SizeChangedEventArgs args)
         => FocusAccount.Height = Math.Min(NormalPanel.ActualHeight, Math.Max(216, OtherAccountList.ActualHeight));
-    private void ShowNotice(string message, bool cli = false) { noticeIsCli = cli; Notice.Text = L.T(message); NoticeBorder.Visibility = Visibility.Visible; }
+    private void ShowNotice(string message, bool cli = false, bool includeInHistory = true)
+    {
+        var text = L.T(message);
+        if (!exiting && includeInHistory && (NoticeBorder.Visibility != Visibility.Visible || Notice.Text != text))
+            Inbox.Record(L.F("应用提示", "App notice"), text, NotificationCategory.Application);
+        noticeIsCli = cli; Notice.Text = text; NoticeBorder.Visibility = Visibility.Visible;
+    }
     private void DismissNotice(object sender, RoutedEventArgs e) => NoticeBorder.Visibility = Visibility.Collapsed;
     private string? GetCli()
     {

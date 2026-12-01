@@ -20,6 +20,26 @@ public partial class MainWindow
     private readonly Queue<ResetNotice> resetNotices = new();
     private void ShowAttentionNotification(string key, string title, string detail, string glyph, string color, string? source = null, bool redBorder = false)
     {
+        if (exiting) return;
+        var session = key.StartsWith("session/", StringComparison.Ordinal);
+        RecordAttention(title, detail, color,
+            session || key.StartsWith("input/", StringComparison.Ordinal) ? NotificationCategory.Session : NotificationCategory.Quota,
+            session ? NotificationDestination.SessionIssues : NotificationDestination.None, source, session ? key : null);
+        PresentAttentionNotification(key, title, detail, glyph, color, source, redBorder);
+    }
+
+    private void RecordAttention(string title, string detail, string color, NotificationCategory category,
+        NotificationDestination destination = NotificationDestination.None, string? source = null, string? occurrence = null)
+        => Inbox.Record(title, detail, category, color switch
+        {
+            CodexStatusViewModel.ErrorColor => NotificationTone.Error,
+            CodexStatusViewModel.WarningColor => NotificationTone.Warning,
+            CodexStatusViewModel.SuccessColor => NotificationTone.Success,
+            _ => NotificationTone.Neutral
+        }, destination, source == PromotionalResetFeed.Source, occurrence);
+
+    private void PresentAttentionNotification(string key, string title, string detail, string glyph, string color, string? source = null, bool redBorder = false)
+    {
         if (exiting || !IsLoaded) return;
         if (attentionNotification is null)
         {
@@ -36,8 +56,12 @@ public partial class MainWindow
     private void ShowResetNotice(string key, string title, string detail, string glyph, string color,
         string? source = null, bool redBorder = false, bool urgent = false, PromotionalResetKind? promotion = null)
     {
-        if (exiting || !IsLoaded) return;
+        if (exiting) return;
         var alert = new ResetNotice("reset-notice/" + key, title, detail, glyph, color, source, redBorder, promotion);
+        RecordAttention(title, detail, color,
+            key.StartsWith("frenzy/", StringComparison.Ordinal) && !key.StartsWith("frenzy/landed/", StringComparison.Ordinal)
+                ? NotificationCategory.Frenzy : NotificationCategory.Reset, source: source);
+        if (!IsLoaded) return;
         if (urgent)
         {
             PresentResetNotice(alert);
@@ -79,7 +103,7 @@ public partial class MainWindow
     private void PresentResetNotice(ResetNotice notice)
     {
         if (notice.Promotion is { } kind && !PromotionalNoticeEnabled(kind)) return;
-        ShowAttentionNotification(notice.Key, notice.Title, notice.Detail, notice.Glyph, notice.Color, notice.Source, notice.RedBorder);
+        PresentAttentionNotification(notice.Key, notice.Title, notice.Detail, notice.Glyph, notice.Color, notice.Source, notice.RedBorder);
         if (!settings.PromotionalPopups) return;
         resetPopup?.Close();
         var popup = DialogLayout.Create(AccountDialogOwner, notice.Title, 390);
@@ -173,7 +197,7 @@ public partial class MainWindow
                 if (alert.Kind == "exhausted") exhausted.Add(text);
                 else if (alert.Kind == "reset" && !group.IsApi)
                     ShowResetNotice("scheduled-reset/" + group.Key, L.F("Codex 自然重置", "Scheduled Codex reset"), text, "rotate-cw", CodexStatusViewModel.SuccessColor);
-                else tray.ShowBalloonTip(8000, "Codex Quota", text, alert.Kind == "low" ? System.Windows.Forms.ToolTipIcon.Warning : System.Windows.Forms.ToolTipIcon.Info);
+                else ShowQuotaBalloon(alert.Kind, group.IsApi, text);
             }
             if (exhausted.Count > 0)
                 ShowAttentionNotification("quota/exhausted", L.F("额度已耗尽", "Quota exhausted"),
@@ -183,6 +207,21 @@ public partial class MainWindow
         {
             notificationNotice = UpdateRecoveryNotice(false, L.T("通知状态未能保存，请检查本地目录权限。"), notificationNotice);
         }
+    }
+    private void ShowQuotaBalloon(string kind, bool api, string detail)
+    {
+        var title = (kind, api) switch
+        {
+            ("low", true) => L.F("API 赠送额度偏低", "API credits running low"),
+            ("low", false) => L.F("Codex 额度偏低", "Codex quota running low"),
+            ("reset", _) => L.F("API 赠送额度已发放", "New API promotional credits"),
+            (_, true) => L.F("API 赠送额度到期", "API credits expiry"),
+            ("expired", _) => L.F("重置卡已到期", "Reset card expired"),
+            _ => L.F("重置卡即将到期", "Reset card expiring")
+        };
+        Inbox.Record(title, detail, kind is "expiry" or "expired" && !api ? NotificationCategory.Reset : NotificationCategory.Quota,
+            kind == "reset" ? NotificationTone.Success : NotificationTone.Warning);
+        tray.ShowBalloonTip(8000, "Codex Quota", detail, kind == "low" ? System.Windows.Forms.ToolTipIcon.Warning : System.Windows.Forms.ToolTipIcon.Info);
     }
     private static string ApiAlertText(AccountGroupViewModel group, QuotaAlert alert) => alert.Kind switch
     {

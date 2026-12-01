@@ -61,6 +61,7 @@ internal static class ThemeService
             ["ButtonFill"] = Mix(surface, accent, light ? 0.045 : 0.08), ["InputFill"] = surface,
             ["HoverFill"] = Mix(surface, accent, light ? 0.14 : 0.18),
             ["Error"] = Parse(DangerColor),
+            ["Warning"] = Parse(WarningColor),
             ["ToggleThumb"] = light ? Colors.White : Colors.Black,
             ["SelectedFill"] = Mix(surface, accent, light ? 0.10 : 0.16),
             ["SidebarFill"] = Mix(background, surface, light ? 0.62 : 0.31)

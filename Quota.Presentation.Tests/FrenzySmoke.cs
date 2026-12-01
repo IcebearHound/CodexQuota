@@ -33,13 +33,17 @@ internal static class FrenzySmoke
             "An announcement appears in the bell independently of frenzy");
         Capture(main, "frenzy-main");
         Click((Button)main.FindName("NotificationButton"));
+        var center = Application.Current.Windows.OfType<NotificationCenterWindow>().Single();
+        await Settle(center);
+        Check(center.IsVisible && Field("settingsWindow").GetValue(main) is null, "The bell opens the notification center, not settings");
+        Click((Button)center.FindName("NotificationSettings"));
         var preferences = (Window)Field("settingsWindow").GetValue(main)!;
         await Settle(preferences);
         var tabs = Descendants<RadioButton>(preferences).Where(tab => tab.GroupName == "settings-pages").ToArray();
         var noticesIndex = Array.FindIndex(tabs, tab => AutomationProperties.GetName(tab) == "通知");
         Check(noticesIndex >= 0 && tabs[noticesIndex].IsChecked == true && HasIcon(tabs[noticesIndex], "bell")
             && AutomationProperties.GetName(tabs[noticesIndex + 1]) == "狂暴模式" && HasIcon(tabs[noticesIndex + 1], "flame")
-            && Field("frenzyDialog").GetValue(main) is null, "The bell opens notifications, with a separate frenzy entry immediately below");
+            && Field("frenzyDialog").GetValue(main) is null, "Notification settings keep a separate frenzy entry immediately below");
         var popupSetting = Descendants<CheckBox>(preferences).Single(box => AutomationProperties.GetName(box) == "重置与狂暴提醒：弹窗和声音");
         popupSetting.IsChecked = true;
         Check(settings.PromotionalPopups && Field("frenzy").GetValue(main) is null, "Notification preferences do not enable frenzy");
@@ -57,9 +61,10 @@ internal static class FrenzySmoke
             "The shortcut opens the real enable flow without exposing the continuation prompt");
         options.Close();
         preferences.Close();
+        center.Close();
 
         var trayItems = main.CreateWidgetMenu().Items.OfType<MenuItem>().ToArray();
-        var trayNoticesIndex = Array.FindIndex(trayItems, item => AutomationProperties.GetName(item) == "通知");
+        var trayNoticesIndex = Array.FindIndex(trayItems, item => AutomationProperties.GetName(item) == "通知中心");
         Check(trayNoticesIndex >= 0 && AutomationProperties.GetName(trayItems[trayNoticesIndex + 1]) == "开启狂暴模式",
             "The tray menu puts a one-click frenzy shortcut below notifications");
         trayItems[trayNoticesIndex + 1].RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
@@ -73,8 +78,9 @@ internal static class FrenzySmoke
         var compact = (Button)main.FindName("CompactNotificationButton");
         Check(main.Width == 252 && compact.IsVisible && HasIcon(compact, "bell"), "The compact layout keeps a dedicated bell");
         Click(compact);
-        Check((string)Field("settingsPage").GetValue(main)! == "通知", "The compact bell opens notifications directly");
-        ((Window)Field("settingsWindow").GetValue(main)!).Close();
+        center = Application.Current.Windows.OfType<NotificationCenterWindow>().Single();
+        Check(center.IsVisible && Field("settingsWindow").GetValue(main) is null, "The compact bell opens the center directly");
+        center.Close();
         Call("SetSimplifiedMode", false);
         var groups = (ObservableCollection<AccountGroupViewModel>)Field("visibleAccounts").GetValue(main)!;
         var widget = new TaskbarWidget(main, groups, null);
@@ -90,9 +96,10 @@ internal static class FrenzySmoke
                 Check(flyoutBell.IsVisible && HasIcon(flyoutBell, "bell"), "Taskbar flyout has a dedicated bell");
                 Capture(flyout, "notifications-flyout");
                 Click(flyoutBell);
-                Check((string)Field("settingsPage").GetValue(main)! == "通知" && Field("frenzyDialog").GetValue(main) is null,
+                center = Application.Current.Windows.OfType<NotificationCenterWindow>().Single();
+                Check(center.IsVisible && Field("frenzyDialog").GetValue(main) is null && Field("settingsWindow").GetValue(main) is null,
                     "The taskbar flyout bell doesn't open frenzy");
-                ((Window)Field("settingsWindow").GetValue(main)!).Close();
+                center.Close();
             }
             finally { flyout.Close(); }
         }

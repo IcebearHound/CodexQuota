@@ -30,6 +30,9 @@ public static class DialogLayout
         => Frame(window, content, navigation, null);
 
     internal static void Frame(Window window, StackPanel content, UIElement? navigation, UIElement? footer)
+        => Frame(window, content, navigation, footer, scrollContent: true);
+
+    internal static void Frame(Window window, UIElement content, UIElement? navigation, UIElement? footer, bool scrollContent)
     {
         window.WindowStyle = WindowStyle.None;
         window.MaxHeight = Math.Min(640, Math.Max(1, SystemParameters.WorkArea.Height - 32));
@@ -47,7 +50,9 @@ public static class DialogLayout
         DockPanel.SetDock(header, Dock.Top); outer.Children.Add(header);
         if (navigation is not null) { DockPanel.SetDock(navigation, Dock.Top); outer.Children.Add(navigation); }
         if (footer is not null) { DockPanel.SetDock(footer, Dock.Bottom); outer.Children.Add(footer); }
-        outer.Children.Add(new ScrollViewer { Content = content, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
+        outer.Children.Add(scrollContent
+            ? new ScrollViewer { Content = content, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled }
+            : content);
         var border = new Border { BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12), Child = outer };
         border.SetResourceReference(Border.BorderBrushProperty, "BorderBrush");
         border.SetResourceReference(Border.BackgroundProperty, "Background");

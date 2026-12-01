@@ -34,7 +34,7 @@ public partial class MainWindow
         Item(L.T("打开额度监控"), "monitor", ShowFromTray);
         Item(L.F("异常会话", "Session issues"), "activity", ShowSessionIssues);
         Item(L.T("刷新额度"), "refresh-cw", async () => await RefreshAllAsync());
-        Item(L.T("通知"), "bell", ShowNotifications);
+        Item(L.T("通知中心"), "bell", ShowNotifications);
         Item(frenzy is null ? L.F("开启狂暴模式", "Enable frenzy mode") : L.F("查看或停止狂暴模式", "View or stop frenzy"), "flame", ShowFrenzyOptions);
         Item(L.F("任务栏 · 圆环模式", "Taskbar · Ring"), "rotate-cw", () => SetTaskbarLayout(false), !settings.DetailedTaskbar);
         Item(L.F("任务栏 · 状态条模式", "Taskbar · Status bar"), "activity", () => SetTaskbarLayout(true), settings.DetailedTaskbar);
