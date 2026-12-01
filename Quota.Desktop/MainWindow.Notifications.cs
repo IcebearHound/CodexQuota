@@ -210,19 +210,20 @@ public partial class MainWindow
     }
     private void ShowQuotaNotification(string kind, bool api, string detail)
     {
-        var title = (kind, api) switch
-        {
-            ("low", true) => L.F("API 赠送额度偏低", "API credits running low"),
-            ("low", false) => L.F("Codex 额度偏低", "Codex quota running low"),
-            ("reset", _) => L.F("API 赠送额度已发放", "New API promotional credits"),
-            (_, true) => L.F("API 赠送额度即将到期", "API credits expiring"),
-            ("expired", _) => L.F("重置卡已到期", "Reset card expired"),
-            _ => L.F("重置卡即将到期", "Reset card expiring")
-        };
+        var (title, icon) = DescribeQuotaNotification(kind, api);
         Inbox.Record(title, detail, kind is "expiry" or "expired" && !api ? NotificationCategory.Reset : NotificationCategory.Quota,
             kind == "reset" ? NotificationTone.Success : NotificationTone.Warning);
-        (Application.Current as App)?.QuotaNotifications?.Show(title, detail);
+        (Application.Current as App)?.QuotaNotifications?.Show(title, detail, icon);
     }
+    internal static (string Title, QuotaToastIcon Icon) DescribeQuotaNotification(string kind, bool api) => (kind, api) switch
+    {
+        ("low", true) => (L.F("API 赠送额度偏低", "API credits running low"), QuotaToastIcon.ApiLow),
+        ("low", false) => (L.F("Codex 额度偏低", "Codex quota running low"), QuotaToastIcon.CodexLow),
+        ("reset", _) => (L.F("API 赠送额度已发放", "New API promotional credits"), QuotaToastIcon.ApiGranted),
+        (_, true) => (L.F("API 赠送额度即将到期", "API credits expiring"), QuotaToastIcon.ApiExpiring),
+        ("expired", _) => (L.F("重置卡已到期", "Reset card expired"), QuotaToastIcon.ResetCardExpired),
+        _ => (L.F("重置卡即将到期", "Reset card expiring"), QuotaToastIcon.ResetCardExpiring)
+    };
     private static string ApiAlertText(AccountGroupViewModel group, QuotaAlert alert) => alert.Kind switch
     {
         "low" => L.F("{0} 赠送额度偏低，剩余 {1}（{2:0.#}%）。", "{0} promotional credits are low: {1} left ({2:0.#}%).", group.Name, group.FocusWindow?.ApiRemainingText ?? "—", alert.Value),

@@ -13,6 +13,7 @@ internal static class NotificationCenterSmoke
 {
     public static async Task Run(MainWindow main, AccountStore store, string[] args)
     {
+        QuotaToastSmoke.CheckIconAssets();
         L.Apply("zh-CN");
         var settings = (WidgetSettings)Field("settings").GetValue(main)!;
         settings.Theme = "light"; settings.PromotionalPopups = false;

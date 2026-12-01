@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Windows;
@@ -18,18 +19,19 @@ internal sealed class QuotaToast(string dataDirectory, string profileSuffix)
     // A stub CLSID lets unpackaged protocol toasts persist in Windows Notification Center.
     private const string ToastActivator = "{40EA046D-C05E-4C2B-AD3C-AD3E66D89217}";
     private ToastNotifier? notifier;
-    private string? logoPath;
+    private readonly Dictionary<QuotaToastIcon, Uri> contentIcons = new();
+    private string IconDirectory => Path.Combine(dataDirectory, "notifications");
     private string Sender => AppId + profileSuffix;
     private string Scheme => (Protocol + profileSuffix.Replace('.', '-')).ToLowerInvariant();
 
-    internal void Show(string title, string detail)
+    internal void Show(string title, string detail, QuotaToastIcon icon)
     {
         if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 17763)) return;
         try
         {
             notifier ??= Register();
             var xml = new XmlDocument();
-            xml.LoadXml(BuildPayload(title, detail, new Uri(logoPath!), Scheme).ToString(SaveOptions.DisableFormatting));
+            xml.LoadXml(BuildPayload(title, detail, ContentIcon(icon), Scheme).ToString(SaveOptions.DisableFormatting));
             notifier.Show(new ToastNotification(xml));
         }
         catch (Exception error) when (StartupRegistration.IsAccessFailure(error) || error is ArgumentException or System.Xml.XmlException)
@@ -39,24 +41,36 @@ internal sealed class QuotaToast(string dataDirectory, string profileSuffix)
         }
     }
 
-    internal static XElement BuildPayload(string title, string detail, Uri logo, string scheme) =>
+    internal static XElement BuildPayload(string title, string detail, Uri contentIcon, string scheme) =>
         new("toast", new XAttribute("activationType", "protocol"), new XAttribute("launch", scheme + ":"),
             new XElement("visual", new XElement("binding", new XAttribute("template", "ToastGeneric"),
-                new XElement("image", new XAttribute("placement", "appLogoOverride"), new XAttribute("src", logo.AbsoluteUri)),
+                new XElement("image", new XAttribute("placement", "appLogoOverride"), new XAttribute("src", contentIcon.AbsoluteUri)),
                 new XElement("text", title), new XElement("text", detail))));
+
+    private Uri ContentIcon(QuotaToastIcon icon)
+    {
+        if (contentIcons.TryGetValue(icon, out var existing)) return existing;
+        // Keep distinct, stable files: Windows may render these again from notification history.
+        var path = Path.Combine(IconDirectory, icon.ToString() + ".png");
+        SaveAsset(path, QuotaToastIcons.Render(icon));
+        return contentIcons[icon] = new Uri(path);
+    }
+
+    private static void SaveAsset(string path, byte[] content)
+    {
+        if (!File.Exists(path) || !content.AsSpan().SequenceEqual(File.ReadAllBytes(path)))
+            File.WriteAllBytes(path, content);
+    }
 
     private ToastNotifier Register()
     {
-        var iconDirectory = Path.Combine(dataDirectory, "notifications");
-        Directory.CreateDirectory(iconDirectory);
-        logoPath = Path.Combine(iconDirectory, "brand.png");
+        Directory.CreateDirectory(IconDirectory);
+        var logoPath = Path.Combine(IconDirectory, "brand.png");
         using (var source = Application.GetResourceStream(new Uri("pack://application:,,,/CodexQuota;component/Assets/brand.png")).Stream)
         using (var destination = new MemoryStream())
         {
             source.CopyTo(destination);
-            var brand = destination.ToArray();
-            if (!File.Exists(logoPath) || !brand.AsSpan().SequenceEqual(File.ReadAllBytes(logoPath)))
-                File.WriteAllBytes(logoPath, brand);
+            SaveAsset(logoPath, destination.ToArray());
         }
 
         using (var identity = Registry.CurrentUser.CreateSubKey(@"Software\Classes\AppUserModelId\" + Sender))
