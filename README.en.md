@@ -4,7 +4,7 @@
 
 Monitor Codex account quotas, reset timers and session issues from one Windows app. Connect accounts with **one-click CC Switch import** or **native Codex sign-in**.
 
-**[Download 4.4.0](https://github.com/IcebearHound/CodexQuota/releases/tag/v4.4.0)** · [Quick start](#quick-start) · [Changelog](CHANGELOG.md)
+**[Download 4.5.0](https://github.com/IcebearHound/CodexQuota/releases/tag/v4.5.0)** · [Quick start](#quick-start) · [Changelog](CHANGELOG.md)
 
 Screenshots use demo data.
 
@@ -117,6 +117,8 @@ The dashboard and compact widget show rates in their headers. The pinned widget 
 ## Taskbar and compact views
 
 Click the taskbar widget once to pin its account panel open and again to close it. Hover for a temporary preview. Its context menu changes the layout of both the widget and the expanded panel without changing the main window. See the [ring panel](docs/images/taskbar-ring-panel-en.png) or the [single-column status-bar panel](docs/images/taskbar-preview-en.png).
+
+The pinned strip shows quota for the current Codex login only. It shows a dash until that quota is verified. Other Codex accounts remain in the flyout, and you can still scroll the separate API section to browse API organizations.
 
 <img src="docs/images/taskbar-bar-en.png" alt="Light taskbar status bar" width="200">
 

@@ -88,7 +88,7 @@ internal static class ApiCreditsSmoke
                 ((TextBlock)strip.FindName("StripApiExpiry")).Text == "Expires " + api.FocusWindow!.CompactResetText,
                 "The taskbar API slot shows the amount and expiry");
             Capture(strip, preview, "api-taskbar.png");
-            strip.SelectDisplayedAccount(api);
+            strip.SelectDisplayedApiAccount(api);
             Check(ReferenceEquals(strip.DataContext, primary) && ReferenceEquals(apiPanel.DataContext, api) &&
                 flyoutCards.Items.Contains(api) && full.Items.Contains(api) && simplified.Items.Contains(api),
                 "Selecting an API account in the panel never replaces the primary quota");
@@ -102,11 +102,13 @@ internal static class ApiCreditsSmoke
                     apiPanel.RaiseEvent(new MouseWheelEventArgs(Mouse.PrimaryDevice, Environment.TickCount, -120) { RoutedEvent = Mouse.MouseWheelEvent });
                     Check(ReferenceEquals(apiPanel.DataContext, other) && ReferenceEquals(strip.DataContext, primary) &&
                           ((TextBlock)strip.FindName("StripApiAmount")).Text == "$24", "Scrolling over the API slot changes only the API organization");
-                    strip.SelectDisplayedAccount(codex);
-                    Check(ReferenceEquals(strip.DataContext, codex) && ReferenceEquals(apiPanel.DataContext, other),
-                        "Selecting another Codex account does not replace the API selection");
+                    flyout.Show(); await Settle(flyout);
+                    var selectApi = Descendants<Button>(flyout).Single(button => button.Name == "ShowApiOnTaskbar" && ReferenceEquals(button.Tag, api));
+                    selectApi.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Check(ReferenceEquals(strip.DataContext, primary) && ReferenceEquals(apiPanel.DataContext, api),
+                        "Selecting an API card updates its own slot and never replaces the logged-in quota");
                 }
-                finally { groups.Remove(other); strip.SelectDisplayedAccount(primary!); }
+                finally { groups.Remove(other); }
             }
             settings.DetailedTaskbar = true; Apply(); await Settle(strip);
             Check(apiPanel.IsVisible && ((Grid)strip.FindName("FullPanel")).IsVisible, "Both quotas are visible in taskbar bar mode");

@@ -116,10 +116,9 @@ internal static class UiPolishSmoke
             Check(Descendants<ProgressBar>(cards).Count() == groups.Count && !Descendants<QuotaRing>(cards).Any(), "bar mode has one bar per account and no rings");
             var rows = Cards(cards);
             Check(Bounds(rows[0], cards).Bottom <= Bounds(rows[1], cards).Top, "bar accounts form a single column");
-            var select = Descendants<Button>(rows[1]).Single(button => button.Name == "BarAccountName");
-            select.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Check(ReferenceEquals(widget.DataContext, select.Tag), "bar mode keeps the account selection action");
-            Console.WriteLine("PASS non-overlapping ring cards, long-name layout and single-column taskbar bars with account selection");
+            var label = Descendants<ContentControl>(rows[1]).Single(control => control.Name == "BarAccountName");
+            Check(!Descendants<Button>(label).Any(), "bar account names no longer replace the logged-in quota");
+            Console.WriteLine("PASS non-overlapping ring cards, long-name layout and single-column taskbar bars");
         }
         finally
         {

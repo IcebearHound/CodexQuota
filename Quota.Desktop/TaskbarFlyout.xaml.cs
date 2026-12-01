@@ -136,9 +136,13 @@ public partial class TaskbarFlyout : Window
 
     private void FlyoutEnter(object sender, MouseEventArgs args) => strip.KeepFlyoutOpen();
     private void LeaveArea(object sender, MouseEventArgs args) => strip.CloseFlyoutLater();
-    private void SelectAccount(object sender, RoutedEventArgs args)
+    private void SelectApiAccount(object sender, RoutedEventArgs args)
     {
-        if (sender is Button { Tag: AccountGroupViewModel account }) { strip.SelectDisplayedAccount(account); if (!strip.FlyoutPinned) HideAnimated(); }
+        if (sender is Button { Tag: AccountGroupViewModel { IsApi: true } account } && main.ShowApiInTaskbar)
+        {
+            strip.SelectDisplayedApiAccount(account);
+            if (!strip.FlyoutPinned) HideAnimated();
+        }
     }
     private void SwitchAccount(object sender, RoutedEventArgs args) { strip.CloseAccounts(); main.SwitchFromTaskbar(sender, args); }
     private void ShowIssue(object sender, RoutedEventArgs args)

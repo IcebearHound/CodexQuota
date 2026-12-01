@@ -18,7 +18,13 @@ public sealed class AccountGroupViewModel : Observable, IDisposable
     public bool ShowUsed
     {
         get => showUsed;
-        set { showUsed = value; foreach (var bucket in Buckets) foreach (var window in bucket.Windows) window.ShowUsed = value; Raise(nameof(FocusWindow)); Raise(nameof(FocusCaption)); Raise(nameof(MetricTooltip)); Raise(nameof(HasLowQuota)); Raise(nameof(StatusColor)); }
+        set
+        {
+            showUsed = value;
+            foreach (var bucket in Buckets) foreach (var window in bucket.Windows) window.ShowUsed = value;
+            if (CurrentTaskbarWindow is { } current) current.ShowUsed = value;
+            Raise(nameof(FocusWindow)); Raise(nameof(FocusCaption)); Raise(nameof(MetricTooltip)); Raise(nameof(TaskbarQuotaTooltip)); Raise(nameof(HasLowQuota)); Raise(nameof(StatusColor));
+        }
     }
     public WindowViewModel? FocusWindow => Buckets.SelectMany(bucket => bucket.Windows).OrderBy(window => window.Remaining).FirstOrDefault();
     public string FocusCaption => FocusWindow is { } window ? window.Caption + " · " + window.Label : "";
@@ -50,14 +56,28 @@ public sealed class AccountGroupViewModel : Observable, IDisposable
     public bool IsApi => primary.Record.IsApi;
     public bool ShowCodexSwitch => !IsApi;
     public string DisplayName => IsApi ? "API · " + Name : Name;
-    public string? StripExpiry => IsApi ? "API " + (FocusWindow?.CompactResetText ?? "—") : WidgetResetText;
-    public string? WidgetResetText => FormatWidgetReset(includeSource: false);
-    public string? LabeledWidgetResetText => FormatWidgetReset(includeSource: true);
+    public string? WidgetResetText => FormatWidgetReset(FocusWindow, includeSource: false);
+    public string? LabeledWidgetResetText => FormatWidgetReset(FocusWindow, includeSource: true);
     public bool WidgetShowsGlobalReset => EarlierGlobalReset(DateTimeOffset.UtcNow, FocusWindow) is not null;
 
-    private string? FormatWidgetReset(bool includeSource)
+    internal bool HasCurrentLogin => CurrentLogin is not null;
+    private AccountViewModel? CurrentLogin { get; }
+    // A group can include several workspaces on the same email; the taskbar uses only the local login's reading.
+    public WindowViewModel? CurrentTaskbarWindow { get; private set; }
+    public string? TaskbarResetText => FormatWidgetReset(CurrentTaskbarWindow, includeSource: false);
+    public string? LabeledTaskbarResetText => FormatWidgetReset(CurrentTaskbarWindow, includeSource: true);
+    public bool TaskbarShowsGlobalReset => EarlierGlobalReset(DateTimeOffset.UtcNow, CurrentTaskbarWindow) is not null;
+    public string? TaskbarQuotaTooltip => CurrentLogin is not { } login ? null : string.Join(Environment.NewLine, new[]
     {
-        var focus = FocusWindow;
+        L.F("当前 Codex 登录 · {0}", "Current Codex login · {0}", DisplayName),
+        CurrentTaskbarWindow is { } window ? $"{window.Label} · {window.Caption} {window.Percent} · {window.ResetText}" :
+            L.F("尚未核实当前登录的额度", "Quota for the current login has not been verified"),
+        CurrentTaskbarWindow is null ? login.ErrorDetail : login.Updated,
+        resetStatus?.UpcomingGlobalReset
+    }.Where(line => !string.IsNullOrEmpty(line)));
+
+    private string? FormatWidgetReset(WindowViewModel? focus, bool includeSource)
+    {
         var now = DateTimeOffset.UtcNow;
         if (EarlierGlobalReset(now, focus) is not { } global) return focus?.CompactResetText;
         var countdown = WindowViewModel.CompactCountdown(global - now);
@@ -77,7 +97,7 @@ public sealed class AccountGroupViewModel : Observable, IDisposable
     public bool ShowFlyoutBucketNames => Buckets.Count > 1 || Buckets.Count == 1 && !IsApi && Buckets[0].Name != "CODEX";
     public string FlyoutStatus => IsApi || Plan == "—" ? Status : $"{Plan} · {Status}";
     public bool HasMultipleSources => sources.Length > 1;
-    public bool IsCurrent => sources.Any(source => source.Record.IsCurrent && !source.HasError && !source.IsCached && source.Snapshot is not null);
+    public bool IsCurrent => CurrentLogin is { HasError: false, IsCached: false, Snapshot: not null };
     public bool CanSwitch => !IsCurrent && sources.Any(source => source.Managed);
     public string ActionHint => HasError ? sources.FirstOrDefault(source => source.HasError)?.ActionHint ?? primary.ActionHint : L.T("已同步");
     public string SourceSummary
@@ -129,6 +149,7 @@ public sealed class AccountGroupViewModel : Observable, IDisposable
         this.sources = sources.ToArray();
         if (this.sources.Length == 0) throw new ArgumentException("An account group requires at least one source.", nameof(sources));
         primary = this.sources[0];
+        CurrentLogin = this.sources.FirstOrDefault(source => source.Record.IsCurrent);
         this.resetStatus = IsApi ? null : resetStatus;
         if (this.resetStatus is not null) this.resetStatus.PropertyChanged += ResetStatusChanged;
         foreach (var source in this.sources) source.PropertyChanged += SourceChanged;
@@ -153,14 +174,15 @@ public sealed class AccountGroupViewModel : Observable, IDisposable
 
     private void ResetStatusChanged(object? sender, PropertyChangedEventArgs args)
     {
-        Raise(nameof(ResetInfoSummary)); Raise(nameof(ResetTimeTooltip)); Raise(nameof(MetricTooltip));
+        Raise(nameof(ResetInfoSummary)); Raise(nameof(ResetTimeTooltip)); Raise(nameof(MetricTooltip)); Raise(nameof(TaskbarQuotaTooltip));
         RaiseResetLabels();
     }
 
     private void RaiseResetLabels()
     {
         Raise(nameof(CardResetText));
-        Raise(nameof(StripExpiry)); Raise(nameof(WidgetResetText)); Raise(nameof(LabeledWidgetResetText)); Raise(nameof(WidgetShowsGlobalReset));
+        Raise(nameof(WidgetResetText)); Raise(nameof(LabeledWidgetResetText)); Raise(nameof(WidgetShowsGlobalReset));
+        Raise(nameof(TaskbarResetText)); Raise(nameof(LabeledTaskbarResetText)); Raise(nameof(TaskbarShowsGlobalReset));
     }
 
     private void SourceChanged(object? sender, PropertyChangedEventArgs args)
@@ -169,7 +191,7 @@ public sealed class AccountGroupViewModel : Observable, IDisposable
         if (args.PropertyName == nameof(AccountViewModel.Updated))
         {
             foreach (var bucket in Buckets) bucket.UpdateClock();
-            Raise(nameof(Updated)); Raise(nameof(Status)); Raise(nameof(FlyoutStatus)); Raise(nameof(UpdatedTooltip)); Raise(nameof(MetricTooltip));
+            Raise(nameof(Updated)); Raise(nameof(Status)); Raise(nameof(FlyoutStatus)); Raise(nameof(UpdatedTooltip)); Raise(nameof(MetricTooltip)); Raise(nameof(TaskbarQuotaTooltip));
             RaiseResetLabels();
             return;
         }
@@ -192,13 +214,15 @@ public sealed class AccountGroupViewModel : Observable, IDisposable
             }
         }
         foreach (var bucket in Buckets) foreach (var window in bucket.Windows) window.ShowUsed = showUsed;
+        CurrentTaskbarWindow = IsCurrent ? CurrentLogin!.FocusWindow : null;
+        if (CurrentTaskbarWindow is { } current) current.ShowUsed = showUsed;
         foreach (var property in new[]
         {
             nameof(Name), nameof(DisplayName), nameof(Initial), nameof(ShowDetails), nameof(ShowCompact), nameof(Identity),
             nameof(FlyoutIdentity), nameof(ShowFlyoutBucketNames), nameof(FlyoutStatus),
             nameof(SourceSummary), nameof(SourceTooltip), nameof(Plan), nameof(IsRefreshing), nameof(HasError),
             nameof(Error), nameof(NoSnapshot), nameof(Blocked), nameof(BlockMessage), nameof(HasLowQuota), nameof(IsCurrent), nameof(CanSwitch),
-            nameof(Updated), nameof(UpdatedTooltip), nameof(StatusColor), nameof(Status), nameof(FocusWindow), nameof(FocusCaption), nameof(HasMetric), nameof(MetricTooltip), nameof(ActionHint), nameof(ResetCardSummary), nameof(ResetInfoSummary), nameof(ResetTimeTooltip)
+            nameof(Updated), nameof(UpdatedTooltip), nameof(StatusColor), nameof(Status), nameof(FocusWindow), nameof(CurrentTaskbarWindow), nameof(FocusCaption), nameof(HasMetric), nameof(MetricTooltip), nameof(TaskbarQuotaTooltip), nameof(ActionHint), nameof(ResetCardSummary), nameof(ResetInfoSummary), nameof(ResetTimeTooltip)
         }) Raise(property);
         RaiseResetLabels();
     }

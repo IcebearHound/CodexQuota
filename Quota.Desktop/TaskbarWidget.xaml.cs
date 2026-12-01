@@ -31,7 +31,6 @@ public partial class TaskbarWidget : Window
     private readonly DispatcherTimer openTimer = new() { Interval = TimeSpan.FromMilliseconds(350) };
     private readonly DispatcherTimer closeTimer = new() { Interval = TimeSpan.FromMilliseconds(550) };
     private AccountGroupViewModel[] observed = [];
-    private string? selectedKey;
     private string? selectedApiKey;
     private readonly string? proofDirectory;
     private bool proofSaved;
@@ -100,18 +99,13 @@ public partial class TaskbarWidget : Window
     internal void KeepFlyoutOpen() { closeTimer.Stop(); openTimer.Stop(); }
     internal void CloseFlyoutLater() { openTimer.Stop(); if (!flyoutPinned) closeTimer.Start(); }
     internal void CloseAccounts() { flyoutPinned = false; KeepFlyoutOpen(); openPending = false; flyout?.HideAnimated(); }
-    internal void SelectDisplayedAccount(AccountGroupViewModel account)
+    internal void SelectDisplayedApiAccount(AccountGroupViewModel account)
     {
-        if (account.IsApi)
-        {
-            if (!main.ShowApiInTaskbar) return;
-            selectedApiKey = account.Key;
-        }
-        else selectedKey = account.Key;
+        if (!account.IsApi || !main.ShowApiInTaskbar) return;
+        selectedApiKey = account.Key;
         UpdateStatus();
     }
     internal void RefreshApiVisibility() { flyout?.RefreshApiVisibility(); UpdateStatus(); if (IsLoaded) QueueAlignment(); }
-    private IEnumerable<AccountGroupViewModel> CodexAccounts => accounts.Where(account => !account.IsApi);
     private IEnumerable<AccountGroupViewModel> ApiAccounts => main.ShowApiInTaskbar ? accounts.Where(account => account.IsApi) : [];
 
     public TaskbarWidget(MainWindow main, ObservableCollection<AccountGroupViewModel> accounts, string? proofDirectory)
@@ -190,13 +184,12 @@ public partial class TaskbarWidget : Window
         CompactPanel.Visibility = main.DetailedTaskbar ? Visibility.Collapsed : Visibility.Visible;
         FullPanel.Visibility = main.DetailedTaskbar ? Visibility.Visible : Visibility.Collapsed;
         StripMetrics.Visibility = host.ShowsMetrics ? Visibility.Visible : Visibility.Collapsed;
-        var displayed = CodexAccounts;
-        DataContext = displayed.FirstOrDefault(account => account.Key == selectedKey) ?? displayed.FirstOrDefault(account => account.IsCurrent) ?? displayed.FirstOrDefault();
+        DataContext = accounts.FirstOrDefault(account => account.HasCurrentLogin);
         var api = ApiAccounts.FirstOrDefault(account => account.Key == selectedApiKey) ?? ApiAccounts.FirstOrDefault();
         StripApi.DataContext = api;
         StripApi.Visibility = host.ShowsApi && api is not null ? Visibility.Visible : Visibility.Collapsed;
         if (host.BackgroundColor is not { } background) return;
-        var sourceColor = (DataContext as AccountGroupViewModel)?.FocusWindow?.Color ?? "#82938D";
+        var sourceColor = (DataContext as AccountGroupViewModel)?.CurrentTaskbarWindow?.Color ?? "#82938D";
         if (lastBackground == background && lastAccent == sourceColor) return;
         var foreground = ContrastColors.TextOn(background, lastTextColor);
         lastTextColor = foreground;
@@ -221,12 +214,6 @@ public partial class TaskbarWidget : Window
         KeepFlyoutOpen();
         if (flyoutPinned && flyout is { IsVisible: true }) CloseAccounts(); else ShowAccounts();
         args.Handled = true;
-    }
-    private void CycleAccount(object sender, MouseWheelEventArgs args)
-    {
-        if (NextAccount(CodexAccounts, DataContext as AccountGroupViewModel, args.Delta) is not { } next) return;
-        selectedKey = next.Key;
-        UpdateStatus(); args.Handled = true;
     }
     private void CycleApiAccount(object sender, MouseWheelEventArgs args)
     {

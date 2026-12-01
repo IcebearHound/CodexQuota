@@ -83,7 +83,7 @@ internal static class AccountHoverSmoke
                 }
                 Capture(card, args, bar ? "flyout-bar-reset-times.png" : "flyout-ring-reset-times.png");
                 settings.DetailedTaskbar = bar;
-                strip.SelectDisplayedAccount(groups[0]);
+                strip.RefreshApiVisibility();
                 var widgetBody = (Border)strip.Content;
                 var width = bar ? 200 : 44;
                 widgetBody.Background = new SolidColorBrush(Color.FromRgb(28, 30, 34));

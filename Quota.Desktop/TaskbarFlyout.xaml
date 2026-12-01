@@ -88,6 +88,27 @@
    <Setter Property="ToolTipService.InitialShowDelay" Value="350"/>
    <Setter Property="ToolTipService.ShowDuration" Value="30000"/>
   </Style>
+  <Style x:Key="ShowApiOnTaskbarButton" TargetType="Button" BasedOn="{StaticResource QuietButton}">
+   <EventSetter Event="Click" Handler="SelectApiAccount"/>
+  </Style>
+  <Style x:Key="FlyoutQuotaDisplay" TargetType="ContentControl">
+   <Setter Property="Focusable" Value="False"/>
+   <Setter Property="Template">
+    <Setter.Value><ControlTemplate TargetType="ContentControl"><ContentPresenter Margin="{TemplateBinding Padding}"/></ControlTemplate></Setter.Value>
+   </Setter>
+   <Style.Triggers>
+    <DataTrigger Binding="{Binding IsApi}" Value="True">
+     <Setter Property="Template">
+      <Setter.Value><ControlTemplate TargetType="ContentControl">
+       <Button x:Name="ShowApiOnTaskbar" Tag="{Binding}" Padding="{TemplateBinding Padding}" Style="{StaticResource ShowApiOnTaskbarButton}"
+               AutomationProperties.Name="{Binding DisplayName}">
+        <ContentPresenter Content="{TemplateBinding Content}"/>
+       </Button>
+      </ControlTemplate></Setter.Value>
+     </Setter>
+    </DataTrigger>
+   </Style.Triggers>
+  </Style>
   <DataTemplate x:Key="TaskbarRingAccount">
    <Border x:Name="FlyoutAccountCard" Style="{StaticResource FlyoutCard}">
     <Border.ToolTip><ToolTip Style="{StaticResource FlyoutAccountTip}"/></Border.ToolTip>
@@ -98,7 +119,7 @@
       <TextBlock x:Name="RingAccountName" Text="{Binding DisplayName}" FontSize="11" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0,0,4,0"/>
       <Button x:Name="RingSwitch" Grid.Column="1" Tag="{Binding}" Click="SwitchAccount" Visibility="{Binding ShowCodexSwitch,Converter={StaticResource Visible}}" Style="{StaticResource IconButton}" AutomationProperties.Name="{local:Loc 切换账号}"><local:AppIcon Kind="arrow-right-left" Width="14" Height="14"/></Button>
      </Grid>
-     <Button x:Name="RingMetric" Grid.Row="1" Tag="{Binding}" Click="SelectAccount" AutomationProperties.Name="{Binding DisplayName}" Style="{StaticResource QuietButton}" Padding="0" Margin="0,3,0,5" HorizontalAlignment="Center">
+     <ContentControl x:Name="RingMetric" Grid.Row="1" Style="{StaticResource FlyoutQuotaDisplay}" Margin="0,3,0,5" HorizontalAlignment="Center">
       <Grid Width="70" Height="70">
        <local:QuotaRing StrokeThickness="5" Value="{Binding FocusWindow.Value,Mode=OneWay}" Foreground="{Binding FocusWindow.Color}" Track="{DynamicResource Track}"/>
        <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
@@ -106,7 +127,7 @@
         <TextBlock Text="{Binding FocusWindow.Label}" FontSize="9" Foreground="{DynamicResource Muted}" HorizontalAlignment="Center" MaxWidth="54" TextTrimming="CharacterEllipsis"/>
        </StackPanel>
       </Grid>
-     </Button>
+     </ContentControl>
      <ContentControl x:Name="RingReset" Grid.Row="2" Content="{Binding}" ContentTemplate="{StaticResource FlyoutResetLine}" HorizontalAlignment="Center"/>
      <Button x:Name="RingStatus" Grid.Row="3" Tag="{Binding}" Click="ShowIssue" Style="{StaticResource QuietButton}" Padding="4,2" Margin="0,2,0,0" HorizontalAlignment="Center" AutomationProperties.HelpText="{Binding ActionHint}">
       <TextBlock Text="{Binding Status}" FontSize="10" Foreground="{Binding StatusColor}" TextTrimming="CharacterEllipsis"/>
@@ -121,9 +142,9 @@
      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
      <Grid>
       <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-      <Button x:Name="BarAccountName" Tag="{Binding}" Click="SelectAccount" Style="{StaticResource QuietButton}" Padding="0,2" HorizontalAlignment="Left" AutomationProperties.Name="{Binding DisplayName}">
+      <ContentControl x:Name="BarAccountName" Style="{StaticResource FlyoutQuotaDisplay}" Padding="0,2" HorizontalAlignment="Left">
        <TextBlock Text="{Binding DisplayName}" FontSize="12" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-      </Button>
+      </ContentControl>
       <Button Grid.Column="1" Tag="{Binding}" Click="SwitchAccount" Visibility="{Binding ShowCodexSwitch,Converter={StaticResource Visible}}" Style="{StaticResource IconButton}" AutomationProperties.Name="{local:Loc 切换账号}"><local:AppIcon Kind="arrow-right-left" Width="14" Height="14"/></Button>
      </Grid>
      <Grid Grid.Row="1" Margin="0,0,0,4">

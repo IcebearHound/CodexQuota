@@ -89,6 +89,7 @@ internal static class GuideSmoke
                     else if (args.Contains("--desktop-recovery")) await NativeWindowSmoke.CheckMainRecovery(app);
                     else if (args.Contains("--appearance-smoke")) await AppearanceSmoke.Run((MainWindow)app.MainWindow, args);
                     else if (args.Contains("--account-hover") && demo) { guide.Dismiss(); await AccountHoverSmoke.Run((MainWindow)app.MainWindow, args); }
+                    else if (args.Contains("--taskbar-quota-smoke") && demo) { guide.Dismiss(); await TaskbarQuotaSmoke.Run((MainWindow)app.MainWindow); }
                     else if (args.Contains("--settings-smoke") && demo) await SettingsSmoke.Run(guide, (MainWindow)app.MainWindow, store, args);
                     else if (args.Contains("--ui-polish")) await UiPolishSmoke.Run((MainWindow)app.MainWindow);
                     else if (args.Contains("--taskbar-colors")) NativeWindowSmoke.CheckTaskbarPolling((MainWindow)app.MainWindow);
@@ -357,7 +358,7 @@ internal static class GuideSmoke
             Check(((TextBlock)RateBadge(compactHeader, "HeaderTps").Child).Text == "TPS 24", "the compact widget follows live TPS updates");
             CheckNoFlyoutRates();
             activity.SetValue(main, original); update.Invoke(main, null);
-            await CheckPinnedRates(main, widget, groups, token, pace, output);
+            await CheckPinnedRates(main, widget, token, pace, output);
         }
         finally
         {
@@ -369,10 +370,9 @@ internal static class GuideSmoke
         }
     }
 
-    private static async Task CheckPinnedRates(MainWindow main, TaskbarWidget widget, ObservableCollection<AccountGroupViewModel> groups, CheckBox token, CheckBox pace, string? output)
+    private static async Task CheckPinnedRates(MainWindow main, TaskbarWidget widget, CheckBox token, CheckBox pace, string? output)
     {
         var preferences = (WidgetSettings)typeof(MainWindow).GetField("settings", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(main)!;
-        var select = typeof(TaskbarWidget).GetMethod("SelectDisplayedAccount", BindingFlags.Instance | BindingFlags.NonPublic)!;
         var (originalLayout, originalPlacement) = (preferences.DetailedTaskbar, preferences.TaskbarPlacement);
         widget.Show();
         try
@@ -393,13 +393,10 @@ internal static class GuideSmoke
             foreach (var (layout, detailed) in new[] { ("ring", false), ("bar", true) })
             {
                 preferences.DetailedTaskbar = detailed;
-                select.Invoke(widget, [groups[0]]);
                 widget.Align(); await Settle(widget);
                 Check(sidecar.IsVisible && tps.IsVisible && tps.Text == "TPS 12.5" && rate.IsVisible && rate.Text == "1.00/h", $"docked {layout} shows both rates");
                 CheckInside(tps, widget, "docked TPS fits the taskbar window");
                 CheckInside(rate, widget, "docked quota pace fits the taskbar window");
-                select.Invoke(widget, [groups[1]]); await Settle(widget);
-                Check(tps.Text == "TPS 12.5" && rate.Text == "1.00/h", "browsing another account does not change the active-account rate");
                 if (output is not null) Capture(widget, output, "pinned-rate-" + layout + ".png");
             }
             token.IsChecked = false; await Settle(widget);

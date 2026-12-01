@@ -4,7 +4,7 @@
 
 在 Windows 上集中查看 Codex 的多账号额度、重置时间和异常会话。支持 **CC Switch 一键导入账号**和 **Codex 原生登录**。
 
-**[下载 4.4.0](https://github.com/IcebearHound/CodexQuota/releases/tag/v4.4.0)** · [快速开始](#快速开始) · [更新记录](CHANGELOG.md)
+**[下载 4.5.0](https://github.com/IcebearHound/CodexQuota/releases/tag/v4.5.0)** · [快速开始](#快速开始) · [更新记录](CHANGELOG.md)
 
 以下界面截图使用演示数据。
 
@@ -117,6 +117,8 @@ CodexQuota 发起重启后会打开最近运行的会话。普通自动切换也
 ## 任务栏与精简模式
 
 单击任务栏小组件可固定展开账号面板，再次单击收起。悬停提供临时预览，右键菜单可切换圆环和状态条；展开面板同步切换，主面板不受影响。查看 [圆环面板](docs/images/taskbar-ring-panel.png) 或 [单列状态条面板](docs/images/taskbar-preview.png)。
+
+常驻小组件只显示当前 Codex 登录的额度，等待核实时显示「—」。其他 Codex 账号在展开面板查看；并排的 API 区仍可用滚轮独立浏览。
 
 <img src="docs/images/taskbar-bar.png" alt="浅色任务栏状态条" width="200">
 

@@ -221,7 +221,6 @@
   "部分本地配置暂时无法读取。": "Some local settings are temporarily unavailable.",
   "显示任务栏额度条": "Show taskbar quota strip",
   "任务栏水平偏移": "Taskbar horizontal offset",
-  "停靠在任务栏左侧，悬停查看全部账号。滚轮切换显示账号。": "Docked on the left of the taskbar. Hover to view accounts, scroll to change the displayed account.",
   "展开任务栏账号面板": "Open taskbar accounts",
   "重置卡信息未提供": "Reset card information unavailable",
   "暂无可用重置卡": "No reset cards available",
