@@ -4,7 +4,7 @@
 
 Monitor Codex account quotas, reset timers and session issues from one Windows app. Connect accounts with **one-click CC Switch import** or **native Codex sign-in**.
 
-**[Download 4.3.1](https://github.com/IcebearHound/CodexQuota/releases/tag/v4.3.1)** · [Quick start](#quick-start) · [Changelog](CHANGELOG.md)
+**[Download 4.4.0](https://github.com/IcebearHound/CodexQuota/releases/tag/v4.4.0)** · [Quick start](#quick-start) · [Changelog](CHANGELOG.md)
 
 Screenshots use demo data.
 
@@ -20,7 +20,7 @@ Screenshots use demo data.
 | --- | --- |
 | <img src="docs/images/main-en.png" alt="Light dashboard with account quotas and reset timers" width="320"> | <img src="docs/images/session-issues-en.png" alt="Light session list with errors, interruptions and actions" width="400"><br>See chat titles, issue types and timestamps.<br>Use the arrow to open a chat or the ignore icon to dismiss an occurrence. |
 
-## Explore recent usage (development version)
+## Explore recent usage
 
 Click the chart icon on the full dashboard, or right-click the compact panel, taskbar widget or tray icon and choose **Usage statistics**. Pick today, 7 days or 30 days, then select a metric to chart. Hover to inspect a period; the heatmap shows which local hours were busiest.
 
@@ -57,7 +57,7 @@ When Codex Quota restarts the desktop app, it reopens the most recently running 
 
 ### Promotional resets and frenzy mode
 
-Click the bell on the dashboard, widget, or tray menu to open the standalone **Notification Center**. It shows live local Codex status and public announcements from [codex-reset.com](https://codex-reset.com/) in the Windows local timezone. The center retains the latest 200 notifications on this device. You can filter unread notices, mark them as read, or clear history.
+Click the bell on the dashboard, widget, or tray menu to open the standalone **Notification Center**. While Frenzy is active, its flame replaces the bell on the taskbar strip; the bell remains in the taskbar flyout. The center shows live local Codex status and public announcements from [codex-reset.com](https://codex-reset.com/) in the Windows local timezone. It retains the latest 200 notifications on this device and lets you filter unread notices, mark them as read, or clear history.
 
 Open **Notification settings** from the center to control global reset announcements, banked reset announcements, and reset-card expiry alerts separately. Muting announcements does not hide the current announcement, and clearing history does not change alert preferences.
 
@@ -67,6 +67,7 @@ Windows delivers low-quota, API grant and expiry, and reset-card expiry alerts. 
 
 Under **Settings → Frenzy mode**, choose **Enable frenzy mode** and select your connected accounts. The **Frenzy mode** guide chapter explains how it works and links to the same settings. A banked reset requires redemption in Codex and does not refill quota by itself. Frenzy shows a red warning if there is only a banked reset or no public announcement.
 
+- Frenzy switches among the accounts you select, independently of the **Switch accounts when quota runs out** setting.
 - When the active account resets, Frenzy switches to a selected account still awaiting its reset, preferring one with quota, and continues the original chat. If only exhausted accounts remain, it switches and waits without starting a turn. A backup resetting first does not interrupt the current task. A pending approval or another working chat defers the switch.
 - Quota exhaustion can still trigger failover before a reset. Connect a saved login for the starting account to keep verifying its quota after switching away; select that login only if Frenzy should use it for work again.
 - The public estimate is not the delivery time. Each account leaves rotation only after fresh readings show an early refill and a restarted usage period. Readings without enough evidence remain unconfirmed.

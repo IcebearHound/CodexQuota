@@ -10,9 +10,11 @@ After connecting a backup account, enable **Switch accounts when quota runs out*
 
 When you switch through CodexQuota, missing local project groups are filled in after Codex closes, as long as the destination already has local sidebar settings. Existing assignments take priority. Choose **Restart now** for the most reliable handoff. Turn this off in **Settings → Accounts**.
 
-Click the bell to open **Notification Center** and see local Codex status, reset announcements, and the latest 200 notifications. Use **Notification settings** to change alerts. To opt in to continuation across selected accounts, choose **Settings → Frenzy mode**. In the expanded taskbar panel, hover anywhere on an account card to see reset cards, expiry, and quota by window.
+Click the bell to open **Notification Center** and see local Codex status, reset announcements, and the latest 200 notifications. Use **Notification settings** to change alerts. Frenzy continues across the selected accounts independently of standard automatic switching. While it is active, the flame replaces the bell on the taskbar strip, and the flyout keeps its bell. Hover over an account card in the flyout to see reset cards, expiry, and quota by window.
 
 When a global reset is announced, account cards show both countdowns on one line. “≈” marks the global estimate. The taskbar strip and simplified widget count down to the earlier reset and identify it when it is global.
+
+Open **Usage statistics** from the chart icon on the dashboard or the tray menu to see working time, average working TPS, quota loss trends, and a heatmap of active hours. The app records these statistics locally starting the first time you run this version.
 
 Connect accounts with CC Switch import or native Codex browser sign-in. Quota queries require the locally installed Codex app. Main and taskbar layouts are independent. The expanded taskbar panel follows the taskbar widget's ring or status-bar mode; click the widget to pin the panel open and again to close it. Compact mode includes a live status light with session-issue access. Double-click blank space to switch between compact and full mode. Drag the compact panel near a screen work-area edge or corner to snap, and drag away to release.
 
