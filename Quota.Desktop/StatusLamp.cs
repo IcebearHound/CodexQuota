@@ -85,7 +85,7 @@ public sealed class StatusLamp : FrameworkElement
     protected override void OnRender(DrawingContext drawing)
     {
         base.OnRender(drawing);
-        var fill = Status?.Signal is CodexSignal.Low or CodexSignal.NeedsInput ? WarningFill : null;
+        var fill = Status is { HasFrenzyAlert: false, Signal: CodexSignal.Low or CodexSignal.NeedsInput } ? WarningFill : null;
         fill ??= new SolidColorBrush((Color)ColorConverter.ConvertFromString(Status?.Color ?? "#82938D"));
         var center = new Point(ActualWidth / 2, ActualHeight / 2);
         drawing.DrawEllipse(fill, null, center, center.X, center.Y);

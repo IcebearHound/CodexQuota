@@ -73,6 +73,9 @@ JsonElement Json(string text) => JsonDocument.Parse(text).RootElement.Clone();
 CodexClient Client(string mode = "normal", string? profile = null) => new(Environment.ProcessPath!, profile, ["--fake", mode]);
 var testRoot = Path.Combine(Path.GetTempPath(), "CodexQuotaTests-" + Guid.NewGuid().ToString("N"));
 Directory.CreateDirectory(testRoot);
+await Test("promotional feed recognizes dated global, banked, and non-announcements", FrenzyRegression.Announcements);
+await Test("frenzy distinguishes natural renewal, banked redemption and staggered delivery", FrenzyRegression.StaggeredRollout);
+await Test("frenzy resumes an exact local chat and never approves server requests automatically", FrenzyRegression.Continuation);
 
 await Test("API gift credits distinguish trial balance, paid wallet, and real grant dates", () =>
 {
@@ -1369,6 +1372,10 @@ static async Task Fake(string mode)
                 else if (mode == "api-key") await Send(new { id, result = new { account = new { type = "apiKey" } } });
                 else await Send(new { id, result = new { account = new { type = "chatgpt", email = mode == "per-profile" ? Path.GetFileName(Environment.GetEnvironmentVariable("CODEX_HOME")) + "@example.com" : "test@example.com" }, workspaceRouting = mode == "switched-account" ? new { chatgptAccountId = "first" } : null } }); break;
             case "account/rateLimits/read":
+                if (mode.StartsWith("frenzy-", StringComparison.Ordinal))
+                {
+                    await Send(new { id, result = new { accountId = "frenzy-account", rateLimits = new { primary = new { usedPercent = 10, windowDurationMins = 300 } } } }); break;
+                }
                 if (mode == "switch-race")
                 {
                     var holdAccount = Path.Combine(profile!, ".quota-test-hold-account");
@@ -1382,11 +1389,26 @@ static async Task Fake(string mode)
                     var used = switchAccount == "old-current" ? 99 : 27;
                     if (File.Exists(configured)) used = int.Parse(File.ReadAllText(configured));
                     if (File.Exists(oneRead)) { used = int.Parse(File.ReadAllText(oneRead)); File.Delete(oneRead); }
-                    await Send(new { id, result = new { accountId = switchAccount, rateLimits = new { primary = new { usedPercent = used, windowDurationMins = 300 } } } }); break;
+                    var resetFile = Path.Combine(profile!, ".quota-test-resets-at");
+                    long? resetsAt = File.Exists(resetFile) ? long.Parse(File.ReadAllText(resetFile)) : null;
+                    await Send(new { id, result = new { accountId = switchAccount, rateLimits = new { primary = new { usedPercent = used, windowDurationMins = 300, resetsAt } } } }); break;
                 }
                 if (mode == "quota-error") { await Send(new { id, error = new { code = 401, message = "unauthorized" } }); break; }
                 if (mode == "slow") await Task.Delay(TimeSpan.FromSeconds(40));
                 await Send(new { id, result = new { accountId = mode == "per-profile" ? Path.GetFileName(Environment.GetEnvironmentVariable("CODEX_HOME")) : mode == "switched-account" ? "second" : null, rateLimits = new { primary = new { usedPercent = 27, windowDurationMins = 300 } } } }); break;
+            case "thread/resume" when mode.StartsWith("frenzy-", StringComparison.Ordinal):
+                await Send(new { id, result = new { thread = new { id = p.Str("threadId"), cwd = Environment.CurrentDirectory, status = new { type = "idle" } } } }); break;
+            case "turn/start" when mode.StartsWith("frenzy-", StringComparison.Ordinal):
+                if (p.Str("threadId") != "97816c7e-a4f3-460e-978d-3e48fe600017" || p.Str("cwd") != Environment.CurrentDirectory
+                    || p.GetProperty("input")[0].Str("text") != "Continue the unfinished task.") throw new InvalidOperationException("Unexpected continuation");
+                if (mode == "frenzy-approval")
+                {
+                    await Send(new { id, method = "item/commandExecution/requestApproval", @params = new { threadId = p.Str("threadId") } }); break;
+                }
+                await Send(new { id, result = new { turn = new { id = "turn-1" } } });
+                await Send(new { method = "turn/completed", @params = new { threadId = p.Str("threadId"), turn = new { id = "turn-1",
+                    status = mode == "frenzy-blocked" ? "failed" : mode == "frenzy-aborted" ? "interrupted" : "completed",
+                    error = mode == "frenzy-blocked" ? new { codexErrorInfo = "usageLimitExceeded" } : null } } }); break;
             case "account/login/start":
                 await Send(new { id, result = new { loginId = "test-login", authUrl = mode == "evil" ? "https://evil.example/login" : "https://auth.openai.com/authorize" } });
                 if (mode == "login-exit") return;

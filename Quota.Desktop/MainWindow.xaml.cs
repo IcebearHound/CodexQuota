@@ -94,6 +94,7 @@ public partial class MainWindow : Window
             if (guideRequested && !background) ShowUserGuide();
             if (!demo)
             {
+                _ = ReadPromotionalResetAsync();
                 if (store.RecoveryNotice is { } notice) ShowNotice(notice);
                 StartMonitoringQuotaConnection();
                 _ = RefreshApiAccountsAsync();
@@ -107,8 +108,10 @@ public partial class MainWindow : Window
             foreach (var a in accounts) a.UpdateClock();
             UpdateSummary(); CheckNotifications();
             if (demo) return;
+            _ = ReadPromotionalResetAsync();
             if (settings.MonitorApiCredits && DateTimeOffset.UtcNow >= nextApiRefresh) _ = RefreshApiAccountsAsync();
             if (DateTimeOffset.UtcNow >= nextRefresh) await RefreshQuotasAsync(unsyncedOnly: false);
+            else if (frenzy is not null && !frenzyAllLanded) await RefreshQuotasAsync(unsyncedOnly: false, frenzyOnly: true);
         };
         timer.Start();
         Closing += OnClosing;
@@ -134,10 +137,10 @@ public partial class MainWindow : Window
         Microsoft.Win32.SystemEvents.UserPreferenceChanged -= SystemThemeChanged;
         trayMenu?.SetCurrentValue(System.Windows.Controls.ContextMenu.IsOpenProperty, false); trayMenuAnchor?.Close();
         apiLoginWindow?.Close(); apiPollingScope?.Cancel(); apiPollingScope?.Dispose();
-        updatePrompt?.Close(); settingsWindow?.Close(); sessionIssuesWindow?.Close(); guideWindow?.Close(); attentionNotification?.Close();
+        updatePrompt?.Close(); frenzyDialog?.Close(); resetPopup?.Close(); settingsWindow?.Close(); sessionIssuesWindow?.Close(); guideWindow?.Close(); attentionNotification?.Close();
         foreach (var group in visibleAccounts) group.Dispose();
         foreach (var source in observedSources) source.PropertyChanged -= AccountSourceChanged;
-        lifetime.Cancel(); updateCheckHttp?.Dispose(); StopMonitoringQuotaConnection(); activityTimer.Stop(); taskbarMonitor.Stop(); taskbarWidget?.Close(); tray.Visible = false;
+        lifetime.Cancel(); resetHttp?.Dispose(); updateCheckHttp?.Dispose(); StopMonitoringQuotaConnection(); activityTimer.Stop(); taskbarMonitor.Stop(); taskbarWidget?.Close(); tray.Visible = false;
         var icon = tray.Icon; tray.Dispose(); icon?.Dispose(); timer.Stop();
         if (recover && System.Windows.Application.Current is App app) app.RecoverDesktopWindow(this, demo, visibleBeforeNativeLoss);
         else System.Windows.Application.Current.Shutdown();
@@ -164,6 +167,7 @@ public partial class MainWindow : Window
         NormalPanel.Visibility = settings.Compact ? Visibility.Collapsed : Visibility.Visible;
         if (IsLoaded) ApplyDesktopWindowMode();
         UpdateSummary();
+        UpdateFrenzyPresentation();
         ApplySimplifiedLayout();
         if (IsLoaded) { ApplyActivityMonitor(); ApplyTaskbarWidget(); }
         tray.Text = "Codex Quota";
@@ -182,11 +186,12 @@ public partial class MainWindow : Window
         return path;
     }
     private Task RefreshAllAsync() => Task.WhenAll(RefreshApiAccountsAsync(), RefreshQuotasAsync(unsyncedOnly: false));
-    private async Task RefreshQuotasAsync(bool unsyncedOnly)
+    private async Task RefreshQuotasAsync(bool unsyncedOnly, bool frenzyOnly = false)
     {
         if (demo || refreshing || switching || exiting || appUpdateState.Phase == "installing") return;
-        if (!unsyncedOnly) nextRefresh = DateTimeOffset.UtcNow.AddMinutes(settings.RefreshMinutes);
+        if (!unsyncedOnly && !frenzyOnly) nextRefresh = DateTimeOffset.UtcNow.AddMinutes(settings.RefreshMinutes);
         var targets = accounts.Where(account => !account.Record.IsApi && !account.IsRefreshing
+            && (!frenzyOnly || account.Record.IsCurrent || frenzyProfiles.ContainsKey(account.Record.Id))
             && (!unsyncedOnly || account.HasError || account.IsCached || account.Snapshot is null)).ToArray();
         if (targets.Length == 0) return;
         var cli = GetCli(); if (cli is null) { foreach (var account in targets) account.SetError("未找到 Codex，请在设置中选择 codex.exe。"); UpdateSummary(); return; }
@@ -242,6 +247,7 @@ public partial class MainWindow : Window
     private void PublishQuotaSnapshot(AccountViewModel account, UsageSnapshot snapshot, bool fromCache = false)
     {
         account.SetSnapshot(snapshot, fromCache);
+        if (!fromCache) ObserveFrenzyQuota(account, snapshot);
         try { store.SaveCache(account.Record.Id, snapshot); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { ShowNotice(L.T("额度已更新，但本地缓存未能保存。")); }
     }

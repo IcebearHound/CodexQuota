@@ -10,6 +10,8 @@ After connecting a backup account, enable **Switch accounts when quota runs out*
 
 When you switch through CodexQuota, missing local project groups are filled in after Codex closes, as long as the destination already has local sidebar settings. Existing assignments take priority. Choose **Restart now** for the most reliable handoff. Turn this off in **Settings → Accounts**.
 
+In **Settings → Quota monitoring → Global resets and frenzy**, check reset announcements or opt in to continuation across selected accounts. In the expanded taskbar panel, hover anywhere on an account card to see reset cards, expiry, and quota by window.
+
 Connect accounts with CC Switch import or native Codex browser sign-in. Quota queries require the locally installed Codex app. Main and taskbar layouts are independent. The expanded taskbar panel follows the taskbar widget's ring or status-bar mode; click the widget to pin the panel open and again to close it. Compact mode includes a live status light with session-issue access. Double-click blank space to switch between compact and full mode. Drag the compact panel near a screen work-area edge or corner to snap, and drag away to release.
 
 Enable optional API promotional credit monitoring in the guide’s **API credits** chapter or **Settings → Quota monitoring**. It needs the Microsoft Edge WebView2 Runtime. API organizations appear separately, without API keys or Codex account switching. Choose which panels show them under **Settings → Widgets**.

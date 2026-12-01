@@ -48,7 +48,7 @@ internal static class GuideSmoke
         store.SaveSettings(new()
         {
             LayoutVersion = 4, TaskbarVersion = 1, GuideVersion = args.Contains("--installed-guide") ? 1 : 0,
-            Language = args.Contains("--screenshots") ? "zh-CN" : "en", Theme = "dark",
+            Language = args.Contains("--screenshots") || args.Contains("--account-hover") ? "zh-CN" : "en", Theme = "dark",
             DesktopWidgetEnabled = false, TaskbarWidgetEnabled = false, Topmost = args.Contains("--visibility-smoke"),
             Material = args.Contains("--visibility-smoke") ? "glass" : "solid",
             AutoCheckUpdates = !args.Contains("--update-prompt") && !args.Contains("--installed-guide") && !args.Contains("--reconnect-smoke") && !args.Contains("--switching"),
@@ -82,10 +82,12 @@ internal static class GuideSmoke
                     else if (args.Contains("--external-host-recovery")) await ExternalHostSmoke.Run(app);
                     else if (args.Contains("--desktop-recovery")) await NativeWindowSmoke.CheckMainRecovery(app);
                     else if (args.Contains("--appearance-smoke")) await AppearanceSmoke.Run((MainWindow)app.MainWindow, args);
+                    else if (args.Contains("--account-hover") && demo) { guide.Dismiss(); await AccountHoverSmoke.Run((MainWindow)app.MainWindow, args); }
                     else if (args.Contains("--ui-polish")) await UiPolishSmoke.Run((MainWindow)app.MainWindow);
                     else if (args.Contains("--taskbar-colors")) NativeWindowSmoke.CheckTaskbarPolling((MainWindow)app.MainWindow);
                     else if (args.Contains("--taskbar-performance")) await TaskbarPerformanceSmoke.Run((MainWindow)app.MainWindow);
                     else if (args.Contains("--attention-smoke")) await AttentionNotificationSmoke.Run((MainWindow)app.MainWindow, args);
+                    else if (args.Contains("--frenzy-smoke") && demo) { guide.Dismiss(); await FrenzySmoke.Run((MainWindow)app.MainWindow, args); }
                     else if (args.Contains("--session-issues-smoke")) await InterruptedTaskSmoke.Run((MainWindow)app.MainWindow);
                     else if (args.Contains("--status-lamp-smoke") && demo)
                     {

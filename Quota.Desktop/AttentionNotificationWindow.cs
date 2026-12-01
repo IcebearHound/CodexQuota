@@ -17,7 +17,10 @@ public sealed class AttentionNotificationWindow : Window
     private readonly TextBlock message = new() { FontSize = 12, TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis, MaxHeight = 68, Margin = new Thickness(0, 5, 0, 0) };
     private readonly AppIcon icon = new() { Width = 20, Height = 20, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 1, 12, 0) };
     private readonly DispatcherTimer dismissTimer = new() { Interval = TimeSpan.FromSeconds(8) };
+    private readonly Border body = new() { BorderThickness = new Thickness(1) };
+    private readonly TextBlock sourceText = new() { FontSize = 11, Margin = new Thickness(0, 5, 0, 0), Visibility = Visibility.Collapsed };
     internal string NotificationKey { get; private set; } = "";
+    internal event EventHandler? NotificationDismissed;
 
     public AttentionNotificationWindow()
     {
@@ -35,7 +38,7 @@ public sealed class AttentionNotificationWindow : Window
         row.ColumnDefinitions.Add(new());
         row.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         row.Children.Add(icon);
-        var text = new StackPanel(); text.Children.Add(heading); text.Children.Add(message);
+        var text = new StackPanel(); text.Children.Add(heading); text.Children.Add(message); text.Children.Add(sourceText);
         Grid.SetColumn(text, 1); row.Children.Add(text);
         var close = new Button
         {
@@ -47,7 +50,7 @@ public sealed class AttentionNotificationWindow : Window
         close.ToolTip = L.T("关闭"); AutomationProperties.SetName(close, L.T("关闭"));
         close.Click += (_, _) => Dismiss();
         Grid.SetColumn(close, 2); row.Children.Add(close);
-        var body = new Border { BorderThickness = new Thickness(1), Child = row };
+        body.Child = row;
         body.SetResourceReference(Border.BackgroundProperty, "Background");
         body.SetResourceReference(Border.BorderBrushProperty, "BorderBrush");
         Content = body;
@@ -59,10 +62,16 @@ public sealed class AttentionNotificationWindow : Window
         Closed += (_, _) => dismissTimer.Stop();
     }
 
-    internal void Present(string key, string title, string detail, string glyph, string color, Window anchor, bool atTaskbar)
+    internal void Present(string key, string title, string detail, string glyph, string color, Window anchor, bool atTaskbar,
+        string? source = null, bool redBorder = false)
     {
         NotificationKey = key; Title = title; heading.Text = title; message.Text = detail;
         icon.Kind = glyph; icon.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString(color));
+        if (redBorder) body.BorderBrush = icon.Foreground;
+        else body.SetResourceReference(Border.BorderBrushProperty, "BorderBrush");
+        sourceText.Inlines.Clear();
+        sourceText.Visibility = source == Quota.Core.PromotionalResetFeed.Source ? Visibility.Visible : Visibility.Collapsed;
+        if (sourceText.Visibility == Visibility.Visible) sourceText.Inlines.Add(ResetStatusViewModel.SourceLink());
         AutomationProperties.SetName(this, title + Environment.NewLine + detail);
         var anchorHandle = new WindowInteropHelper(anchor).Handle;
         var screen = System.Windows.Forms.Screen.FromHandle(anchorHandle);
@@ -89,7 +98,13 @@ public sealed class AttentionNotificationWindow : Window
         dismissTimer.Stop(); if (!IsMouseOver) dismissTimer.Start();
     }
 
-    internal void Dismiss() { dismissTimer.Stop(); Hide(); }
+    internal void Dismiss()
+    {
+        dismissTimer.Stop();
+        if (!IsVisible) return;
+        Hide();
+        NotificationDismissed?.Invoke(this, EventArgs.Empty);
+    }
     private static nint MouseActivation(nint window, int message, nint wParam, nint lParam, ref bool handled)
     {
         if (message != 0x0021) return 0;

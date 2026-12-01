@@ -40,6 +40,8 @@ public partial class TaskbarWidget : Window
     internal bool FlyoutPinned => flyoutPinned;
     public TokenRateViewModel TokenRate => main.TokenRate;
     public ActiveQuotaPaceViewModel ActiveQuotaPace => main.HeaderMetrics.QuotaPace;
+    public ResetStatusViewModel ResetStatus => main.ResetStatus;
+    private void OpenFrenzy(object sender, RoutedEventArgs args) => main.ShowFrenzyOptions();
     private bool openPending;
     private bool pendingActivation;
     private bool closed;

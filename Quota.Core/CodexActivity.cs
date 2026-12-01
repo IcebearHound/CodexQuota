@@ -9,11 +9,14 @@ namespace Quota.Core;
 public enum CodexActivityKind { Unknown, Offline, Working, NeedsInput, Completed, Error, Paused, Idle }
 public enum CodexActivityReadIssue { None, ProcessMetadataUnavailable, SessionsMissing, NoSessionEvents, SessionsInaccessible, ReadFailed }
 public sealed record CodexInterruptedTask(string ThreadId, DateTimeOffset? InterruptedAt);
+public sealed record CodexObservedTurn(string ThreadId, string? TurnId, DateTimeOffset StartedAt,
+    DateTimeOffset LastActivityAt, CodexActivityKind Kind, bool QuotaBlocked);
 public sealed record CodexActivitySnapshot(CodexActivityKind Kind, int Running = 0, int Waiting = 0, int Tracked = 0, string AttentionToken = "", IReadOnlyList<CodexInterruptedTask>? InterruptedTasks = null, CodexActivityReadIssue ReadIssue = CodexActivityReadIssue.None, IReadOnlyList<CodexSessionIssue>? SessionIssues = null)
 {
     public double? OutputTokensPerSecond { get; init; }
     public string? RestartThreadId { get; init; }
     public string? QuotaBlockedThreadId { get; init; }
+    public IReadOnlyList<CodexObservedTurn> Turns { get; init; } = [];
 }
 
 public sealed class CodexActivityCheckpoint
@@ -47,6 +50,8 @@ public sealed class CodexSessionActivity(string? threadId = null)
     private DateTimeOffset lastActivityAt;
     private DateTimeOffset? quotaBlockedAt;
     public CodexActivityKind Kind => activity == CodexActivityKind.Error ? activity : inputs.Count > 0 ? CodexActivityKind.NeedsInput : activity;
+    internal CodexObservedTurn ObserveTurn() => new(ThreadId!, turn, LastStartedAt, lastActivityAt, Kind,
+        Kind == CodexActivityKind.Error && quotaBlockedAt is not null);
 
     public void Apply(JsonElement record, long? eventPosition = null)
     {
@@ -76,7 +81,7 @@ public sealed class CodexSessionActivity(string? threadId = null)
                     terminal = true;
                     activity = data.TryGetProperty("error", out var error) && error.ValueKind is not JsonValueKind.Null and not JsonValueKind.False
                         ? CodexActivityKind.Error : CodexActivityKind.Completed;
-                    if (error.Str("codex_error_info") is "usageLimitExceeded" or "usage_limit_exceeded") quotaBlockedAt = observedAt;
+                    if (IsUsageLimitError(error)) quotaBlockedAt = observedAt;
                     if (activity == CodexActivityKind.Error) SetIssue(record, observedAt, eventPosition);
                     return;
                 case "turn_aborted":
@@ -84,7 +89,7 @@ public sealed class CodexSessionActivity(string? threadId = null)
                     inputs.Clear(); terminal = true; quotaBlockedAt = null; InterruptedAt = observedAt == DateTimeOffset.MinValue ? null : observedAt; activity = CodexActivityKind.Paused; SetIssue(record, observedAt, eventPosition); return;
                 case "error":
                 case "system_error":
-                    if (data.Str("codex_error_info") is "usageLimitExceeded" or "usage_limit_exceeded") quotaBlockedAt = observedAt;
+                    if (IsUsageLimitError(data)) quotaBlockedAt = observedAt;
                     activity = CodexActivityKind.Error; SetIssue(record, observedAt, eventPosition); return;
                 case "exec_approval_request":
                 case "apply_patch_approval_request":
@@ -127,6 +132,9 @@ public sealed class CodexSessionActivity(string? threadId = null)
             case "reasoning": if (!terminal) activity = CodexActivityKind.Working; break;
         }
     }
+
+    internal static bool IsUsageLimitError(JsonElement error)
+        => (error.Str("codex_error_info") ?? error.Str("codexErrorInfo")) is "usageLimitExceeded" or "usage_limit_exceeded";
 
     private void SetIssue(JsonElement record, DateTimeOffset observedAt, long? eventPosition)
     {
@@ -181,6 +189,7 @@ public sealed class CodexSessionActivity(string? threadId = null)
         var visible = observations.Where(session => session.ThreadId is not null && !session.IsInternal && session.AttachedParentId is null);
         return snapshot with
         {
+            Turns = visible.Select(session => session.ObserveTurn()).ToArray(),
             RestartThreadId = visible.Where(session => session.Kind == CodexActivityKind.Working && session.lastActivityAt >= restartSince)
                 .MaxBy(session => session.lastActivityAt)?.ThreadId,
             QuotaBlockedThreadId = visible.Where(session => session.quotaBlockedAt >= restartSince && session.quotaBlockedAt >= quotaErrorSince)
@@ -262,7 +271,10 @@ public sealed class CodexActivityMonitor
                 .Select(checkpoint => new CodexInterruptedTask(CodexThreadLink.NormalizeId(checkpoint.ThreadId)!, checkpoint.InterruptedAt))
                 .OrderByDescending(task => task.InterruptedAt).DistinctBy(task => task.ThreadId).ToArray();
             return new(CodexActivityKind.Offline, InterruptedTasks: interrupted.Length > 0 ? interrupted : null, SessionIssues: JournalIssues())
-            { OutputTokensPerSecond = includeTokenRate ? 0 : null };
+            {
+                OutputTokensPerSecond = includeTokenRate ? 0 : null,
+                Turns = interrupted.Select(task => new CodexObservedTurn(task.ThreadId, null, default, task.InterruptedAt ?? default, CodexActivityKind.Paused, false)).ToArray()
+            };
         }
         if (journal.ProcessStarted is { } previousStart && previousStart != started) InterruptUnfinished(started);
         journal.ProcessStarted = started;

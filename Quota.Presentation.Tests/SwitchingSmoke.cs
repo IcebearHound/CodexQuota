@@ -99,6 +99,78 @@ internal static class SwitchingSmoke
         await CheckEarlyDialogClose(main, store, accounts, groups, current);
         Console.WriteLine("PASS duplicate refresh callers share completion and switches leave no pending refresh trackers");
         await CheckAutomaticSwitch(main, store, accounts, current);
+        await CheckFrenzyNaturalRenewal(main, store, accounts);
+    }
+
+    private static async Task CheckFrenzyNaturalRenewal(MainWindow main, AccountStore store, ObservableCollection<AccountViewModel> accounts)
+    {
+        var home = AccountSwitcher.CurrentHome;
+        var now = DateTimeOffset.UtcNow;
+        var record = new AccountRecord { Name = "Naturally renewing profile" };
+        var profile = store.CreateProfile(record.Id);
+        var target = new AccountViewModel(record);
+        accounts.Add(target);
+        void Quota(string path, int used, DateTimeOffset reset)
+        {
+            File.WriteAllText(Path.Combine(path, ".quota-test-used-percent"), used.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            File.WriteAllText(Path.Combine(path, ".quota-test-resets-at"), reset.ToUnixTimeSeconds().ToString(System.Globalization.CultureInfo.InvariantCulture));
+        }
+        Task Refresh() => (Task)typeof(MainWindow).GetMethod("RefreshAllAsync", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(main, null)!;
+        var settings = (WidgetSettings)Field("settings").GetValue(main)!;
+        var before = new[] { "restartCodex", "frenzyActivityReader", "continueCodex" }.ToDictionary(name => name, name => Field(name).GetValue(main));
+        var activityTimer = (System.Windows.Threading.DispatcherTimer)Field("activityTimer").GetValue(main)!;
+        activityTimer.Stop();
+        try
+        {
+            WriteAuthentication(home, "old-current"); WriteAuthentication(profile, "renewed-b");
+            File.WriteAllText(Path.Combine(profile, ".quota-test-scenario"), "switch-race");
+            Quota(home, 100, now.AddHours(4)); Quota(profile, 100, now.AddSeconds(-5));
+            var thread = new CodexObservedTurn("97816c7e-a4f3-460e-978d-3e48fe600017", "quota-turn", now.AddMinutes(-2), now, CodexActivityKind.Error, true);
+            var activity = new CodexActivitySnapshot(CodexActivityKind.Error) { Turns = [thread] };
+            Field("frenzyActivityReader").SetValue(main, (Func<CancellationToken, Task<CodexActivitySnapshot>>)(_ => Task.FromResult(activity)));
+            var watch = new FrenzyWatch(new("fixture", PromotionalResetKind.Global, now.AddMinutes(-10), now.AddHours(10), null), now, ["old-current", "renewed-b"]);
+            Field("frenzy").SetValue(main, watch);
+            Field("frenzyExpectedCurrent").SetValue(main, "old-current");
+            ((Dictionary<string, string>)Field("frenzyProfiles").GetValue(main)!).Add(record.Id, "renewed-b");
+            typeof(MainWindow).GetMethod("FollowFrenzyTurn", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(main, [thread]);
+            var restarts = 0;
+            var resumed = 0;
+            Field("restartCodex").SetValue(main,
+                (Func<Func<CancellationToken, Task<string?>>?, Func<CancellationToken, Task>?, bool, CancellationToken, Task<CodexRestartOutcome>>)Restart);
+            Field("continueCodex").SetValue(main, (Func<string, string, string, string, Func<UsageSnapshot, bool>, CancellationToken, Task<CodexContinuationOutcome>>)Resume);
+            settings.SyncSidebarProjectGroups = false;
+            await Refresh();
+            Check(restarts == 0 && resumed == 0, "All exhausted accounts wait without changing authentication");
+            Quota(profile, 15, now.AddHours(5));
+            await Refresh();
+            Check(restarts == 1 && resumed == 1 && !watch.HasLanded("renewed-b") && main.CodexStatus.Flashing,
+                "B naturally renews before the global target, switches, runs the exact chat, and turns the lamp red on completion");
+            Console.WriteLine("PASS frenzy waits with no candidates and resumes on the selected account after natural renewal");
+
+            async Task<CodexRestartOutcome> Restart(Func<CancellationToken, Task<string?>>? capture, Func<CancellationToken, Task>? commit,
+                bool force, CancellationToken token)
+            {
+                Check(capture is not null && commit is not null && !force && await capture(token) == thread.ThreadId, "Exact blocked thread and graceful restart");
+                await commit!(token);
+                Check(ReadAccount(home) == "renewed-b", "The naturally renewed account is committed");
+                restarts++;
+                return CodexRestartOutcome.SessionRequested;
+            }
+            Task<CodexContinuationOutcome> Resume(string cli, string account, string threadId, string prompt, Func<UsageSnapshot, bool> canStart, CancellationToken token)
+            {
+                Check(account == "renewed-b" && threadId == thread.ThreadId && prompt.Length > 0 && canStart(target.Snapshot!),
+                    "Only the verified backup and exact original chat can resume");
+                resumed++;
+                return Task.FromResult(CodexContinuationOutcome.Completed);
+            }
+        }
+        finally
+        {
+            typeof(MainWindow).GetMethod("StopFrenzy", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(main, null);
+            foreach (var pair in before) Field(pair.Key).SetValue(main, pair.Value);
+            settings.SyncSidebarProjectGroups = true;
+            accounts.Remove(target); store.DeleteProfile(record.Id);
+        }
     }
 
     private static async Task CheckAutomaticSwitch(MainWindow main, AccountStore store, ObservableCollection<AccountViewModel> accounts, AccountViewModel current)

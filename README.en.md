@@ -4,7 +4,7 @@
 
 Monitor Codex account quotas, reset timers and session issues from one Windows app. Connect accounts with **one-click CC Switch import** or **native Codex sign-in**.
 
-**[Download 4.1.1](https://github.com/IcebearHound/CodexQuota/releases/tag/v4.1.1)** · [Quick start](#quick-start) · [Changelog](CHANGELOG.md)
+**[Download 4.2.0](https://github.com/IcebearHound/CodexQuota/releases/tag/v4.2.0)** · [Quick start](#quick-start) · [Changelog](CHANGELOG.md)
 
 Screenshots use demo data.
 
@@ -43,7 +43,17 @@ Open the issue list from the main window, a status light or the taskbar menu. Re
 
 After connecting a backup account, enable **Switch accounts when quota runs out** under **Connect accounts** in the first-run guide or under **Settings → Accounts**. It is off by default. When a refresh confirms the active account's Codex quota is exhausted, Codex Quota rechecks the backup before switching. It leaves the account unchanged if no backup has quota, the desktop app cannot close normally, or Codex is running only in the CLI.
 
-When Codex Quota restarts the desktop app, it reopens the most recently running chat. If no chat is running, an automatic switch also looks for a recent chat interrupted by a quota error. Continue unfinished work in that chat; prompts are not sent again automatically.
+When Codex Quota restarts the desktop app, it reopens the most recently running chat. Standard automatic switching also looks for a recent chat interrupted by a quota error so you can continue manually.
+
+### Promotional resets and frenzy mode
+
+Under **Settings → Quota monitoring → Global resets and frenzy**, select the connected accounts to use. Public announcements come from [codex-reset.com](https://codex-reset.com/). Expected times use the Windows local timezone; the lightning icon opens details from the compact widget or taskbar. A banked reset requires redemption in Codex and does not refill quota by itself. Frenzy shows a red warning if there is only a banked reset or no public announcement.
+
+- Frenzy requires local work to resume. If a turn stops because its main quota is exhausted, the app verifies a selected account in list order and continues the original chat there. If no account has quota, it waits for a scheduled renewal. Select a saved login for the active account to keep it in rotation after switching away.
+- The public estimate is not the delivery time. Each account leaves rotation only after fresh readings show an early refill and a restarted usage period. Readings without enough evidence remain unconfirmed.
+- A finished or interrupted turn triggers a red notification and a flashing red status light. If continuation needs an approval or user input, open the original chat to continue.
+- **Turn frenzy off after all accounts reset** is on by default. The independent **Pause work after all accounts reset** option is off by default. It stops app-managed continuation and falls back to quitting the Codex desktop app normally when the desktop chats or goals cannot be paused directly. Independent CLI sessions are not forced closed.
+- **Reset and frenzy alerts: pop-up and sound** is off by default. The bottom-right notification still appears; enabling the option adds a pop-up and chime.
 
 ### Keep local project groups when switching accounts
 

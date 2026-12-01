@@ -24,6 +24,7 @@ public sealed class CodexClient : IAsyncDisposable
     private readonly EventHandler onHostExit;
     public Task Completion => reader;
     public event Action<string, JsonElement>? Notification;
+    public event Action? ServerRequest;
     public CodexClient(string executable, string? profile, IEnumerable<string>? launchArguments = null)
     {
         var start = new ProcessStartInfo(executable) { RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true, StandardInputEncoding = new UTF8Encoding(false), StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8 };
@@ -56,6 +57,8 @@ public sealed class CodexClient : IAsyncDisposable
                 {
                     var root = doc.RootElement;
                     if (root.ValueKind != JsonValueKind.Object) continue;
+                    // Server requests carry their own IDs, which can overlap a pending client call.
+                    if (root.Str("method") is not null && root.TryGetProperty("id", out _)) { ServerRequest?.Invoke(); continue; }
                     if (root.TryGetProperty("id", out var id) && id.ValueKind == JsonValueKind.Number && id.TryGetInt64(out var n) && pending.TryRemove(n, out var completion))
                     {
                         if (root.TryGetProperty("error", out var error)) completion.TrySetException(new CodexException(TranslateError(error)));

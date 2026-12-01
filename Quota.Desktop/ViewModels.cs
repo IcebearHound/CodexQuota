@@ -79,7 +79,18 @@ public sealed class WindowViewModel(QuotaWindow window, QuotaPaceReading? pace =
     public string ResetTooltip => window.ApiCredit is { } api
         ? api.NextExpiry is { } date && api.ExpiringUsd is { } amount
             ? L.F("{0:yyyy-MM-dd} 有 US${1:0.00} 到期", "US${1:0.00} expires {0:yyyy-MM-dd}", date, amount) : ResetText
-        : window.ResetsAt is { } epoch && epoch >= 0 && epoch < 253402300799 ? DateTimeOffset.FromUnixTimeSeconds(epoch).ToLocalTime().ToString("yyyy-MM-dd HH:mm zzz") : L.T("以服务端返回时间为准");
+        : LocalResetAt?.ToString("yyyy-MM-dd HH:mm zzz") ?? L.T("以服务端返回时间为准");
+    private DateTimeOffset? LocalResetAt => window.ResetsAt is >= 0 and < 253402300799 and { } epoch
+        ? DateTimeOffset.FromUnixTimeSeconds(epoch).ToLocalTime() : null;
+    public string FlyoutResetTime
+    {
+        get
+        {
+            var now = DateTimeOffset.Now;
+            if (LocalResetAt is not { } reset || reset <= now) return ResetText;
+            return L.F("{0} 重置", "Resets {0}", reset.ToString(reset.Year == now.Year ? "MM-dd HH:mm" : "yyyy-MM-dd HH:mm"));
+        }
+    }
     public string CompactResetText
     {
         get
@@ -93,7 +104,7 @@ public sealed class WindowViewModel(QuotaWindow window, QuotaPaceReading? pace =
             return $"{Math.Max(1, (int)span.TotalMinutes)}m";
         }
     }
-    public void UpdateClock() { Raise(nameof(ResetText)); Raise(nameof(CompactResetText)); }
+    public void UpdateClock() { Raise(nameof(ResetText)); Raise(nameof(CompactResetText)); Raise(nameof(FlyoutResetTime)); }
 }
 public sealed class BucketViewModel(QuotaBucket bucket, string? displayName = null, IReadOnlyDictionary<QuotaWindow, QuotaPaceReading>? quotaPace = null,
     decimal? apiCycleAllowanceUsd = null)
@@ -152,6 +163,10 @@ public sealed class AccountViewModel(AccountRecord record) : Observable
             return privacy ? L.T("独立登录 · 邮箱已隐藏") : Snapshot?.Email ?? Record.Email ?? L.T("独立登录账号");
         }
     }
+    internal string? SupplementalIdentity => Record.IsApi
+        ? Record.ApiOrganizationName is { } organization ? privacy ? MaskEmail(organization) : organization : null
+        : Record.IsCurrent && IsCached && !HasError && Snapshot is not null ? Identity
+        : privacy ? null : Snapshot?.Email ?? Record.Email;
     public string Plan
     {
         get

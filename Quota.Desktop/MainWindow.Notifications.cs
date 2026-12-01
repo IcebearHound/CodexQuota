@@ -13,12 +13,68 @@ public partial class MainWindow
     private string? desktopModeNotice;
     private string? notificationNotice;
     private AttentionNotificationWindow? attentionNotification;
-    private void ShowAttentionNotification(string key, string title, string detail, string glyph, string color)
+    private Window? resetPopup;
+    private Action<bool> playResetSound = warning =>
+        (warning ? System.Media.SystemSounds.Exclamation : System.Media.SystemSounds.Asterisk).Play();
+    private sealed record ResetNotice(string Key, string Title, string Detail, string Glyph, string Color, string? Source, bool RedBorder);
+    private readonly Queue<ResetNotice> resetNotices = new();
+    private void ShowAttentionNotification(string key, string title, string detail, string glyph, string color, string? source = null, bool redBorder = false)
     {
         if (exiting || !IsLoaded) return;
-        attentionNotification ??= new AttentionNotificationWindow();
+        if (attentionNotification is null)
+        {
+            attentionNotification = new AttentionNotificationWindow();
+            attentionNotification.NotificationDismissed += (_, _) => PresentNextResetNotice();
+        }
+        else if (attentionNotification is { IsVisible: true } active && active.NotificationKey.StartsWith("reset-notice/", StringComparison.Ordinal)
+            && !key.StartsWith("reset-notice/", StringComparison.Ordinal)) return;
         var anchor = taskbarWidget is { DockVisible: true } widget ? (Window)widget : this;
-        attentionNotification.Present(key, title, detail, glyph, color, anchor, anchor is TaskbarWidget);
+        attentionNotification.Present(key, title, detail, glyph, color, anchor,
+            anchor is TaskbarWidget && !key.StartsWith("reset-notice/", StringComparison.Ordinal), source, redBorder);
+    }
+
+    private void NotifyFrenzy(string key, string title, string detail, string glyph, string color,
+        string? source = null, bool redBorder = false, bool urgent = false)
+    {
+        if (exiting || !IsLoaded) return;
+        var alert = new ResetNotice("reset-notice/" + key, title, detail, glyph, color, source, redBorder);
+        if (urgent)
+        {
+            PresentResetNotice(alert);
+            return;
+        }
+        resetNotices.Enqueue(alert);
+        PresentNextResetNotice();
+    }
+
+    private void PresentNextResetNotice()
+    {
+        if (!exiting && attentionNotification is not { IsVisible: true } && resetNotices.TryDequeue(out var notice))
+            PresentResetNotice(notice);
+    }
+
+    private void PresentResetNotice(ResetNotice notice)
+    {
+        ShowAttentionNotification(notice.Key, notice.Title, notice.Detail, notice.Glyph, notice.Color, notice.Source, notice.RedBorder);
+        if (!settings.PromotionalPopups) return;
+        resetPopup?.Close();
+        var popup = DialogLayout.Create(AccountDialogOwner, notice.Title, 390);
+        popup.ShowActivated = false;
+        var panel = new System.Windows.Controls.StackPanel { Margin = new Thickness(18, 10, 18, 18) };
+        panel.Children.Add(notice.RedBorder ? FrenzyWarning(notice.Detail) : DialogLayout.Text(notice.Detail, 13));
+        if (notice.Source is not null)
+        {
+            var source = new System.Windows.Controls.TextBlock { FontSize = 11, Margin = new Thickness(0, 0, 0, 8) };
+            source.Inlines.Add(ResetStatusViewModel.SourceLink());
+            panel.Children.Add(source);
+        }
+        var close = new System.Windows.Controls.Button { Content = L.T("关闭"), HorizontalAlignment = HorizontalAlignment.Right };
+        close.Click += (_, _) => popup.Close(); panel.Children.Add(close);
+        DialogLayout.Frame(popup, panel);
+        popup.Closed += (_, _) => { if (ReferenceEquals(resetPopup, popup)) resetPopup = null; };
+        resetPopup = popup;
+        popup.Show();
+        playResetSound(notice.RedBorder);
     }
     private void ApplyDesktopWindowMode()
     {
@@ -91,6 +147,8 @@ public partial class MainWindow
                     _ => L.F("{0} 有 {1} 张重置卡已到期。", "{0} has {1} expired reset cards.", group.Name, alert.Count)
                 };
                 if (alert.Kind == "exhausted") exhausted.Add(text);
+                else if (alert.Kind == "reset" && !group.IsApi)
+                    NotifyFrenzy("scheduled-reset/" + group.Key, L.F("Codex 自然重置", "Scheduled Codex reset"), text, "rotate-cw", CodexStatusViewModel.SuccessColor);
                 else tray.ShowBalloonTip(8000, "Codex Quota", text, alert.Kind == "low" ? System.Windows.Forms.ToolTipIcon.Warning : System.Windows.Forms.ToolTipIcon.Info);
             }
             if (exhausted.Count > 0)

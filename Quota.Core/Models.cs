@@ -134,6 +134,12 @@ public sealed class WidgetSettings
     public bool ShowTokenRate { get; set; } = true;
     public bool ShowQuotaPace { get; set; } = true;
     public bool AutoSwitchOnExhaustion { get; set; }
+    public string[] FrenzyProfiles { get; set; } = [];
+    public string? LastPromotionalResetNotice { get; set; }
+    public string? LastBankedResetNotice { get; set; }
+    public bool FrenzyStopOnReset { get; set; } = true;
+    public bool FrenzyPauseOnReset { get; set; }
+    public bool PromotionalPopups { get; set; }
     public bool SyncSidebarProjectGroups { get; set; } = true;
     public bool MonitorApiCredits { get; set; }
     public bool ShowApiInMain { get; set; } = true;

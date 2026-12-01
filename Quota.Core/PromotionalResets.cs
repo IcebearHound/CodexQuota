@@ -1,0 +1,93 @@
+using System.Globalization;
+using System.Text.Json;
+
+namespace Quota.Core;
+
+public enum PromotionalResetKind { Global, Banked }
+
+public sealed record PromotionalReset(string Id, PromotionalResetKind Kind, DateTimeOffset AnnouncedAt,
+    DateTimeOffset? ExpectedAt, DateTimeOffset? WindowEnd, bool BankedAvailable = false)
+{
+    // A public target is not an account's delivery time. Keep watching through a staggered rollout.
+    public DateTimeOffset WatchUntil => (WindowEnd ?? ExpectedAt ?? AnnouncedAt).AddHours(24);
+}
+
+public sealed class PromotionalResetThrottledException(DateTimeOffset retryAt) : HttpRequestException
+{
+    public DateTimeOffset RetryAt { get; } = retryAt;
+}
+
+public sealed class PromotionalResetFeed(HttpClient http)
+{
+    public const string Source = "https://codex-reset.com/";
+
+    public async Task<PromotionalReset?> ReadAsync(DateTimeOffset now, CancellationToken token)
+    {
+        var forecast = ReadDocumentAsync("forecast", token);
+        var feed = ReadDocumentAsync("feed", token);
+        await Task.WhenAll(forecast, feed).ConfigureAwait(false);
+        return Parse(await forecast.ConfigureAwait(false), await feed.ConfigureAwait(false), now);
+    }
+
+    private async Task<JsonElement> ReadDocumentAsync(string endpoint, CancellationToken token)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, Source + "api/" + endpoint);
+        request.Headers.UserAgent.ParseAdd("CodexQuota (+https://github.com/IcebearHound/CodexQuota)");
+        using var response = await http.SendAsync(request, token).ConfigureAwait(false);
+        if (response.StatusCode == System.Net.HttpStatusCode.TooManyRequests && response.Headers.RetryAfter is { } retry)
+            throw new PromotionalResetThrottledException(retry.Date ?? DateTimeOffset.UtcNow + (retry.Delta ?? TimeSpan.Zero));
+        response.EnsureSuccessStatusCode();
+        using var document = JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(token).ConfigureAwait(false));
+        return document.RootElement.Clone();
+    }
+
+    internal static PromotionalReset? Parse(JsonElement forecast, JsonElement feed, DateTimeOffset now)
+    {
+        if (forecast.ValueKind != JsonValueKind.Object || !forecast.TryGetProperty("official_signal", out var signal)
+            || feed.ValueKind != JsonValueKind.Object || !feed.TryGetProperty("events", out var events) || events.ValueKind != JsonValueKind.Array)
+            throw new JsonException("Unexpected Codex Reset feed.");
+
+        static bool Banked(JsonElement evt) => evt.Str("reset_kind") == "banked" || evt.Str("group") == "credits"
+            || evt.Bool("banked_grant") == true || evt.Str("kind") is "banked" or "banked_announcement";
+        static bool SourcePost(JsonElement evt) => Uri.TryCreate(evt.Str("url"), UriKind.Absolute, out var uri)
+            && uri.Scheme == Uri.UriSchemeHttps && (uri.Host is "x.com" or "twitter.com")
+            && uri.AbsolutePath.Contains("/status/", StringComparison.Ordinal);
+        static DateTimeOffset? At(JsonElement evt, string key) =>
+            evt.Str(key) is { } raw && raw.Contains('T') &&
+            (raw.EndsWith('Z') || raw.LastIndexOfAny(['+', '-']) > raw.IndexOf('T')) &&
+            DateTimeOffset.TryParse(raw, CultureInfo.InvariantCulture, DateTimeStyles.None, out var value) ? value : null;
+        static (DateTimeOffset? Target, DateTimeOffset? End) Timing(JsonElement evt, string field)
+        {
+            if (evt.ValueKind != JsonValueKind.Object || !evt.TryGetProperty(field, out var window)) return default;
+            var end = At(window, "end_at");
+            return (At(window, "target_at") ?? end, end);
+        }
+
+        var id = signal.Str("tweet_id");
+        var rows = events.EnumerateArray().Where(evt => evt.ValueKind == JsonValueKind.Object).ToArray();
+        var matching = rows.FirstOrDefault(evt => evt.Str("id") == id && id is not null);
+        if (id is { Length: > 0 } && At(signal, "at") is { } announced && announced <= now && SourcePost(signal)
+            && signal.Str("signal_type") is "dated_commitment" or "undated_commitment" or "future_commitment")
+        {
+            var (target, end) = Timing(signal, "window");
+            var banked = Banked(signal) || Banked(matching);
+            var global = !banked && matching.Str("scope") == "global" && matching.Str("type") == "reset" && matching.Bool("preview") != true
+                && matching.Bool("confirmed") != true && matching.Str("reset_verification_status") != "verified"
+                && !(At(forecast, "last_reset_at") >= announced);
+            var notice = new PromotionalReset(id, banked ? PromotionalResetKind.Banked : PromotionalResetKind.Global, announced, target, end,
+                matching.Str("banked_state") == "available");
+            if ((global || banked) && now <= notice.WatchUntil) return notice;
+        }
+
+        // Banked grants can be present in the public event log without an active forecast signal.
+        return rows.Where(Banked).Where(evt => evt.Bool("preview") != true && (SourcePost(evt)
+                || evt.Str("source") == "observed" && evt.Str("banked_state") == "available"))
+            .Where(evt => At(evt, "announced_at") is { } at && at <= now && now - at <= TimeSpan.FromDays(7))
+            .Select(evt =>
+            {
+                var (target, end) = Timing(evt, "official_window");
+                return new PromotionalReset(evt.Str("id") ?? "", PromotionalResetKind.Banked, At(evt, "announced_at")!.Value,
+                    target, end, evt.Str("banked_state") == "available");
+            }).Where(evt => evt.Id.Length != 0).MaxBy(evt => evt.AnnouncedAt);
+    }
+}

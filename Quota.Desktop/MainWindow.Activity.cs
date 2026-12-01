@@ -46,6 +46,7 @@ public partial class MainWindow
             else { activityTimer.Start(); _ = ReadActivityAsync(); }
         }
         UpdateCodexStatus();
+        ObserveFrenzyActivity(activity);
     }
     private void OpenInterruptedTask(object? sender, EventArgs args)
     {
@@ -111,6 +112,7 @@ public partial class MainWindow
             activityPersistenceNotice = UpdateRecoveryNotice(currentMonitor.PersistenceHealthy,
                 L.F("中断状态未能保存，请检查本地数据目录的写入权限。", "Interruption state could not be saved. Check write access to the local data folder."), activityPersistenceNotice);
         UpdateCodexStatus();
+        ObserveFrenzyActivity(activity);
     }
     private async Task<CodexActivitySnapshot> ObserveActivityAsync(bool includeTokenRate, CancellationToken cancellationToken)
     {

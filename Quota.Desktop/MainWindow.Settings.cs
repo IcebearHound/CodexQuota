@@ -124,6 +124,7 @@ public partial class MainWindow
                 body.Children.Add(SettingsControls.Action(L.F("异常会话", "Session issues"), "activity", ShowSessionIssues));
                 body.Children.Add(new StatusPreviewPanel()); break;
             case "额度监测":
+                BuildFrenzyOptions(body);
                 BuildMonitoringOptions(body);
                 BuildApiCreditOptions(body, dialog);
                 body.Children.Add(new QuotaPreviewPanel(settings.ShowUsed));

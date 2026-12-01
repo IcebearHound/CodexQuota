@@ -25,6 +25,8 @@ public partial class TaskbarFlyout : Window
     internal bool IsHiding => hiding;
     public CodexStatusViewModel CodexStatus => main.CodexStatus;
     public HeaderMetricsViewModel HeaderMetrics => main.HeaderMetrics;
+    public ResetStatusViewModel ResetStatus => main.ResetStatus;
+    private void OpenFrenzy(object sender, RoutedEventArgs args) => main.ShowFrenzyOptions();
     internal Border Body => FlyoutBody;
 
     public TaskbarFlyout(TaskbarWidget strip, MainWindow main, ObservableCollection<AccountGroupViewModel> accounts)

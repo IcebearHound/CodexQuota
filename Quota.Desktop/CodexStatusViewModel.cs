@@ -14,6 +14,7 @@ public sealed class CodexStatusViewModel : Observable
     internal const string SuccessColor = "#00C46A";
     private string language = L.Language;
     private (bool Quota, bool Session, string? QuotaDetail) errors;
+    private string? frenzyAlert;
     public CodexSignal Signal { get; private set; }
     public CodexActivityReadIssue ReadIssue { get; private set; }
     public IReadOnlyList<CodexInterruptedTask> InterruptedTasks { get; private set; } = Array.Empty<CodexInterruptedTask>();
@@ -22,7 +23,7 @@ public sealed class CodexStatusViewModel : Observable
     public bool CanOpenInterruptedTask => Signal == CodexSignal.Paused || InterruptedTasks.Count > 0 || SessionIssues.Count > 0;
     public event EventHandler? OpenInterruptedTaskRequested;
     public void OpenInterruptedTask() { if (CanOpenInterruptedTask) OpenInterruptedTaskRequested?.Invoke(this, EventArgs.Empty); }
-    public CodexLampAnimation Animation => Signal switch
+    public CodexLampAnimation Animation => frenzyAlert is not null ? CodexLampAnimation.Flashing : Signal switch
     {
         CodexSignal.Error or CodexSignal.NeedsInput or CodexSignal.Paused => CodexLampAnimation.Flashing,
         CodexSignal.Working => CodexLampAnimation.Breathing,
@@ -31,14 +32,15 @@ public sealed class CodexStatusViewModel : Observable
     public bool Breathing => Animation == CodexLampAnimation.Breathing;
     public bool Flashing => Animation == CodexLampAnimation.Flashing;
     public bool NeedsInput { get; private set; }
-    public string Color => Signal switch
+    public string Color => frenzyAlert is not null ? ErrorColor : Signal switch
     {
         CodexSignal.Error or CodexSignal.Exhausted or CodexSignal.Paused => ErrorColor,
         CodexSignal.Low or CodexSignal.NeedsInput => WarningColor,
         CodexSignal.Completed or CodexSignal.Working or CodexSignal.Idle => SuccessColor,
         _ => "#82938D"
     };
-    public string Message => Signal switch
+    public bool HasFrenzyAlert => frenzyAlert is not null;
+    public string Message => frenzyAlert ?? (Signal switch
     {
         CodexSignal.Error => DescribeErrors(),
         CodexSignal.Exhausted => L.F("当前 Codex 账号额度已用尽。", "The current Codex account has exhausted its quota."),
@@ -58,7 +60,15 @@ public sealed class CodexStatusViewModel : Observable
             CodexActivityReadIssue.ReadFailed => L.F("Codex 状态检测暂时失败，正在自动重试。", "Codex status detection temporarily failed. Retrying automatically."),
             _ => L.F("Codex 状态暂不可读。", "Codex status is unavailable.")
         }
-    };
+    });
+
+    internal void SetFrenzyAlert(string? message)
+    {
+        if (message == frenzyAlert) return;
+        frenzyAlert = message;
+        Raise(nameof(HasFrenzyAlert)); Raise(nameof(Animation)); Raise(nameof(Flashing)); Raise(nameof(Breathing));
+        Raise(nameof(Color)); Raise(nameof(Message)); Raise(nameof(Tooltip));
+    }
     private string DescribeErrors()
     {
         var session = "";

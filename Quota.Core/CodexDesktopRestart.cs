@@ -16,6 +16,23 @@ public static class CodexDesktopRestart
     public static async Task<bool> RestartAsync(CancellationToken cancellationToken)
         => await RestartWithSessionAsync(null, null, allowForce: true, cancellationToken) == CodexRestartOutcome.Restarted;
 
+    public static async Task<bool> ExitDesktopAsync(CancellationToken cancellationToken)
+    {
+        var processes = Process.GetProcessesByName("ChatGPT").Concat(Process.GetProcessesByName("Codex")).ToArray();
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var targets = processes.Where(process =>
+            {
+                try { return IsDesktopExecutable(process.MainModule?.FileName); }
+                catch (Exception error) when (error is Win32Exception or InvalidOperationException) { return false; }
+            }).ToArray();
+            if (targets.Length != 0 && !await CloseAsync(targets, allowForce: false, cancellationToken)) return false;
+            return !CodexProcessMonitor.Read().Found;
+        }
+        finally { foreach (var process in processes) process.Dispose(); }
+    }
+
     public static async Task<CodexRestartOutcome> RestartWithSessionAsync(Func<CancellationToken, Task<string?>>? captureSession,
         Func<CancellationToken, Task>? switchAuthentication, bool allowForce, CancellationToken cancellationToken)
     {

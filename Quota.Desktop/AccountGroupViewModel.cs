@@ -38,6 +38,9 @@ public sealed class AccountGroupViewModel : Observable, IDisposable
     public bool ShowDetails => primary.ShowDetails;
     public bool ShowCompact => primary.ShowCompact;
     public string Identity => primary.Identity;
+    public string? FlyoutIdentity => primary.SupplementalIdentity is { } detail && !string.Equals(detail, Name, StringComparison.OrdinalIgnoreCase) ? detail : null;
+    public bool ShowFlyoutBucketNames => Buckets.Count > 1 || Buckets.Count == 1 && !IsApi && Buckets[0].Name != "CODEX";
+    public string FlyoutStatus => IsApi || Plan == "—" ? Status : $"{Plan} · {Status}";
     public bool HasMultipleSources => sources.Length > 1;
     public bool IsCurrent => sources.Any(source => source.Record.IsCurrent && !source.HasError && !source.IsCached && source.Snapshot is not null);
     public bool CanSwitch => !IsCurrent && sources.Any(source => source.Managed);
@@ -113,7 +116,7 @@ public sealed class AccountGroupViewModel : Observable, IDisposable
         if (args.PropertyName == nameof(AccountViewModel.Updated))
         {
             foreach (var bucket in Buckets) bucket.UpdateClock();
-            Raise(nameof(Updated)); Raise(nameof(Status)); Raise(nameof(UpdatedTooltip)); Raise(nameof(MetricTooltip)); Raise(nameof(StripExpiry));
+            Raise(nameof(Updated)); Raise(nameof(Status)); Raise(nameof(FlyoutStatus)); Raise(nameof(UpdatedTooltip)); Raise(nameof(MetricTooltip)); Raise(nameof(StripExpiry));
             return;
         }
         if (args.PropertyName is nameof(AccountViewModel.Identity) or nameof(AccountViewModel.Status) or nameof(AccountViewModel.Name) or nameof(AccountViewModel.ShowDetails)) Refresh();
@@ -138,6 +141,7 @@ public sealed class AccountGroupViewModel : Observable, IDisposable
         foreach (var property in new[]
         {
             nameof(Name), nameof(DisplayName), nameof(Initial), nameof(ShowDetails), nameof(ShowCompact), nameof(Identity),
+            nameof(FlyoutIdentity), nameof(ShowFlyoutBucketNames), nameof(FlyoutStatus),
             nameof(SourceSummary), nameof(SourceTooltip), nameof(Plan), nameof(IsRefreshing), nameof(HasError),
             nameof(Error), nameof(NoSnapshot), nameof(Blocked), nameof(BlockMessage), nameof(HasLowQuota), nameof(IsCurrent), nameof(CanSwitch),
             nameof(Updated), nameof(UpdatedTooltip), nameof(StatusColor), nameof(Status), nameof(FocusWindow), nameof(FocusCaption), nameof(HasMetric), nameof(MetricTooltip), nameof(ActionHint), nameof(ResetCardSummary), nameof(StripExpiry)

@@ -3,6 +3,65 @@
  <Window.Resources>
   <ItemsPanelTemplate x:Key="FlyoutRingGrid"><UniformGrid Columns="2"/></ItemsPanelTemplate>
   <ItemsPanelTemplate x:Key="FlyoutBarList"><StackPanel/></ItemsPanelTemplate>
+  <DataTemplate x:Key="FlyoutAccountDetails">
+   <StackPanel Width="264" TextBlock.FontSize="12">
+    <Grid>
+     <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+     <TextBlock Text="{Binding DisplayName}" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"/>
+     <TextBlock Grid.Column="1" Text="{Binding FlyoutStatus}" Foreground="{DynamicResource Muted}" FontSize="11" Margin="10,0,0,0"
+                MaxWidth="120" TextWrapping="Wrap" VerticalAlignment="Center" TextAlignment="Right"/>
+    </Grid>
+    <StackPanel Margin="0,8,0,0" Visibility="{Binding HasError,Converter={StaticResource Visible}}">
+     <TextBlock Text="{Binding Error}" Foreground="{DynamicResource Error}" TextWrapping="Wrap"/>
+     <TextBlock Text="{Binding ActionHint}" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,2,0,0"/>
+    </StackPanel>
+    <Border Background="{DynamicResource ButtonFill}" CornerRadius="6" Margin="0,10,0,0" Padding="9,6">
+     <TextBlock Text="{Binding ResetCardSummary}" TextWrapping="Wrap" FontWeight="SemiBold"/>
+    </Border>
+    <ItemsControl ItemsSource="{Binding Buckets}" Margin="0,2,0,0">
+     <ItemsControl.ItemTemplate>
+      <DataTemplate>
+       <StackPanel Margin="0,4,0,0">
+        <TextBlock Text="{Binding Name}" Foreground="{DynamicResource Muted}" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,4,0,0"
+                   Visibility="{Binding DataContext.ShowFlyoutBucketNames,RelativeSource={RelativeSource AncestorType=ItemsControl},Converter={StaticResource Visible}}"/>
+        <ItemsControl ItemsSource="{Binding Windows}">
+         <ItemsControl.ItemTemplate>
+          <DataTemplate>
+           <StackPanel Margin="0,5,0,0">
+            <Grid>
+             <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+             <TextBlock Text="{Binding Label}" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,8,0"/>
+             <TextBlock Grid.Column="1" TextAlignment="Right"><Run Text="{Binding RingCaption,Mode=OneWay}" Foreground="{DynamicResource Muted}" FontSize="11"/><Run Text="  "/><Run Text="{Binding Percent,Mode=OneWay}" FontSize="16" FontWeight="SemiBold"/></TextBlock>
+            </Grid>
+            <TextBlock Foreground="{DynamicResource Muted}" TextWrapping="Wrap" FontSize="11">
+             <TextBlock.Style><Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+              <Setter Property="Text" Value="{Binding FlyoutResetTime}"/>
+              <Style.Triggers><DataTrigger Binding="{Binding IsApi}" Value="True"><Setter Property="Text" Value="{Binding ApiCycleTooltip}"/></DataTrigger></Style.Triggers>
+             </Style></TextBlock.Style>
+            </TextBlock>
+           </StackPanel>
+          </DataTemplate>
+         </ItemsControl.ItemTemplate>
+        </ItemsControl>
+       </StackPanel>
+      </DataTemplate>
+     </ItemsControl.ItemTemplate>
+    </ItemsControl>
+    <Border Height="1" Background="{DynamicResource BorderBrush}" Margin="0,10,0,7"/>
+    <StackPanel TextBlock.FontSize="11">
+     <TextBlock Foreground="{DynamicResource Muted}" TextWrapping="Wrap"><Run Text="{Binding SourceSummary,Mode=OneWay}"/><Run Text=" · "/><Run Text="{Binding Updated,Mode=OneWay}"/></TextBlock>
+     <TextBlock Text="{Binding FlyoutIdentity}" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,2,0,0">
+      <TextBlock.Style><Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+       <Style.Triggers><DataTrigger Binding="{Binding FlyoutIdentity}" Value="{x:Null}"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger></Style.Triggers>
+      </Style></TextBlock.Style>
+     </TextBlock>
+    </StackPanel>
+   </StackPanel>
+  </DataTemplate>
+  <Style x:Key="FlyoutAccountTip" TargetType="ToolTip" BasedOn="{StaticResource {x:Type ToolTip}}">
+   <Setter Property="Content" Value="{Binding PlacementTarget.DataContext,RelativeSource={RelativeSource Self}}"/>
+   <Setter Property="ContentTemplate" Value="{StaticResource FlyoutAccountDetails}"/>
+  </Style>
   <Style x:Key="FlyoutCard" TargetType="Border">
    <Setter Property="Background" Value="{DynamicResource FlyoutCardSurface}"/>
    <Setter Property="BorderBrush" Value="{DynamicResource FlyoutCardBorder}"/>
@@ -10,17 +69,21 @@
    <Setter Property="CornerRadius" Value="11"/>
    <Setter Property="Margin" Value="3"/>
    <Setter Property="Padding" Value="10,8"/>
+   <Setter Property="ToolTipService.Placement" Value="Right"/>
+   <Setter Property="ToolTipService.InitialShowDelay" Value="350"/>
+   <Setter Property="ToolTipService.ShowDuration" Value="30000"/>
   </Style>
   <DataTemplate x:Key="TaskbarRingAccount">
-   <Border Style="{StaticResource FlyoutCard}">
+   <Border x:Name="FlyoutAccountCard" Style="{StaticResource FlyoutCard}">
+    <Border.ToolTip><ToolTip Style="{StaticResource FlyoutAccountTip}"/></Border.ToolTip>
     <Grid>
      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
      <Grid>
       <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-      <TextBlock x:Name="RingAccountName" Text="{Binding DisplayName}" FontSize="11" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding DisplayName}" VerticalAlignment="Center" Margin="0,0,4,0"/>
-      <Button x:Name="RingSwitch" Grid.Column="1" Tag="{Binding}" Click="SwitchAccount" Visibility="{Binding ShowCodexSwitch,Converter={StaticResource Visible}}" Style="{StaticResource IconButton}" ToolTip="{local:Loc 切换账号}"><local:AppIcon Kind="arrow-right-left" Width="14" Height="14"/></Button>
+      <TextBlock x:Name="RingAccountName" Text="{Binding DisplayName}" FontSize="11" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0,0,4,0"/>
+      <Button x:Name="RingSwitch" Grid.Column="1" Tag="{Binding}" Click="SwitchAccount" Visibility="{Binding ShowCodexSwitch,Converter={StaticResource Visible}}" Style="{StaticResource IconButton}" AutomationProperties.Name="{local:Loc 切换账号}"><local:AppIcon Kind="arrow-right-left" Width="14" Height="14"/></Button>
      </Grid>
-     <Button x:Name="RingMetric" Grid.Row="1" Tag="{Binding}" Click="SelectAccount" AutomationProperties.Name="{Binding DisplayName}" ToolTip="{Binding MetricTooltip}" Style="{StaticResource QuietButton}" Padding="0" Margin="0,3,0,5" HorizontalAlignment="Center">
+     <Button x:Name="RingMetric" Grid.Row="1" Tag="{Binding}" Click="SelectAccount" AutomationProperties.Name="{Binding DisplayName}" Style="{StaticResource QuietButton}" Padding="0" Margin="0,3,0,5" HorizontalAlignment="Center">
       <Grid Width="70" Height="70">
        <local:QuotaRing StrokeThickness="5" Value="{Binding FocusWindow.Value,Mode=OneWay}" Foreground="{Binding FocusWindow.Color}" Track="{DynamicResource Track}"/>
        <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
@@ -29,34 +92,35 @@
        </StackPanel>
       </Grid>
      </Button>
-     <TextBlock x:Name="RingReset" Grid.Row="2" Text="{Binding FocusWindow.ResetText,FallbackValue=—}" FontSize="10" Foreground="{DynamicResource Muted}" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="{Binding FocusWindow.ResetTooltip}"/>
-     <Button x:Name="RingStatus" Grid.Row="3" Tag="{Binding}" Click="ShowIssue" Style="{StaticResource QuietButton}" Padding="4,2" Margin="0,2,0,0" HorizontalAlignment="Center" ToolTip="{Binding ActionHint}">
+     <TextBlock x:Name="RingReset" Grid.Row="2" Text="{Binding FocusWindow.ResetText,FallbackValue=—}" FontSize="10" Foreground="{DynamicResource Muted}" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+     <Button x:Name="RingStatus" Grid.Row="3" Tag="{Binding}" Click="ShowIssue" Style="{StaticResource QuietButton}" Padding="4,2" Margin="0,2,0,0" HorizontalAlignment="Center" AutomationProperties.HelpText="{Binding ActionHint}">
       <TextBlock Text="{Binding Status}" FontSize="10" Foreground="{Binding StatusColor}" TextTrimming="CharacterEllipsis"/>
      </Button>
     </Grid>
    </Border>
   </DataTemplate>
   <DataTemplate x:Key="TaskbarBarAccount">
-   <Border Style="{StaticResource FlyoutCard}">
+   <Border x:Name="FlyoutAccountCard" Style="{StaticResource FlyoutCard}">
+    <Border.ToolTip><ToolTip Style="{StaticResource FlyoutAccountTip}"/></Border.ToolTip>
     <Grid>
      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
      <Grid>
       <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-      <Button x:Name="BarAccountName" Tag="{Binding}" Click="SelectAccount" Style="{StaticResource QuietButton}" Padding="0,2" HorizontalAlignment="Left" AutomationProperties.Name="{Binding DisplayName}" ToolTip="{Binding MetricTooltip}">
+      <Button x:Name="BarAccountName" Tag="{Binding}" Click="SelectAccount" Style="{StaticResource QuietButton}" Padding="0,2" HorizontalAlignment="Left" AutomationProperties.Name="{Binding DisplayName}">
        <TextBlock Text="{Binding DisplayName}" FontSize="12" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
       </Button>
-      <Button Grid.Column="1" Tag="{Binding}" Click="SwitchAccount" Visibility="{Binding ShowCodexSwitch,Converter={StaticResource Visible}}" Style="{StaticResource IconButton}" ToolTip="{local:Loc 切换账号}"><local:AppIcon Kind="arrow-right-left" Width="14" Height="14"/></Button>
+      <Button Grid.Column="1" Tag="{Binding}" Click="SwitchAccount" Visibility="{Binding ShowCodexSwitch,Converter={StaticResource Visible}}" Style="{StaticResource IconButton}" AutomationProperties.Name="{local:Loc 切换账号}"><local:AppIcon Kind="arrow-right-left" Width="14" Height="14"/></Button>
      </Grid>
      <Grid Grid.Row="1" Margin="0,0,0,4">
       <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
       <TextBlock Text="{Binding FocusWindow.Label}" FontSize="10" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
       <TextBlock Grid.Column="1" Text="{Binding FocusWindow.Percent,FallbackValue=—,TargetNullValue=—}" FontSize="13" FontWeight="SemiBold"/>
      </Grid>
-     <ProgressBar x:Name="BarMetric" Grid.Row="2" Value="{Binding FocusWindow.Value,Mode=OneWay}" Foreground="{Binding FocusWindow.Color}" Height="4" ToolTip="{Binding MetricTooltip}"/>
+     <ProgressBar x:Name="BarMetric" Grid.Row="2" Value="{Binding FocusWindow.Value,Mode=OneWay}" Foreground="{Binding FocusWindow.Color}" Height="4"/>
      <Grid Grid.Row="3" Margin="0,4,0,0">
       <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-      <TextBlock Text="{Binding FocusWindow.ResetText,FallbackValue=—}" FontSize="10" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="{Binding FocusWindow.ResetTooltip}"/>
-      <Button Grid.Column="1" Tag="{Binding}" Click="ShowIssue" Style="{StaticResource QuietButton}" Padding="4,2" ToolTip="{Binding ActionHint}">
+      <TextBlock Text="{Binding FocusWindow.ResetText,FallbackValue=—}" FontSize="10" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+      <Button Grid.Column="1" Tag="{Binding}" Click="ShowIssue" Style="{StaticResource QuietButton}" Padding="4,2" AutomationProperties.HelpText="{Binding ActionHint}">
        <TextBlock Text="{Binding Status}" FontSize="10" Foreground="{Binding StatusColor}" TextTrimming="CharacterEllipsis" MaxWidth="106"/>
       </Button>
      </Grid>
@@ -70,7 +134,15 @@
       <StackPanel DockPanel.Dock="Right" Orientation="Horizontal"><Button Click="RefreshAccounts" Style="{StaticResource IconButton}" ToolTip="{local:Loc 刷新额度}"><local:AppIcon Kind="refresh-cw" Width="14" Height="14"/></Button><Button Click="OpenSettings" Style="{StaticResource IconButton}" ToolTip="{local:Loc 设置}"><local:AppIcon Kind="settings-2" Width="14" Height="14"/></Button><Button Click="OpenMain" Style="{StaticResource IconButton}" ToolTip="{local:Loc 打开额度监控}"><local:AppIcon Kind="monitor" Width="14" Height="14"/></Button><Button Click="ClosePanel" Style="{StaticResource IconButton}" ToolTip="{local:Loc 关闭}"><local:AppIcon Kind="x" Width="14" Height="14"/></Button></StackPanel>
       <Grid HorizontalAlignment="Left" VerticalAlignment="Center">
        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-       <local:BrandIcon Width="21" Height="21" Margin="0,0,4,0" ToolTip="Codex Quota"/>
+       <local:BrandIcon Width="21" Height="21" Margin="0,0,4,0" ToolTip="Codex Quota">
+        <local:BrandIcon.Style><Style TargetType="local:BrandIcon"><Style.Triggers><DataTrigger Binding="{Binding ResetStatus.Visible,RelativeSource={RelativeSource AncestorType=local:TaskbarFlyout}}" Value="True"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger></Style.Triggers></Style></local:BrandIcon.Style>
+       </local:BrandIcon>
+       <Button x:Name="FlyoutPromotionBadge" Width="21" Height="21" Margin="0,0,4,0" Click="OpenFrenzy" Style="{StaticResource IconButton}" Background="{DynamicResource Background}"
+               ToolTip="{Binding ResetStatus.Tooltip,RelativeSource={RelativeSource AncestorType=local:TaskbarFlyout}}"
+               AutomationProperties.Name="{Binding ResetStatus.Label,RelativeSource={RelativeSource AncestorType=local:TaskbarFlyout}}"
+               Visibility="{Binding ResetStatus.Visible,RelativeSource={RelativeSource AncestorType=local:TaskbarFlyout},Converter={StaticResource Visible}}">
+        <local:AppIcon Kind="zap" Width="14" Height="14" Foreground="{DynamicResource Accent}"/>
+       </Button>
        <TextBlock Grid.Column="1" Text="Codex" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
        <StackPanel Grid.Column="2" Orientation="Horizontal">
         <local:StatusLamp Width="7" Height="7" Margin="4,0,0,0" VerticalAlignment="Center" Status="{Binding CodexStatus,RelativeSource={RelativeSource AncestorType=local:TaskbarFlyout}}"/>
