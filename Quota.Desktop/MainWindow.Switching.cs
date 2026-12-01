@@ -15,6 +15,9 @@ public partial class MainWindow
     private string? automaticSwitchNotice;
     private Func<Func<CancellationToken, Task<string?>>?, Func<CancellationToken, Task>?, bool, CancellationToken, Task<CodexRestartOutcome>>
         restartCodex = CodexDesktopRestart.RestartWithSessionAsync;
+    private Func<string, string, string, bool, CancellationToken, Task<SidebarGroupSyncResult>>
+        syncSidebarGroups = CodexSidebarGroupSync.ApplyAsync;
+    private CancellationTokenSource? deferredSidebarSync;
 
     internal void BuildAccountSwitchingOptions(Panel parent, bool inGuide = false)
     {
@@ -30,6 +33,16 @@ public partial class MainWindow
                 if (!inGuide) guideWindow?.RefreshAccountSwitchingOptions();
             }, L.F("需要至少一个已连接且有额度的备用账号。切换会重启运行中的 Codex 桌面端，并打开重启前的会话；不会自动重跑任务。",
                 "Requires a connected backup account with quota. A running Codex desktop app restarts and reopens the previous chat; tasks are not rerun automatically."));
+        SettingsControls.Toggle(section, L.F("换号时保留本地项目分组", "Keep local project groups when switching"), "layers",
+            settings.SyncSidebarProjectGroups, enabled =>
+            {
+                settings.SyncSidebarProjectGroups = enabled;
+                if (!enabled) deferredSidebarSync?.Cancel();
+                SaveSettings();
+                if (inGuide && settingsPage == "账号") QueueSettingsRender();
+                if (!inGuide) guideWindow?.RefreshAccountSwitchingOptions();
+            }, L.F("退出 Codex 后，将缺失的本地项目分组补到目标账号。保留已有分组，不复制聊天或云端项目。",
+                "After Codex closes, fill in missing local project groups for the destination account. Existing groups, chats, and cloud projects stay unchanged."));
     }
 
     private async Task TryAutomaticSwitchAsync(string cli)
@@ -75,6 +88,9 @@ public partial class MainWindow
                     await switcher.CommitVerifiedAsync(target.Record, verified, cancellationToken, exhausted.AccountId);
                     committed = true;
                     PublishQuotaSnapshot(current!, verified, fromCache: true);
+                    deferredSidebarSync?.Cancel();
+                    if (SidebarTransfer(exhausted.AccountId, verified.AccountId) is { } transfer)
+                        await SyncSidebarAfterCloseAsync(transfer, false, cancellationToken);
                 }, false, lifetime.Token);
 
                 if (outcome is CodexRestartOutcome.Unavailable or CodexRestartOutcome.StillRunning)
@@ -138,7 +154,13 @@ public partial class MainWindow
         var actions = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right }; root.Children.Add(actions);
         var completed = false;
         var restarting = false;
+        var syncedDuringRestart = false;
+        (string Source, string Target)? sidebarTransfer = null;
         dialog.Closing += (_, eventArgs) => { if (!completed || restarting) eventArgs.Cancel = true; };
+        dialog.Closed += (_, _) =>
+        {
+            if (!syncedDuringRestart && sidebarTransfer is { } transfer) _ = SyncSidebarOnDeferredRestartAsync(transfer);
+        };
         dialog.Loaded += async (_, _) =>
         {
             try
@@ -148,8 +170,11 @@ public partial class MainWindow
                 else
                 {
                     await Task.WhenAll(accountRefreshes.Where(pair => pair.Key.Record.IsCurrent || ReferenceEquals(pair.Key, target)).Select(pair => pair.Value).ToArray());
-                    var verified = await new AccountSwitcher(store).SwitchAsync(cli!, target.Record, lifetime.Token);
                     var local = accounts.FirstOrDefault(source => source.Record.IsCurrent);
+                    var previousAccount = local?.Snapshot?.AccountId;
+                    var verified = await new AccountSwitcher(store).SwitchAsync(cli!, target.Record, lifetime.Token);
+                    deferredSidebarSync?.Cancel();
+                    sidebarTransfer = SidebarTransfer(previousAccount, verified?.AccountId);
                     if (verified is not null && local is not null) PublishQuotaSnapshot(local, verified, fromCache: true);
                 }
                 completed = true; progress.Visibility = Visibility.Collapsed;
@@ -163,7 +188,12 @@ public partial class MainWindow
                     restart.IsEnabled = false; later.IsEnabled = false; restarting = true;
                     try
                     {
-                        var outcome = demo ? CodexRestartOutcome.Restarted : await restartCodex(token => CaptureRestartSessionAsync(token), null, true, lifetime.Token);
+                        Func<CancellationToken, Task>? beforeLaunch = sidebarTransfer is { } transfer ? async token =>
+                        {
+                            await SyncSidebarAfterCloseAsync(transfer, false, token);
+                            syncedDuringRestart = true;
+                        } : null;
+                        var outcome = demo ? CodexRestartOutcome.Restarted : await restartCodex(token => CaptureRestartSessionAsync(token), beforeLaunch, true, lifetime.Token);
                         if (outcome == CodexRestartOutcome.Unavailable)
                         {
                             message.Text = L.T("未找到可用的 Codex 注册启动入口，请从开始菜单启动 Codex。");
@@ -177,6 +207,8 @@ public partial class MainWindow
                         }
                         if (outcome == CodexRestartOutcome.SessionUnavailable)
                             ShowNotice(L.F("Codex 已重启，请从异常会话列表打开原会话。", "Codex restarted. Open the previous chat from Session Issues."));
+                        else if (outcome == CodexRestartOutcome.SwitchedWhileOffline)
+                            ShowNotice(L.F("下次打开 Codex 时将使用新账号。", "The new account will be used the next time Codex opens."));
                         restarting = false; dialog.Close();
                     }
                     catch (Exception error) when (error is System.ComponentModel.Win32Exception or System.Runtime.InteropServices.COMException or InvalidOperationException or OperationCanceledException)
@@ -195,5 +227,33 @@ public partial class MainWindow
             }
         };
         try { dialog.ShowDialog(); } finally { switching = false; }
+    }
+
+    private (string Source, string Target)? SidebarTransfer(string? source, string? target)
+        => settings.SyncSidebarProjectGroups && !string.IsNullOrWhiteSpace(source) && !string.IsNullOrWhiteSpace(target)
+            && source != target ? (source, target) : null;
+
+    private async Task SyncSidebarOnDeferredRestartAsync((string Source, string Target) transfer)
+    {
+        if (!settings.SyncSidebarProjectGroups || exiting) return;
+        deferredSidebarSync?.Cancel();
+        using var pending = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+        deferredSidebarSync = pending;
+        try { await SyncSidebarAfterCloseAsync(transfer, true, pending.Token); }
+        catch (OperationCanceledException) when (pending.IsCancellationRequested) { }
+        finally { if (ReferenceEquals(deferredSidebarSync, pending)) deferredSidebarSync = null; }
+    }
+
+    private async Task SyncSidebarAfterCloseAsync((string Source, string Target) transfer, bool waitForExit, CancellationToken token)
+    {
+        if (!settings.SyncSidebarProjectGroups || exiting) return;
+        var result = await syncSidebarGroups(AccountSwitcher.CurrentHome, transfer.Source, transfer.Target, waitForExit, token);
+        if (exiting || token.IsCancellationRequested) return;
+        if (result is SidebarGroupSyncResult.Failed)
+            ShowNotice(L.F("项目分组未同步。请检查 Codex 已完全退出，或在下次换号时重试。", "Project groups could not be kept. Check that Codex has fully exited, or retry on the next switch."));
+        else if (result is SidebarGroupSyncResult.DesktopRunning)
+            ShowNotice(L.F("Codex 还在运行，未写入项目分组。", "Codex was still running, so project groups were not written."));
+        else if (result is SidebarGroupSyncResult.Unavailable)
+            ShowNotice(L.F("未找到可用的侧栏设置。请先分别用这两个账号打开 Codex，再通过 CodexQuota 换号。", "Sidebar settings were unavailable. Open Codex with both accounts first, then switch through CodexQuota."));
     }
 }

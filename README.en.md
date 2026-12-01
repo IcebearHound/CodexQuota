@@ -4,7 +4,7 @@
 
 Monitor Codex account quotas, reset timers and session issues from one Windows app. Connect accounts with **one-click CC Switch import** or **native Codex sign-in**.
 
-**[Download 4.0.2](https://github.com/IcebearHound/CodexQuota/releases/tag/v4.0.2)** · [Quick start](#quick-start) · [Changelog](CHANGELOG.md)
+**[Download 4.1.1](https://github.com/IcebearHound/CodexQuota/releases/tag/v4.1.1)** · [Quick start](#quick-start) · [Changelog](CHANGELOG.md)
 
 Screenshots use demo data.
 
@@ -44,6 +44,12 @@ Open the issue list from the main window, a status light or the taskbar menu. Re
 After connecting a backup account, enable **Switch accounts when quota runs out** under **Connect accounts** in the first-run guide or under **Settings → Accounts**. It is off by default. When a refresh confirms the active account's Codex quota is exhausted, Codex Quota rechecks the backup before switching. It leaves the account unchanged if no backup has quota, the desktop app cannot close normally, or Codex is running only in the CLI.
 
 When Codex Quota restarts the desktop app, it reopens the most recently running chat. If no chat is running, an automatic switch also looks for a recent chat interrupted by a quota error. Continue unfinished work in that chat; prompts are not sent again automatically.
+
+### Keep local project groups when switching accounts
+
+When you switch manually or automatically through CodexQuota, it fills in missing local project groups for the destination after the Codex desktop app closes. Existing assignments take priority. Chats, remote projects, and ChatGPT cloud projects are not copied. This option is on by default under **Settings → Accounts**.
+
+Choose **Restart now** to apply the groups before the destination opens. If you choose **Restart later**, leave CodexQuota running and let Codex exit completely before reopening it. The destination needs an existing local sidebar setup. Switching directly in Codex or CC Switch does not trigger this feature.
 
 ### Track OpenAI API promotional credits
 

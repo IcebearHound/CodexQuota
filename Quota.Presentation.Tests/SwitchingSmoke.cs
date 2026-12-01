@@ -107,6 +107,17 @@ internal static class SwitchingSmoke
         var settings = (WidgetSettings)Field("settings").GetValue(main)!;
         var restartField = Field("restartCodex");
         var originalRestart = restartField.GetValue(main);
+        var syncField = Field("syncSidebarGroups");
+        var originalSync = syncField.GetValue(main);
+        var syncCalls = 0;
+        syncField.SetValue(main, (Func<string, string, string, bool, CancellationToken, Task<SidebarGroupSyncResult>>)Sync);
+        Task<SidebarGroupSyncResult> Sync(string profile, string source, string target, bool wait, CancellationToken _)
+        {
+            Check(profile == home && source == "old-current" && target == "healthy" && !wait
+                && ReadAccount(home) == "healthy", "automatic switch copies only after verified credentials are committed");
+            syncCalls++;
+            return Task.FromResult(SidebarGroupSyncResult.Failed); // Group failures must not abort the account switch.
+        }
         var refreshAll = typeof(MainWindow).GetMethod("RefreshAllAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
         Task Refresh() => (Task)refreshAll.Invoke(main, null)!;
         void Usage(string profile, int used) => File.WriteAllText(Path.Combine(profile, ".quota-test-used-percent"), used.ToString(System.Globalization.CultureInfo.InvariantCulture));
@@ -169,6 +180,7 @@ internal static class SwitchingSmoke
             await Refresh();
             Check(attempts == 3 && current.Snapshot?.AccountId == "healthy" && store.LoadCache("current")?.AccountId == "healthy",
                 "revalidation skips a backup that ran out and publishes the verified replacement");
+            Check(syncCalls == 1, "only the committed automatic switch attempts sidebar sync; a sync failure does not block relaunch");
             await Refresh();
             Check(attempts == 3, "no second switch after quota is available");
             Console.WriteLine("PASS opt-in failover rechecks quota, preserves changed auth, and serializes restart and commit");
@@ -176,6 +188,7 @@ internal static class SwitchingSmoke
         finally
         {
             restartField.SetValue(main, originalRestart);
+            syncField.SetValue(main, originalSync);
             settings.AutoSwitchOnExhaustion = false;
             foreach (var target in targets) { accounts.Remove(target); store.DeleteProfile(target.Record.Id); }
         }
@@ -201,14 +214,25 @@ internal static class SwitchingSmoke
         var switchAccount = typeof(MainWindow).GetMethod("SwitchAccountClick", BindingFlags.Instance | BindingFlags.NonPublic)!;
         var restartField = Field("restartCodex");
         var originalRestart = restartField.GetValue(main);
+        var syncField = Field("syncSidebarGroups");
+        var originalSync = syncField.GetValue(main);
+        var syncCalls = new List<(string Source, string Target, bool Wait)>();
+        syncField.SetValue(main, (Func<string, string, string, bool, CancellationToken, Task<SidebarGroupSyncResult>>)Sync);
+        Task<SidebarGroupSyncResult> Sync(string profile, string source, string target, bool wait, CancellationToken _)
+        {
+            Check(profile == home && ReadAccount(home) == target, "sidebar sync uses the source and committed destination identities from this switch");
+            syncCalls.Add((source, target, wait));
+            return Task.FromResult(SidebarGroupSyncResult.Applied);
+        }
         var manualRestarted = false;
         Func<Func<CancellationToken, Task<string?>>?, Func<CancellationToken, Task>?, bool, CancellationToken, Task<CodexRestartOutcome>> restart =
-            (capture, commit, force, _) =>
+            async (capture, beforeLaunch, force, token) =>
             {
-                Check(capture is not null && commit is null && force, "manual restart requests session capture after the existing auth switch");
+                Check(capture is not null && beforeLaunch is not null && force, "manual restart requests session capture and prelaunch sidebar sync");
                 Check(ReadAccount(home) == "later-current", "manual restart uses the already committed authentication");
+                await beforeLaunch!(token);
                 manualRestarted = true;
-                return Task.FromResult(CodexRestartOutcome.SessionRequested);
+                return CodexRestartOutcome.SessionRequested;
             };
         restartField.SetValue(main, restart);
         try
@@ -223,11 +247,14 @@ internal static class SwitchingSmoke
             Check(current.Snapshot?.AccountId == "later-current" && !current.HasError && store.LoadCache("current")?.AccountId == "later-current",
                 "a second switch cannot be overwritten by verification from the first switch");
             Check(manualRestarted, "Restart now uses the shared session recovery path");
+            Check(syncCalls.SequenceEqual([("old-current", "new-current", true), ("new-current", "later-current", false)]),
+                "deferred and immediate restarts each sync their corresponding sidebar before the target loads");
             Console.WriteLine("PASS deferred manual switching preserves verification ordering; Restart now requests session recovery");
         }
         finally
         {
             restartField.SetValue(main, originalRestart);
+            syncField.SetValue(main, originalSync);
             File.Delete(Path.Combine(home, ".quota-test-hold-account"));
             File.WriteAllText(Path.Combine(home, ".quota-test-release"), "release");
             await Task.WhenAll(((Dictionary<AccountViewModel, Task>)Field("accountRefreshes").GetValue(main)!).Values.ToArray());

@@ -113,9 +113,11 @@ internal static class GuideSmoke
     private static async Task CheckAccountSwitchingPreference(GuideWindow guide, MainWindow main, AccountStore store, string[] args)
     {
         const string label = "Switch accounts when quota runs out";
+        const string groupsLabel = "Keep local project groups when switching";
         CheckBox Toggle(Window window, string name = label) => Descendants<CheckBox>(window).Single(box => AutomationProperties.GetName(box) == name);
         guide.ShowPage(1); await Settle(guide);
         Check(Toggle(guide).IsChecked == false && !store.LoadSettings().AutoSwitchOnExhaustion, "first-run guide defaults to manual switching");
+        Check(Toggle(guide, groupsLabel).IsChecked == true && store.LoadSettings().SyncSidebarProjectGroups, "sidebar groups are kept by default");
         Toggle(guide).IsChecked = true;
         Check(store.LoadSettings().AutoSwitchOnExhaustion, "the guide persists opt-in");
         ((Button)main.FindName("SettingsButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -123,18 +125,34 @@ internal static class GuideSmoke
         Descendants<RadioButton>(settings).Single(tab => AutomationProperties.GetName(tab) == "Accounts").IsChecked = true;
         await Settle(settings);
         Check(Toggle(settings).IsChecked == true, "Settings → Accounts reflects the guide choice");
+        Toggle(settings, groupsLabel).IsChecked = false; await Settle(guide);
+        Check(Toggle(guide, groupsLabel).IsChecked == false && !store.LoadSettings().SyncSidebarProjectGroups, "group sync can be disabled independently");
         var preview = Array.IndexOf(args, "--preview-dir");
-        if (preview >= 0) Capture(settings, args[preview + 1], "settings-auto-switch-en.png");
+        if (preview >= 0)
+        {
+            Toggle(settings, groupsLabel).BringIntoView(); await Settle(settings);
+            Capture(settings, args[preview + 1], "settings-auto-switch-en.png");
+        }
         Toggle(settings).IsChecked = false; await Settle(guide);
         Check(Toggle(guide).IsChecked == false && !store.LoadSettings().AutoSwitchOnExhaustion, "settings opt-out stays in sync with the guide");
         settings.Close();
         Descendants<Button>(guide).Single(button => Equals(button.Content, "中文")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         await Settle(guide);
         Check(Toggle(guide, "额度耗尽时自动切换账号").IsChecked == false, "localized guide retains opt-out");
-        if (preview >= 0) Capture(guide, args[preview + 1], "guide-auto-switch-zh.png");
+        if (preview >= 0)
+        {
+            Toggle(guide, "换号时保留本地项目分组").BringIntoView(); await Settle(guide);
+            Capture(guide, args[preview + 1], "guide-auto-switch-zh.png");
+        }
         Descendants<Button>(guide).Single(button => Equals(button.Content, "English")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         await Settle(guide);
-        if (preview >= 0) Capture(guide, args[preview + 1], "guide-auto-switch-en.png");
+        Toggle(guide, groupsLabel).IsChecked = true;
+        Check(store.LoadSettings().SyncSidebarProjectGroups, "group sync can be re-enabled from the guide");
+        if (preview >= 0)
+        {
+            Toggle(guide, groupsLabel).BringIntoView(); await Settle(guide);
+            Capture(guide, args[preview + 1], "guide-auto-switch-en.png");
+        }
         Console.WriteLine("PASS failover is off by default and guide/Settings choices persist in both languages");
     }
 
