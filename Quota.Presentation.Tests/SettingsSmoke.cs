@@ -82,6 +82,11 @@ internal static class SettingsSmoke
         dialog.Width = 820;
         dialog.Height = 700;
         await Settle(dialog);
+        var forecast = main.ResetStatus.UpcomingGlobalReset!;
+        var resetSection = Descendants<StackPanel>(dialog).Single(panel => panel.Children.OfType<Grid>()
+            .Any(heading => Descendants<TextBlock>(heading).Any(text => text.Text == "账号重置信息")));
+        Check(Descendants<TextBlock>(resetSection).Any(text => text.Text == forecast),
+            "Account reset details include a single shared forecast");
         var globalToggle = Toggle(dialog, "全局重置预告提醒");
         var bankedToggle = Toggle(dialog, "重置卡发放提醒");
         var expiryToggle = Toggle(dialog, "重置卡到期提醒");
@@ -89,6 +94,8 @@ internal static class SettingsSmoke
         expiryToggle.IsChecked = true;
         globalToggle.IsChecked = false;
         Check(store.LoadSettings() is { NotifyGlobalReset: false, NotifyBankedReset: true, NotifyCardExpiry: true }, "Global, banked and expiry preferences persist separately");
+        Check(Descendants<TextBlock>(resetSection).Count(text => text.Text == forecast) == 1,
+            "Muting a notification does not hide the forecast from account reset details");
         Call(main, "NotifyPromotionalReset", global);
         Check(Field("attentionNotification").GetValue(main) is null && main.ResetStatus.Visible, "Muting global announcements preserves the bell and its data");
         Call(main, "NotifyPromotionalReset", banked);
@@ -119,6 +126,11 @@ internal static class SettingsSmoke
         threshold.Text = "12.5";
         Input("提前提醒天数").Text = "14,3";
         Check(store.LoadSettings() is { LowQuotaThreshold: 12.5, CardReminderDays: "14,3" }, "Valid notification values save from the icon-labeled inputs");
+        Field("lastResetFeedSuccess").SetValue(main, now.AddMinutes(-16));
+        Field("nextResetFeedRead").SetValue(main, DateTimeOffset.UtcNow.AddMinutes(1));
+        await (Task)Call(main, "ReadPromotionalResetAsync")!;
+        await Settle(dialog);
+        Check(!Descendants<TextBlock>(dialog).Any(text => text.Text == forecast), "Stale forecasts are removed from account reset details");
         dialog.Close();
         Console.WriteLine("PASS guide hand-off, independent announcement delivery and notification persistence");
 

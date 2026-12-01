@@ -224,7 +224,7 @@
   "展开任务栏账号面板": "Open taskbar accounts",
   "重置卡信息未提供": "Reset card information unavailable",
   "暂无可用重置卡": "No reset cards available",
-  "账号重置卡": "Account reset cards",
+  "账号重置信息": "Account reset details",
   "自动从账号读取可用重置卡和真实到期时间。": "Available reset cards and exact expiry times are read from your account.",
   "刷新重置卡": "Refresh reset cards",
   "显示系统小组件（天气）": "Show Windows Widgets (weather)",

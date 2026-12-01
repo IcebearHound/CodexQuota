@@ -281,7 +281,7 @@ public partial class MainWindow : Window
             if (observedSources.Add(source)) source.PropertyChanged += AccountSourceChanged;
         foreach (var group in visibleAccounts) group.Dispose();
         visibleAccounts.Clear();
-        foreach (var group in AccountGroupViewModel.Build(accounts.Where(account => !account.Record.IsApi || settings.MonitorApiCredits)))
+        foreach (var group in AccountGroupViewModel.Build(accounts.Where(account => !account.Record.IsApi || settings.MonitorApiCredits), ResetStatus))
         { group.ShowUsed = settings.ShowUsed; visibleAccounts.Add(group); }
         ApplyAccountVisibility();
         UpdateSummary();

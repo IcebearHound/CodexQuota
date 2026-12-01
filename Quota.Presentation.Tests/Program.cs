@@ -304,6 +304,37 @@ var cases = new (string Name, Action Verify)[]
         Check(new WindowViewModel(new()).CompactResetText == "—");
         Check(new WindowViewModel(new() { ResetsAt = DateTimeOffset.UtcNow.AddMinutes(-1).ToUnixTimeSeconds() }).CompactResetText == "0m");
     }),
+    ("account reset details keep the global forecast separate from the scheduled reset", () =>
+    {
+        var now = DateTimeOffset.UtcNow;
+        var forecast = new PromotionalReset("global", PromotionalResetKind.Global, now, now.AddHours(1), null);
+        var status = new ResetStatusViewModel();
+        var account = Account();
+        var snapshot = Snapshot(now);
+        snapshot.Buckets[0].Windows[0].ResetsAt = now.AddHours(5).ToUnixTimeSeconds();
+        account.SetSnapshot(snapshot);
+        using var group = new AccountGroupViewModel("example", [account], status);
+        var scheduled = group.FocusWindow!.ResetTooltip;
+        try
+        {
+            L.Apply("zh-CN");
+            Check(group.ResetTimeTooltip == scheduled && group.ResetInfoSummary == group.ResetCardSummary);
+            status.Update(forecast, now);
+            var chinese = $"全局重置 · 预计 {forecast.ExpectedAt!.Value.ToLocalTime():MM-dd HH:mm}";
+            Check(group.ResetTimeTooltip == $"自然重置 · {scheduled}{Environment.NewLine}{chinese}");
+            Check(group.MetricTooltip.Contains(chinese) && group.ResetInfoSummary.Contains(group.ResetCardSummary));
+            L.Apply("en");
+            status.Update(forecast, now);
+            Check(group.ResetTimeTooltip!.Contains("Global reset · Expected"));
+            status.Update(forecast with { ExpectedAt = null }, now);
+            Check(group.ResetInfoSummary.Contains("Time not announced"));
+            status.Update(forecast with { Kind = PromotionalResetKind.Banked }, now);
+            Check(group.ResetTimeTooltip == scheduled && group.ResetInfoSummary == group.ResetCardSummary);
+            status.Update(forecast, forecast.ExpectedAt);
+            Check(group.ResetTimeTooltip == scheduled && status.Visible);
+        }
+        finally { L.Apply("zh-CN"); }
+    }),
     ("status messages switch to English without changing signal semantics", () =>
     {
         try

@@ -328,7 +328,9 @@ public partial class MainWindow
             "Shared by reset cards and API credits. Use commas, e.g. 3,1. The expiry day is always included."),
             L.F("请输入 0–365 的整天数，用英文逗号分隔。", "Enter whole days from 0 to 365, separated by commas."));
 
-        var cards = SettingsControls.Section(body, "账号重置卡", "ticket", L.T("自动从账号读取可用重置卡和真实到期时间。"));
+        var cards = SettingsControls.Section(body, "账号重置信息", "ticket", L.T("自动从账号读取可用重置卡和真实到期时间。"));
+        if (ResetStatus.UpcomingGlobalReset is { } global)
+            cards.Children.Add(SettingsControls.Heading(global, "globe", L.F("各账号可能分批到账。", "Accounts may receive the reset at different times.")));
         cards.Children.Add(SettingsControls.Action("刷新重置卡", "refresh-cw", async () => { await RefreshAllAsync(); QueueSettingsRender(); }));
         foreach (var group in visibleAccounts.Where(group => !group.IsApi).ToArray())
         {

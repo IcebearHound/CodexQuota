@@ -41,7 +41,8 @@ public partial class MainWindow
     {
         var now = DateTimeOffset.UtcNow;
         TickFrenzyDeadline(now);
-        if (exiting || now < nextResetFeedRead) return;
+        if (exiting) return;
+        if (now < nextResetFeedRead) { UpdateResetPresentation(now); return; }
         nextResetFeedRead = now.AddMinutes(5);
         try
         {
@@ -326,14 +327,18 @@ public partial class MainWindow
 
     private void UpdateFrenzyPresentation()
     {
-        var reset = RecentPromotion(DateTimeOffset.UtcNow);
         var mode = frenzy is not null && frenzyAllLanded ? L.F("全部到账", "All accounts reset")
             : frenzyTaskAlert is not null ? L.F("任务待查看", "Review task")
             : frenzyContinuing && frenzy is not null ? L.F("续跑中", "Continuing")
             : frenzyQuotaBlocked ? L.F("等待可用额度", "Waiting for quota")
             : frenzy is null ? "" : frenzyTurn is null ? L.F("等待新任务", "Waiting for a task") : L.F("监控中", "Watching");
-        if (ResetStatus.Update(reset) && settingsPage == "通知") QueueSettingsRender();
+        UpdateResetPresentation(DateTimeOffset.UtcNow);
         FrenzyStatus.Update(mode);
         CodexStatus.SetFrenzyAlert(frenzyTaskAlert);
+    }
+
+    private void UpdateResetPresentation(DateTimeOffset now)
+    {
+        if (ResetStatus.Update(RecentPromotion(now), now) && settingsPage == "通知") QueueSettingsRender();
     }
 }

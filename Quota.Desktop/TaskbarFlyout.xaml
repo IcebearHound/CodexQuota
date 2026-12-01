@@ -16,7 +16,7 @@
      <TextBlock Text="{Binding ActionHint}" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,2,0,0"/>
     </StackPanel>
     <Border Background="{DynamicResource ButtonFill}" CornerRadius="6" Margin="0,10,0,0" Padding="9,6">
-     <TextBlock Text="{Binding ResetCardSummary}" TextWrapping="Wrap" FontWeight="SemiBold"/>
+     <TextBlock Text="{Binding ResetInfoSummary}" TextWrapping="Wrap" FontWeight="SemiBold"/>
     </Border>
     <ItemsControl ItemsSource="{Binding Buckets}" Margin="0,2,0,0">
      <ItemsControl.ItemTemplate>

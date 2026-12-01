@@ -10,6 +10,7 @@ namespace Quota.Desktop;
 public sealed class AccountGroupViewModel : Observable, IDisposable
 {
     private readonly AccountViewModel[] sources;
+    private readonly ResetStatusViewModel? resetStatus;
     private AccountViewModel[] selected = [];
     private AccountViewModel primary;
     private bool disposed;
@@ -22,8 +23,11 @@ public sealed class AccountGroupViewModel : Observable, IDisposable
     public WindowViewModel? FocusWindow => Buckets.SelectMany(bucket => bucket.Windows).OrderBy(window => window.Remaining).FirstOrDefault();
     public string FocusCaption => FocusWindow is { } window ? window.Caption + " · " + window.Label : "";
     public string ResetCardSummary => selected.Length > 1 ? string.Join(Environment.NewLine, selected.Select((source, index) => L.F("工作区 {0} · {1}", "Workspace {0} · {1}", index + 1, source.ResetCardSummary))) : primary.ResetCardSummary;
+    public string ResetInfoSummary => resetStatus?.UpcomingGlobalReset is { } global ? ResetCardSummary + Environment.NewLine + global : ResetCardSummary;
+    public string? ResetTimeTooltip => resetStatus?.UpcomingGlobalReset is not { } global ? FocusWindow?.ResetTooltip
+        : FocusWindow is { } window ? L.F("自然重置 · {0}", "Scheduled reset · {0}", window.ResetTooltip) + Environment.NewLine + global : global;
     public bool HasMetric => FocusWindow is not null;
-    public string MetricTooltip => Identity + Environment.NewLine + SourceSummary + Environment.NewLine + ResetCardSummary + Environment.NewLine + string.Join(Environment.NewLine, Buckets.SelectMany(bucket => bucket.Windows.Select(window => $"{bucket.Name} · {window.Label} · {window.RingCaption} {window.Percent} · {window.ResetText}"))) + (FocusWindow?.ApiCycleTooltip is { } allowance ? Environment.NewLine + allowance : "") + (Error is { } error ? Environment.NewLine + error : "");
+    public string MetricTooltip => Identity + Environment.NewLine + SourceSummary + Environment.NewLine + ResetInfoSummary + Environment.NewLine + string.Join(Environment.NewLine, Buckets.SelectMany(bucket => bucket.Windows.Select(window => $"{bucket.Name} · {window.Label} · {window.RingCaption} {window.Percent} · {window.ResetText}"))) + (FocusWindow?.ApiCycleTooltip is { } allowance ? Environment.NewLine + allowance : "") + (Error is { } error ? Environment.NewLine + error : "");
 
     public string Key { get; }
     public IReadOnlyList<AccountViewModel> Sources => sources;
@@ -86,12 +90,16 @@ public sealed class AccountGroupViewModel : Observable, IDisposable
         }
     }
 
-    public AccountGroupViewModel(string key, IEnumerable<AccountViewModel> sources)
+    public AccountGroupViewModel(string key, IEnumerable<AccountViewModel> sources) : this(key, sources, null) { }
+
+    internal AccountGroupViewModel(string key, IEnumerable<AccountViewModel> sources, ResetStatusViewModel? resetStatus)
     {
         Key = key;
         this.sources = sources.ToArray();
         if (this.sources.Length == 0) throw new ArgumentException("An account group requires at least one source.", nameof(sources));
         primary = this.sources[0];
+        this.resetStatus = IsApi ? null : resetStatus;
+        if (this.resetStatus is not null) this.resetStatus.PropertyChanged += ResetStatusChanged;
         foreach (var source in this.sources) source.PropertyChanged += SourceChanged;
         Refresh();
     }
@@ -104,11 +112,18 @@ public sealed class AccountGroupViewModel : Observable, IDisposable
         return string.IsNullOrWhiteSpace(email) ? "source/" + source.Record.Id : "email/" + email.Trim().ToUpperInvariant();
     }
 
-    public static List<AccountGroupViewModel> Build(IEnumerable<AccountViewModel> accounts)
-        => accounts.GroupBy(KeyFor, StringComparer.Ordinal).Select(group => new AccountGroupViewModel(group.Key, group)).ToList();
+    public static List<AccountGroupViewModel> Build(IEnumerable<AccountViewModel> accounts) => Build(accounts, null);
+
+    internal static List<AccountGroupViewModel> Build(IEnumerable<AccountViewModel> accounts, ResetStatusViewModel? resetStatus)
+        => accounts.GroupBy(KeyFor, StringComparer.Ordinal).Select(group => new AccountGroupViewModel(group.Key, group, resetStatus)).ToList();
 
     public static string SourceName(AccountViewModel source)
         => source.Record.IsApi ? "OpenAI Platform" : source.Record.IsCurrent ? L.T("本机 Codex") : source.Record.ImportKey is not null ? "CC Switch" : L.T("浏览器登录");
+
+    private void ResetStatusChanged(object? sender, PropertyChangedEventArgs args)
+    {
+        Raise(nameof(ResetInfoSummary)); Raise(nameof(ResetTimeTooltip)); Raise(nameof(MetricTooltip));
+    }
 
     private void SourceChanged(object? sender, PropertyChangedEventArgs args)
     {
@@ -144,7 +159,7 @@ public sealed class AccountGroupViewModel : Observable, IDisposable
             nameof(FlyoutIdentity), nameof(ShowFlyoutBucketNames), nameof(FlyoutStatus),
             nameof(SourceSummary), nameof(SourceTooltip), nameof(Plan), nameof(IsRefreshing), nameof(HasError),
             nameof(Error), nameof(NoSnapshot), nameof(Blocked), nameof(BlockMessage), nameof(HasLowQuota), nameof(IsCurrent), nameof(CanSwitch),
-            nameof(Updated), nameof(UpdatedTooltip), nameof(StatusColor), nameof(Status), nameof(FocusWindow), nameof(FocusCaption), nameof(HasMetric), nameof(MetricTooltip), nameof(ActionHint), nameof(ResetCardSummary), nameof(StripExpiry)
+            nameof(Updated), nameof(UpdatedTooltip), nameof(StatusColor), nameof(Status), nameof(FocusWindow), nameof(FocusCaption), nameof(HasMetric), nameof(MetricTooltip), nameof(ActionHint), nameof(ResetCardSummary), nameof(ResetInfoSummary), nameof(ResetTimeTooltip), nameof(StripExpiry)
         }) Raise(property);
     }
 
@@ -156,6 +171,7 @@ public sealed class AccountGroupViewModel : Observable, IDisposable
     {
         if (disposed) return;
         disposed = true;
+        if (resetStatus is not null) resetStatus.PropertyChanged -= ResetStatusChanged;
         foreach (var source in sources) source.PropertyChanged -= SourceChanged;
     }
 }

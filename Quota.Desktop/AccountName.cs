@@ -1,6 +1,7 @@
 using System;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Data;
 using System.Windows.Input;
 
 namespace Quota.Desktop;
@@ -19,7 +20,7 @@ public sealed class AccountName : Grid
         edit.SetResourceReference(ToolTipProperty, "Loc.编辑名称");
         editor.SetResourceReference(System.Windows.Automation.AutomationProperties.NameProperty, "Loc.账号名称");
         SetColumn(edit, 1); Children.Add(label); Children.Add(editor); Children.Add(edit);
-        label.SetBinding(TextBlock.TextProperty, new System.Windows.Data.Binding(nameof(AccountGroupViewModel.DisplayName)));
+        label.SetBinding(TextBlock.TextProperty, new Binding(nameof(AccountGroupViewModel.DisplayName)));
         DataContextChanged += (_, _) => EndEdit();
         Unloaded += (_, _) => { ((ToolTip)label.ToolTip).IsOpen = false; EndEdit(); };
         MouseEnter += (_, _) => UpdateEditVisibility();
@@ -43,7 +44,9 @@ public sealed class AccountName : Grid
             body.Children.Add(DialogLayout.Text(group.Identity, 11, true));
             body.Children.Add(DialogLayout.Text(L.T("认证来源"), 10, true));
             body.Children.Add(DialogLayout.Text(group.SourceSummary, 11));
-            body.Children.Add(DialogLayout.Text(group.ResetCardSummary, 11));
+            var resetInfo = DialogLayout.Text("", 11);
+            resetInfo.SetBinding(TextBlock.TextProperty, new Binding(nameof(AccountGroupViewModel.ResetInfoSummary)) { Source = group });
+            body.Children.Add(resetInfo);
             foreach (var bucket in group.Buckets)
                 foreach (var window in bucket.Windows)
                 {

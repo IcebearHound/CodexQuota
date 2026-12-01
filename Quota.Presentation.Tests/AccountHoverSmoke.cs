@@ -27,7 +27,10 @@ internal static class AccountHoverSmoke
         });
         var api = new AccountViewModel(new() { Name = "赠送额度账号", ApiOrganizationId = "org-fixture", ApiCycleAllowanceUsd = 100 });
         api.SetSnapshot(new ApiCreditReading(53, 80, DateOnly.FromDateTime(now.AddDays(2).Date), 17).ToSnapshot("org-fixture"));
-        var groups = new ObservableCollection<AccountGroupViewModel>(AccountGroupViewModel.Build([subscription, api]));
+        var forecast = new PromotionalReset("hover-fixture", PromotionalResetKind.Global, now, now.AddHours(1), null);
+        var reset = new ResetStatusViewModel();
+        reset.Update(forecast, now);
+        var groups = new ObservableCollection<AccountGroupViewModel>(AccountGroupViewModel.Build([subscription, api], reset));
         var strip = new TaskbarWidget(main, groups, null);
         var flyout = new TaskbarFlyout(strip, main, groups) { Left = SystemParameters.WorkArea.Left + 30, Top = SystemParameters.WorkArea.Top + 30 };
         Check(GetCursorPos(out var previous), "native hover smoke requires an interactive pointer");
@@ -63,6 +66,7 @@ internal static class AccountHoverSmoke
                     var text = Text(tip);
                     Check(text.Contains("工作账号") && text.Contains(groups[0].Status)
                         && text.Contains("63%") && text.Contains("77%") && text.Contains(groups[0].ResetCardSummary)
+                        && text.Contains(reset.UpcomingGlobalReset!)
                         && text.Contains(groups[0].FocusWindow!.FlyoutResetTime) && text.Contains(groups[0].SourceSummary),
                         $"the same details appear at {point}, got: {text}");
                     Check(!text.Contains("后重置") && !text.Contains(groups[0].Identity) && !text.Split('\n').Contains("CODEX"),
@@ -86,6 +90,12 @@ internal static class AccountHoverSmoke
                     finally { tip.Closed -= onClosed; }
                     Check(AutomationProperties.GetName(Named("RingSwitch")) == L.T("切换账号"), "switch retains its accessible name");
                     Capture(tip, args, "taskbar-account-details.png");
+                    var upcoming = reset.UpcomingGlobalReset!;
+                    reset.Update(forecast, forecast.ExpectedAt);
+                    await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+                    Check(!Text(tip).Contains(upcoming) && Text(tip).Contains(groups[0].ResetCardSummary),
+                        "a passed forecast disappears from the open tooltip without hiding reset card details");
+                    reset.Update(forecast, now);
                 }
 
                 MoveTo(cards[1], new(5, cards[1].ActualHeight / 2));
@@ -93,7 +103,8 @@ internal static class AccountHoverSmoke
                 await WaitFor(() => !tip.IsOpen && apiTip.IsOpen && apiTip.ActualHeight > 0, "moving to a second card changes the tooltip owner");
                 var apiText = Text(apiTip);
                 Check(apiText.Contains("赠送额度账号") && apiText.Contains("$53.00") && apiText.Contains("US$17.00")
-                    && apiText.Contains(groups[1].FocusWindow!.ApiCycleTooltip!) && !apiText.Contains(groups[0].DisplayName),
+                    && apiText.Contains(groups[1].FocusWindow!.ApiCycleTooltip!) && !apiText.Contains(groups[0].DisplayName)
+                    && !apiText.Contains(reset.UpcomingGlobalReset!),
                     $"API allowance and expiring amount belong to the hovered account, got: {apiText}");
                 Check(!apiText.Contains(groups[1].FocusWindow!.ResetText), "API expiry does not repeat underneath the balance");
                 if (!bar) Capture(apiTip, args, "taskbar-api-details.png");
