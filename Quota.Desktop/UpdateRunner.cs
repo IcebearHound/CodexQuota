@@ -9,13 +9,15 @@ namespace Quota.Desktop;
 
 internal static class UpdateRunner
 {
+    private static Semaphore OpenInstallationLock() => new(1, 1, @"Local\CodexQuota.Update.Install");
+    internal static string JobsRoot => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CodexQuotaUpdater", "jobs");
     internal static string EventName(string nonce, string suffix) => @"Local\CodexQuota.Update." + nonce + "." + suffix;
     internal static async Task<int> RunAsync(string planPath, bool recover)
     {
         UpdatePlan? plan = null;
         var parentExited = false;
         var ownsLease = false;
-        using var installation = new Semaphore(1, 1, @"Local\CodexQuota.Update.Install");
+        using var installation = OpenInstallationLock();
         var acquired = installation.WaitOne(0);
         try
         {
@@ -25,7 +27,7 @@ internal static class UpdateRunner
                 || !Path.GetFullPath(AppContext.BaseDirectory).TrimEnd(Path.DirectorySeparatorChar).Equals(Path.GetFullPath(plan.JobRoot).TrimEnd(Path.DirectorySeparatorChar), StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException("The updater must run from its independent recovery directory.");
             UpdateInstaller.EnsurePhysical(plan.JobRoot);
-            using var jobLock = new FileStream(Path.Combine(plan.JobRoot, "running.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+            using var jobLock = new FileStream(Path.Combine(plan.JobRoot, UpdateCleanup.RunningLock), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
             if (recover)
             {
                 // Windows refuses the exclusive write probe if the application is still running.
@@ -66,6 +68,11 @@ internal static class UpdateRunner
                 return false;
             });
             if (result.Status == "rolled-back") { ReleaseLease(plan); ownsLease = false; Start(plan, false); }
+            if (result.Status == "success")
+            {
+                jobLock.Dispose();
+                UpdateCleanup.PruneJobs(JobsRoot, plan.JobRoot, plan.InstallRoot, plan.Version);
+            }
             return result.Status == "success" ? 0 : 1;
         }
         catch (Exception error)
@@ -83,6 +90,40 @@ internal static class UpdateRunner
             return 1;
         }
         finally { if (ownsLease && plan is not null) ReleaseLease(plan); if (acquired) installation.Release(); }
+    }
+    internal static void CleanAfterRestart(string job, string version, CancellationToken cancellation)
+    {
+        // On the first upgrade to this code the external updater is still the old
+        // executable. Wait for it to commit the result and release the lock.
+        using var installation = OpenInstallationLock();
+        if (WaitHandle.WaitAny([installation, cancellation.WaitHandle], TimeSpan.FromSeconds(30)) != 0) return;
+        try
+        {
+            if (!cancellation.IsCancellationRequested && UpdateCleanup.PruneJobs(JobsRoot, job, AppContext.BaseDirectory, version))
+                PruneRuntimeCaches();
+        }
+        finally { installation.Release(); }
+    }
+    private static void PruneRuntimeCaches()
+    {
+        var activeBundles = new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var apps = Process.GetProcessesByName("CodexQuota");
+        var updaters = Process.GetProcessesByName("Updater");
+        try
+        {
+            // Module paths may use Windows short names. Only the bundle directory
+            // name (which is unchanged) is needed to protect loaded libraries.
+            foreach (var app in apps)
+                foreach (ProcessModule module in app.Modules)
+                {
+                    var bundle = Path.GetDirectoryName(module.FileName);
+                    if (bundle is not null && string.Equals(Path.GetFileName(Path.GetDirectoryName(bundle)), "CodexQuota", StringComparison.OrdinalIgnoreCase))
+                        activeBundles.Add(Path.GetFileName(bundle));
+                }
+            UpdateCleanup.PruneRuntimeCaches(Path.Combine(Path.GetTempPath(), ".net"), activeBundles, updaters.Length > 0);
+        }
+        catch (Exception error) when (error is System.ComponentModel.Win32Exception or InvalidOperationException) { }
+        finally { foreach (var app in apps) app.Dispose(); foreach (var updater in updaters) updater.Dispose(); }
     }
     private static void ReleaseLease(UpdatePlan plan)
     {

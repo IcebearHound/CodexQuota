@@ -188,6 +188,97 @@ internal static class AppUpdateSmoke
             UpdateInstaller.Write(Path.Combine(plan.JobRoot, "transaction.json"), new UpdateJournal([new("../outside.exe", true)]));
             await Throws<InvalidDataException>(() => { UpdateInstaller.Restore(plan); return Task.CompletedTask; });
         });
+        await test("only a verified update prunes older jobs and remains independently recoverable", async () =>
+        {
+            var directory = Path.Combine(root, "update-cleanup");
+            var jobs = Path.Combine(directory, "jobs");
+            var install = Path.Combine(directory, "install");
+            WritePayload(install, Payload("2.3.0", "old", "README.en.md"));
+            File.WriteAllText(Path.Combine(install, "settings.json"), "private data");
+            string Job(int ageHours, string? target = null, bool marked = false)
+            {
+                var path = Path.Combine(jobs, Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(path);
+                if (target is not null)
+                    UpdateInstaller.Write(Path.Combine(path, "plan.json"), new UpdatePlan(target, path, "3.0.0", 0, 0, Guid.NewGuid().ToString("N"), []));
+                if (marked) File.WriteAllText(Path.Combine(path, UpdateCleanup.StagingLock), "");
+                var time = DateTime.UtcNow.AddHours(-ageHours);
+                foreach (var file in Directory.EnumerateFiles(path)) File.SetLastWriteTimeUtc(file, time);
+                Directory.SetLastWriteTimeUtc(path, time);
+                Directory.SetCreationTimeUtc(path, time);
+                return path;
+            }
+
+            var previous = Job(4, install);
+            var other = Job(4, Path.Combine(directory, "other-install"));
+            var orphan = Job(4);
+            var abandoned = Job(2, marked: true);
+            var recent = Job(0);
+            var later = Job(0, install);
+            var active = Job(4, marked: true);
+            var current = Job(1, install);
+            var plan = UpdateInstaller.Read<UpdatePlan>(Path.Combine(current, "plan.json"));
+            WritePayload(Path.Combine(current, "stage"), Payload("3.0.0", "new", "LICENSE.txt"));
+            File.WriteAllText(Path.Combine(current, "download.zip"), "zip");
+            File.WriteAllText(Path.Combine(current, "Updater.exe"), "recovery exe");
+            File.WriteAllText(Path.Combine(current, "RECOVERY.txt"), "recovery instructions");
+            File.WriteAllText(Path.Combine(current, UpdateCleanup.RunningLock), "");
+            File.WriteAllText(Path.Combine(current, $"result.json.{Guid.NewGuid():N}.tmp"), "interrupted write");
+            Check(!UpdateCleanup.PruneJobs(jobs, current, install, plan.Version) && Directory.Exists(previous));
+            Check((await UpdateInstaller.ApplyAsync(plan, () => Task.FromResult(true))).Status == "success");
+            var resultFile = Path.Combine(current, "result.json");
+            UpdateInstaller.Write(resultFile, new UpdateResult("rolled-back", plan.Version));
+            Check(!UpdateCleanup.PruneJobs(jobs, current, install, plan.Version) && Directory.Exists(previous));
+            UpdateInstaller.Write(resultFile, new UpdateResult("success", plan.Version));
+            var backupExe = Path.Combine(current, "backup", "CodexQuota.exe");
+            var held = backupExe + ".held";
+            File.Move(backupExe, held);
+            Check(!UpdateCleanup.PruneJobs(jobs, current, install, plan.Version) && Directory.Exists(previous));
+            File.Move(held, backupExe);
+            using (File.Open(Path.Combine(active, UpdateCleanup.StagingLock), FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            {
+                Check(UpdateCleanup.PruneJobs(jobs, current, install, plan.Version));
+                Check(Directory.Exists(active));
+            }
+            Check(!Directory.Exists(previous) && !Directory.Exists(orphan) && !Directory.Exists(abandoned));
+            Check(Directory.Exists(other) && Directory.Exists(recent) && Directory.Exists(later));
+            Check(Directory.EnumerateFileSystemEntries(current).Select(Path.GetFileName).Order().SequenceEqual(
+                new[] { "backup", "plan.json", "RECOVERY.txt", "result.json", "transaction.json", "Updater.exe" }.Order()));
+            Check(UpdateCleanup.LatestRecovery(jobs, install) == current);
+            File.Delete(Path.Combine(install, "CodexQuota.exe"));
+            UpdateInstaller.Restore(plan);
+            AssertRestored(plan);
+        });
+        await test("update cleanup removes only inactive CodexQuota bundle caches and matching updater caches", () =>
+        {
+            var cacheRoot = Path.Combine(root, "update-runtime-cache");
+            string Bundle(string app, string id)
+            {
+                var bundle = Path.Combine(cacheRoot, app, id);
+                Directory.CreateDirectory(bundle);
+                File.WriteAllText(Path.Combine(bundle, "PresentationNative_cor3.dll"), "fixture");
+                return bundle;
+            }
+            var active = Bundle("CodexQuota", "live-bundle1");
+            var old = Bundle("CodexQuota", "old-bundle01");
+            var oldHelper = Bundle("Updater", "old-bundle01");
+            var preNet10 = Bundle("CodexQuota", "jRd463i1Pb+jobYWFgNHykl09EIbg44=");
+            var unrelated = Bundle("Updater", "other-bundl1");
+            var partial = Bundle("CodexQuota", "1b34ff");
+            Directory.SetLastWriteTimeUtc(partial, DateTime.UtcNow.AddHours(-2));
+            var keep = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { Path.GetFileName(active) };
+            UpdateCleanup.PruneRuntimeCaches(cacheRoot, keep, updaterRunning: true);
+            Check(Directory.Exists(oldHelper) && Directory.Exists(old));
+            using (File.Open(Path.Combine(oldHelper, "PresentationNative_cor3.dll"), FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            {
+                UpdateCleanup.PruneRuntimeCaches(cacheRoot, keep, updaterRunning: false);
+                Check(Directory.Exists(oldHelper) && Directory.Exists(old));
+            }
+            UpdateCleanup.PruneRuntimeCaches(cacheRoot, keep, updaterRunning: false);
+            Check(!Directory.Exists(oldHelper) && !Directory.Exists(old) && !Directory.Exists(preNet10) && !Directory.Exists(partial));
+            Check(Directory.Exists(active) && Directory.Exists(unrelated));
+            return Task.CompletedTask;
+        });
         await test("missing stages invalid old manifests and locked targets never partially install", async () =>
         {
             var missing = Plan(root, "missing-stage"); File.Delete(Path.Combine(missing.JobRoot, "stage", "CodexQuota.exe"));

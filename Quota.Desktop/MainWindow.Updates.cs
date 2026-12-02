@@ -65,7 +65,6 @@ public partial class MainWindow
     {
         get { var v = Assembly.GetExecutingAssembly().GetName().Version!; return new(v.Major, v.Minor, Math.Max(0, v.Build)); }
     }
-    private static string UpdateJobs => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CodexQuotaUpdater", "jobs");
     private async Task InitializeAppUpdatesAsync()
     {
         if (demo) return;
@@ -75,6 +74,11 @@ public partial class MainWindow
             // A healthy candidate renders before the external helper commits success.
             await Task.Delay(TimeSpan.FromSeconds(3), lifetime.Token);
             if (appUpdateState.Phase == "idle") ReadUpdateOutcome();
+            if (RecoveryJob() is { } job)
+            {
+                var cancellation = lifetime.Token;
+                _ = Task.Run(() => UpdateRunner.CleanAfterRestart(job, CurrentVersion.ToString(), cancellation));
+            }
             await CheckAppUpdateAsync(automatic: true);
         }
         catch (OperationCanceledException) { }
@@ -258,11 +262,13 @@ public partial class MainWindow
         if (!confirmed && !DialogLayout.Confirm(owner, L.F("更新到 {0}", "Update to {0}", update.Version),
             L.F("后台下载并校验后，应用会短暂退出、原地替换并重新打开。账号与设置保留，启动失败自动恢复上一版。", "After downloading and verification, the app will briefly quit, replace its files and reopen. Accounts and settings are retained; startup failure rolls back to the previous version."),
             L.F("下载并重启", "Download and restart"), L.F("取消", "Cancel"))) return;
-        var job = Path.Combine(UpdateJobs, Guid.NewGuid().ToString("N"));
+        var job = Path.Combine(UpdateRunner.JobsRoot, Guid.NewGuid().ToString("N"));
         updateDownload = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
         try
         {
-            Directory.CreateDirectory(job); appUpdateState.Percent = 0; appUpdateState.Set("downloading");
+            Directory.CreateDirectory(job);
+            using var stagingLock = new FileStream(Path.Combine(job, UpdateCleanup.StagingLock), FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
+            appUpdateState.Percent = 0; appUpdateState.Set("downloading");
             settings.LastUpdateJob = job; SaveSettings(); QueueSettingsRender();
             using var http = CreateUpdateHttp();
             var progress = new Progress<double>(value => appUpdateState.Percent = value);
@@ -326,12 +332,18 @@ public partial class MainWindow
             "Finish signing in or switching accounts, or stop the continuation managed by Frenzy, then retry. Background quota checks do not block the update."));
     private string? RecoveryJob()
     {
-        if (settings.LastUpdateJob is not { } job) return null;
         try
         {
-            var path = Path.GetFullPath(job);
-            return Path.GetDirectoryName(path)?.Equals(Path.GetFullPath(UpdateJobs), StringComparison.OrdinalIgnoreCase) == true && Guid.TryParseExact(Path.GetFileName(path), "N", out _) && Directory.Exists(path) ? path : null;
+            if (settings.LastUpdateJob is { } job)
+            {
+                var path = Path.GetFullPath(job);
+                if (Path.GetDirectoryName(path)?.Equals(Path.GetFullPath(UpdateRunner.JobsRoot), StringComparison.OrdinalIgnoreCase) == true
+                    && Guid.TryParseExact(Path.GetFileName(path), "N", out _) && Directory.Exists(path)) return path;
+            }
         }
-        catch (Exception error) when (error is ArgumentException or IOException or NotSupportedException) { return null; }
+        catch (Exception error) when (error is ArgumentException or IOException or NotSupportedException) { }
+        // Another profile may have updated the same installation and pruned our
+        // saved job. The recovery option should still find the retained backup.
+        return UpdateCleanup.LatestRecovery(UpdateRunner.JobsRoot, AppContext.BaseDirectory);
     }
 }

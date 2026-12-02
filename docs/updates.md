@@ -23,6 +23,7 @@ GitHub API 限流时，更新器改从同一正式版的 `CodexQuota-update.json
 3. 把**当前程序自身**复制到独立更新目录作为 `Updater.exe`，不在发布包中增加另一套运行时。后台额度刷新不阻止交接；账号连接、切换或狂暴模式接管的续跑仍受保护。更新器检查目录及写权限，通过握手后主程序才退出。
 4. 更新器等待旧进程完全退出并释放句柄。先保存完整备份与恢复清单，再使用临时文件和同目录重命名替换受管理文件；只移除旧清单声明、而新版不再包含的文件。
 5. 启动新程序，等待界面加载确认，并检查两秒内未退出。失败时关闭此次启动的候选进程、恢复旧文件并重新启动旧版。维护租约阻止更新过程中误开旧程序，过期租约不会阻挡启动。
+6. 新版通过启动检查且回滚备份完整后，删除下载 ZIP、解压暂存和该安装目录的旧更新任务，只保留本次的独立回滚。新版后台清理不再使用的 CodexQuota .NET 解包缓存；使用中的文件会保留，后续启动可以重试清理。
 
 账号数据、设置和安装目录中的未知文件不参与覆盖或删除。受保护或不可写的安装目录需要手动升级，不会自动提权。校验或准备失败时正在运行的程序不退出。多个更新或恢复任务不能同时安装。
 
@@ -36,7 +37,7 @@ GitHub API 限流时，更新器改从同一正式版的 `CodexQuota-update.json
 ./Updater.exe --recover-update ./plan.json
 ```
 
-恢复器不依赖安装目录中的 EXE 完整，也不需要重新下载。若仍有程序占用文件，先退出该程序再恢复。一次成功更新会保留恢复记录；确认新版稳定后，可以删除更早的更新目录来释放磁盘空间。
+恢复器不依赖安装目录中的 EXE 完整，也不需要重新下载。若仍有程序占用文件，先退出该程序再恢复。每个安装目录只保留最近一次成功更新的完整回滚；未完成的新任务不会挤掉这份备份。
 
 ## 发布约定
 
@@ -66,6 +67,8 @@ When GitHub rate limits update checks, the app reads the same stable release’s
 
 Packages come only from the fixed GitHub repository, with HTTPS host checks, bounded streaming and a required SHA-256 digest. An exact installation manifest, safe archive paths and matching EXE version are required. Account data, settings and unknown files are never replaced. The app copies its current executable to an independent job directory as the updater, avoiding a second distributed runtime. It validates the installation before asking the app to quit, backs up owned files, replaces them atomically, and verifies the restarted UI. Failed startup rolls back and reopens the previous version. An active lease blocks accidental launches during installation; stale leases do not block startup.
 
-Recovery jobs live in `%LOCALAPPDATA%\CodexQuotaUpdater\jobs`. After exiting CodexQuota, follow the job's `RECOVERY.txt`, or run `./Updater.exe --recover-update ./plan.json` from that directory. A complete backup is represented by `transaction.json`. Recovery works without the installed EXE or another download. Keep the latest job for recovery; older jobs can be deleted after the new version is stable.
+After a healthy restart and verification of the recovery backup, the updater removes its downloaded ZIP, extracted staging files and older jobs for that installation. The restarted app also removes inactive CodexQuota .NET extraction caches. Files in use stay in place for a later cleanup attempt.
+
+Recovery jobs live in `%LOCALAPPDATA%\CodexQuotaUpdater\jobs`. After exiting CodexQuota, follow the job's `RECOVERY.txt`, or run `./Updater.exe --recover-update ./plan.json` from that directory. A complete backup is represented by `transaction.json`. Recovery works without the installed EXE or another download. Each installation keeps the latest successful recovery job; an incomplete update does not replace it.
 
 Publish with `Publish-Release.ps1`, preserving the versioned ZIP root and `install-files.json`. Upload the matching x64 ZIP and the generated `CodexQuota-update.json` as separate assets on the same stable `vMAJOR.MINOR.PATCH` GitHub release. The static feed must match GitHub's ZIP size and SHA-256 digest. Missing digests, unsupported package formats and unexpected payload files are rejected.

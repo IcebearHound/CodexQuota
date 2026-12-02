@@ -110,21 +110,29 @@ public static class UpdateInstaller
     }
     public static void Restore(UpdatePlan plan)
     {
-        ValidateLocation(plan);
-        var journal = Read<UpdateJournal>(Path.Combine(plan.JobRoot, "transaction.json"));
-        if (journal.Files is not { Length: > 0 and <= 20 } || journal.Files.Select(entry => entry.Path).Distinct(StringComparer.OrdinalIgnoreCase).Count() != journal.Files.Length)
-            throw new InvalidDataException("Invalid recovery journal.");
-        foreach (var entry in journal.Files)
-        {
-            _ = FileAt(plan.InstallRoot, entry.Path);
-            if (entry.Existed && !File.Exists(FileAt(Path.Combine(plan.JobRoot, "backup"), entry.Path))) throw new IOException("Incomplete recovery backup.");
-        }
+        var journal = ReadBackup(plan);
         foreach (var entry in journal.Files)
         {
             var target = FileAt(plan.InstallRoot, entry.Path);
             if (entry.Existed) Replace(FileAt(Path.Combine(plan.JobRoot, "backup"), entry.Path), target);
             else File.Delete(target);
         }
+    }
+    internal static UpdateJournal ReadBackup(UpdatePlan plan)
+    {
+        ValidateLocation(plan);
+        var path = Path.Combine(plan.JobRoot, "transaction.json");
+        EnsurePhysical(path);
+        var journal = Read<UpdateJournal>(path);
+        if (journal.Files is not { Length: > 0 and <= 20 } || journal.Files.Any(entry => entry is null || string.IsNullOrEmpty(entry.Path))
+            || journal.Files.Select(entry => entry.Path).Distinct(StringComparer.OrdinalIgnoreCase).Count() != journal.Files.Length)
+            throw new InvalidDataException("Invalid recovery journal.");
+        foreach (var entry in journal.Files)
+        {
+            _ = FileAt(plan.InstallRoot, entry.Path);
+            if (entry.Existed && !File.Exists(FileAt(Path.Combine(plan.JobRoot, "backup"), entry.Path))) throw new IOException("Incomplete recovery backup.");
+        }
+        return journal;
     }
     private static void Replace(string source, string destination)
     {

@@ -4,7 +4,7 @@ Extract and run `CodexQuota.exe`; the .NET runtime is included. Exit older versi
 
 Use **Settings → General → Version and updates** to check stable releases. After confirmation, the app downloads and verifies the package, restarts briefly, replaces files in place and refreshes its startup path. Accounts and settings are retained. Failed startup checks automatically restore the previous version. Automatic checks can be disabled; manual ZIP upgrades remain available.
 
-Update history and an independent recovery executable are stored in `%LOCALAPPDATA%\CodexQuotaUpdater\jobs`. After an interrupted update, follow that job's `RECOVERY.txt`. Exit CodexQuota before manual recovery. Keep the latest recovery folder; older job folders can be removed after the new version is stable to reclaim disk space.
+After a healthy restart, CodexQuota removes the downloaded package, extracted staging files and older update jobs. Each installation keeps only its latest complete rollback in `%LOCALAPPDATA%\CodexQuotaUpdater\jobs`. For manual recovery, exit CodexQuota and follow the job's `RECOVERY.txt`.
 
 After connecting a backup account, enable **Switch accounts when quota runs out** in the first-run guide or **Settings → Accounts**. When Codex Quota restarts the desktop app, it reopens the most recently running chat so you can continue there.
 
