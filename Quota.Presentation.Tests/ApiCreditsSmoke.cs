@@ -187,6 +187,7 @@ internal static class ApiCreditsSmoke
         var environment = await ApiBillingBrowser.OpenProfileAsync(store, Guid.NewGuid().ToString("N"));
         var controller = await environment.CreateCoreWebView2ControllerAsync(new WindowInteropHelper(main).EnsureHandle());
         controller.IsVisible = false;
+        controller.Bounds = new System.Drawing.Rectangle(0, 0, 1000, 760);
         var heldResponses = new List<CoreWebView2Deferral>();
         try
         {
@@ -199,6 +200,9 @@ internal static class ApiCreditsSmoke
             var delayed = false;
             var holdOverviewResource = false;
             var holdGrants = false;
+            string? challengePath = null;
+            var markChallenge = true;
+            var challengedImage = false;
             var overviewCompleted = false;
             ulong? overviewNavigation = null;
             var loginPage = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -213,6 +217,13 @@ internal static class ApiCreditsSmoke
             browser.WebResourceRequested += (_, eventArgs) =>
             {
                 var path = new Uri(eventArgs.Request.Uri).AbsolutePath;
+                if (path == challengePath || path == "/unrelated-image.png")
+                {
+                    var interstitial = new MemoryStream("<!doctype html><title>Verification fixture</title>"u8.ToArray());
+                    eventArgs.Response = environment.CreateWebResourceResponse(interstitial, 403, "Forbidden",
+                        "Content-Type: text/html\r\nCache-Control: no-store" + (markChallenge ? "\r\ncf-mitigated: challenge" : ""));
+                    return;
+                }
                 if (path == "/held-image.png" || holdGrants && path == "/settings/organization/billing/credit-grants")
                 {
                     eventArgs.Response = environment.CreateWebResourceResponse(null, 503, "Busy", "");
@@ -231,7 +242,7 @@ internal static class ApiCreditsSmoke
                         $"""<div id="trial"></div><a href="https://chatgpt.com/redeem?api_organization_id={org}">Redeem gift card</a><template id="ready">{balance}</template><script>setTimeout(() => document.querySelector('#trial').append(document.querySelector('#ready').content), 1600)</script>""",
                     "/settings/organization/billing/overview" when holdOverviewResource =>
                         $"""{balance}<a href="https://chatgpt.com/redeem?api_organization_id={org}">Redeem gift card</a><img src="/held-image.png">""",
-                    "/settings/organization/billing/overview" => balance,
+                    "/settings/organization/billing/overview" => challengedImage ? balance + """<img src="/unrelated-image.png">""" : balance,
                     "/settings/organization/general" => $"""<input aria-label="Organization ID" readonly value="{org}">""",
                     "/settings/organization/billing/credit-grants" => "<table><tr><td>Received</td><td>State</td><td>Balance</td><td>Expires</td></tr><tr><td>Nov 25, 2026</td><td>Available</td><td>US$59.00 / US$100.00</td><td>Dec 04, 2026</td></tr></table>",
                     _ => ""
@@ -265,6 +276,50 @@ internal static class ApiCreditsSmoke
                     "The optional grant request times out independently and keeps the verified balance and overview expiry");
             }
             holdGrants = false;
+
+            challengePath = "/settings/organization/billing/overview";
+            markChallenge = false;
+            using (var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(2)))
+            {
+                try
+                {
+                    await ApiBillingBrowser.ReadOverviewAsync(browser, org, deadline.Token);
+                    throw new InvalidOperationException("An ordinary 403 cannot supply a balance");
+                }
+                catch (OperationCanceledException) when (deadline.IsCancellationRequested) { }
+                catch (ApiBillingException error) { Check(!error.Message.Contains("Cloudflare"), "A bare 403 is not a verification prompt"); }
+            }
+            markChallenge = true;
+            using (var challengeDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(12)))
+            {
+                try
+                {
+                    await ApiBillingBrowser.ReadOverviewAsync(browser, org, challengeDeadline.Token);
+                    throw new InvalidOperationException("A challenge document must not produce a balance");
+                }
+                catch (ApiBillingException error)
+                {
+                    Check(error.Message.Contains("Cloudflare") && error.Message.Contains("Reconnect API sign-in"),
+                        $"The challenged document must direct the user to reconnect, got '{error.Message}'");
+                }
+            }
+
+            var manualPrompt = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            using (var recovery = new CancellationTokenSource(TimeSpan.FromSeconds(12)))
+            {
+                var connecting = ApiBillingBrowser.WaitForConnectionAsync(browser, org, _ => false, message =>
+                {
+                    if (message.Contains("Cloudflare") && message.Contains("this window")) manualPrompt.TrySetResult();
+                }, recovery.Token);
+                await manualPrompt.Task.WaitAsync(recovery.Token);
+                Check(!connecting.IsCompleted, "The interactive window stays on the verification page");
+                challengePath = null;
+                challengedImage = true;
+                browser.Reload(); // Simulate the normal document returned after the user verifies.
+                var (verified, balanceAfterVerification) = await connecting;
+                Check(verified.OrganizationId == org && balanceAfterVerification?.RemainingUsd == 59,
+                    "Completing verification resumes the same organization’s billing read");
+            }
 
             signedIn = false;
             var signInRedirectBlocked = false;
@@ -305,7 +360,7 @@ internal static class ApiCreditsSmoke
             foreach (var response in heldResponses) response.Dispose();
             controller.Close();
         }
-        Console.WriteLine("PASS hidden and post-login WebView2 billing, slow asset and grants isolation, sign-in redirect and cross-organization protection");
+        Console.WriteLine("PASS WebView2 billing: Cloudflare challenge vs ordinary 403, interactive recovery, slow assets, optional grants, sign-in and organization checks");
     }
 
     private static async Task Settle(Window window)

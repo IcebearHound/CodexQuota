@@ -62,7 +62,24 @@ internal static class ApiBillingBrowser
     }
 
     internal static async Task<(ApiBillingPage Page, ApiCreditReading? Reading)> ReadOverviewAsync(CoreWebView2 browser,
-        string? expectedOrg, CancellationToken cancellationToken, bool navigate = true, Func<string, bool>? alreadyConnected = null)
+        string? expectedOrg, CancellationToken cancellationToken)
+    {
+        using var read = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        // A managed check can clear by itself. A normal document disarms this short
+        // deadline; ordinary slow billing pages keep their full refresh budget.
+        using var verification = new VerificationWatch(browser, pending =>
+            read.CancelAfter(pending ? TimeSpan.FromSeconds(6) : Timeout.InfiniteTimeSpan));
+        try { return await ReadOrganizationAsync(browser, expectedOrg, read.Token, navigate: true); }
+        catch (Exception error) when (verification.Pending && !cancellationToken.IsCancellationRequested &&
+            error is ApiBillingException or OperationCanceledException)
+        {
+            throw new ApiBillingException(L.F("Cloudflare 要求验证。请在此 API 账号的「⋯ → 重新连接 API 登录」窗口完成验证。",
+                "Cloudflare verification required. Open this API account’s ⋯ → Reconnect API sign-in to complete it."));
+        }
+    }
+
+    private static async Task<(ApiBillingPage Page, ApiCreditReading? Reading)> ReadOrganizationAsync(CoreWebView2 browser,
+        string? expectedOrg, CancellationToken cancellationToken, bool navigate, Func<string, bool>? alreadyConnected = null)
     {
         if (navigate) await NavigateAsync(browser, Overview, cancellationToken);
         // The organization switcher and wallet may appear before the trial balance finishes
@@ -117,6 +134,12 @@ internal static class ApiBillingBrowser
         var reading = false;
         var redirectedFromLanding = false;
         (int Revision, string Org)? tried = null;
+        using var verification = new VerificationWatch(browser, pending =>
+        {
+            if (pending) status(L.F("请在此窗口完成 Cloudflare 验证，随后会自动读取账单。",
+                "Complete Cloudflare verification in this window. Billing will be read automatically."));
+            else status(L.F("验证页已关闭，正在等待账单页面…", "Waiting for billing after verification…"));
+        });
         void Navigated(object? sender, CoreWebView2NavigationCompletedEventArgs args) { if (!reading) revision++; }
         browser.NavigationCompleted += Navigated;
         try
@@ -127,12 +150,12 @@ internal static class ApiBillingBrowser
                 cancel.ThrowIfCancellationRequested();
                 // The usual sign-in return is Billing overview itself. Some providers return
                 // to the Platform home instead. Follow that trusted landing once, not a login page.
-                if (!redirectedFromLanding && IsPlatformLanding(browser.Source))
+                if (!verification.Pending && !redirectedFromLanding && IsPlatformLanding(browser.Source))
                 {
                     redirectedFromLanding = true;
                     browser.Navigate(Overview);
                 }
-                var preview = await PeekAsync(browser, Overview, cancel);
+                var preview = verification.Pending ? null : await PeekAsync(browser, Overview, cancel);
                 if (preview?.OrganizationName is { Length: > 0 } name)
                 {
                     var key = (revision, preview.OrganizationId ?? name);
@@ -145,8 +168,16 @@ internal static class ApiBillingBrowser
                         status(L.F("登录已识别，正在读取 API 赠送额度…", "Signed in. Reading the API promotional balance…"));
                         try
                         {
-                            var (page, balance) = await ReadOverviewAsync(browser, expectedOrg, attempt.Token, navigate: false, alreadyConnected);
+                            var (page, balance) = await ReadOrganizationAsync(browser, expectedOrg, attempt.Token, navigate: false, alreadyConnected);
                             return (page, balance is null ? null : await ReadGrantDetailsAsync(browser, page, balance, cancel));
+                        }
+                        catch (Exception error) when (!cancel.IsCancellationRequested && verification.Pending &&
+                            error is ApiBillingException or OperationCanceledException)
+                        {
+                            // General can also be challenged while resolving the organization.
+                            // Leave the document in place, with no deadline on the user's input.
+                            while (verification.Pending) await Task.Delay(500, cancel);
+                            tried = null;
                         }
                         catch (OperationCanceledException) when (!cancel.IsCancellationRequested)
                         {
@@ -159,7 +190,9 @@ internal static class ApiBillingBrowser
                             // creating another attempt for the same organization.
                             if (!cancel.IsCancellationRequested && IsPage(browser.Source, General))
                             {
-                                try { await NavigateAsync(browser, Overview, attempt.Token); }
+                                using var back = CancellationTokenSource.CreateLinkedTokenSource(cancel);
+                                back.CancelAfter(TimeSpan.FromSeconds(10));
+                                try { await NavigateAsync(browser, Overview, back.Token); }
                                 catch (Exception error) when (!cancel.IsCancellationRequested && error is (ApiBillingException or OperationCanceledException)) { }
                             }
                             reading = false;
@@ -186,6 +219,52 @@ internal static class ApiBillingBrowser
     private static bool IsSignInPage(string? value) =>
         Uri.TryCreate(value, UriKind.Absolute, out var url) && url.Scheme == Uri.UriSchemeHttps && url.IsDefaultPort &&
         (url.Host == "auth.openai.com" || url.Host == "platform.openai.com" && url.AbsolutePath.TrimEnd('/') is "/login" or "/auth/login");
+
+    // Inspect only document responses and the official challenge marker. A 403, a
+    // Cloudflare-served image, or a Turnstile frame is not evidence of a blocked bill.
+    private sealed class VerificationWatch : IDisposable
+    {
+        private readonly CoreWebView2 browser;
+        private readonly Action<bool> changed;
+        private Uri? document;
+        internal bool Pending { get; private set; }
+
+        internal VerificationWatch(CoreWebView2 browser, Action<bool> changed)
+        {
+            this.browser = browser;
+            this.changed = changed;
+            browser.NavigationStarting += Navigating;
+            browser.WebResourceResponseReceived += ResponseReceived;
+        }
+
+        private void Navigating(object? sender, CoreWebView2NavigationStartingEventArgs args) =>
+            Uri.TryCreate(args.Uri, UriKind.Absolute, out document);
+
+        private void ResponseReceived(object? sender, CoreWebView2WebResourceResponseReceivedEventArgs args)
+        {
+            if (document is null) return;
+            var request = args.Request;
+            var uri = request.Uri;
+            if (!Uri.TryCreate(uri, UriKind.Absolute, out var responseUri) || document != responseUri) return;
+            // WebView2 does not always expose Sec-Fetch-Dest. Match the outstanding
+            // top-level navigation, then ignore all other responses for that document.
+            var headers = request.Headers;
+            if (headers.Contains("Sec-Fetch-Dest") && headers.GetHeader("Sec-Fetch-Dest") != "document") return;
+            document = null;
+            var pending = (IsPage(uri, Overview) || IsPage(uri, General) || IsSignInPage(uri) || IsPlatformLanding(uri)) &&
+                args.Response.Headers.Contains("cf-mitigated") && string.Equals(args.Response.Headers.GetHeader("cf-mitigated"),
+                    "challenge", StringComparison.OrdinalIgnoreCase);
+            if (Pending == pending) return;
+            Pending = pending;
+            changed(pending);
+        }
+
+        public void Dispose()
+        {
+            browser.NavigationStarting -= Navigating;
+            browser.WebResourceResponseReceived -= ResponseReceived;
+        }
+    }
 
     private static ApiBillingException SignInRequired() => new(L.F("OpenAI Platform 要求登录。请从 API 账号菜单重新连接。",
         "OpenAI Platform requires sign-in. Reconnect from the API account menu."));
