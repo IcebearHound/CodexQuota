@@ -91,7 +91,8 @@ internal static class GuideSmoke
                     else if (args.Contains("--switching"))
                     {
                         await CheckAccountSwitchingPreference(guide, (MainWindow)app.MainWindow, store, args);
-                        await SwitchingSmoke.Run((MainWindow)app.MainWindow, store);
+                        var preview = Array.IndexOf(args, "--preview-dir");
+                        await SwitchingSmoke.Run((MainWindow)app.MainWindow, store, preview >= 0 ? args[preview + 1] : null);
                     }
                     else if (args.Contains("--external-host-recovery")) await ExternalHostSmoke.Run(app);
                     else if (args.Contains("--desktop-recovery")) await NativeWindowSmoke.CheckMainRecovery(app);
@@ -419,7 +420,7 @@ internal static class GuideSmoke
         }
     }
 
-    private static void Capture(Window window, string folder, string filename)
+    internal static void Capture(Window window, string folder, string filename)
     {
         Directory.CreateDirectory(folder);
         var bitmap = new RenderTargetBitmap((int)window.ActualWidth, (int)window.ActualHeight, 96, 96, PixelFormats.Pbgra32);

@@ -1,6 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -147,7 +149,10 @@ public partial class MainWindow
         if (group.IsCurrent) return;
         var target = group.Sources.Where(source => source.Managed).OrderBy(source => source.HasError).ThenByDescending(source => source.Snapshot?.FetchedAt).FirstOrDefault();
         if (target is null || (!demo && GetCli() is null)) return;
-        if (frenzy is not null) StopFrenzy();
+        var originalWatch = frenzy;
+        FrenzyWatch? carriedWatch = null;
+        var accountChanged = false;
+        var keepWatch = false;
         switching = true;
         var dialog = DialogLayout.Create(AccountDialogOwner, L.T("正在切换"), 420);
         var root = new StackPanel { Margin = new Thickness(24, 12, 24, 24) }; DialogLayout.Frame(dialog, root);
@@ -169,34 +174,93 @@ public partial class MainWindow
             try
             {
                 var cli = demo ? null : GetCli()!;
+                var local = accounts.FirstOrDefault(source => source.Record.IsCurrent);
+                string? newIdentity = null;
                 if (demo) await System.Threading.Tasks.Task.Delay(650);
                 else
                 {
                     await Task.WhenAll(accountRefreshes.Where(pair => pair.Key.Record.IsCurrent || ReferenceEquals(pair.Key, target)).Select(pair => pair.Value).ToArray());
-                    var local = accounts.FirstOrDefault(source => source.Record.IsCurrent);
                     var previousAccount = local?.Snapshot?.AccountId;
                     var verified = await new AccountSwitcher(store).SwitchAsync(cli!, target.Record, lifetime.Token);
+                    accountChanged = true;
+                    newIdentity = verified?.AccountId;
+                    if (originalWatch is { } watch && SameWatch(watch) && newIdentity is not null
+                        && frenzyProfiles.ContainsValue(newIdentity) && !watch.HasLanded(newIdentity))
+                    {
+                        carriedWatch = watch;
+                        frenzyExpectedCurrent = newIdentity;
+                    }
                     deferredSidebarSync?.Cancel();
-                    sidebarTransfer = SidebarTransfer(previousAccount, verified?.AccountId);
+                    sidebarTransfer = SidebarTransfer(previousAccount, newIdentity);
                     if (verified is not null && local is not null) PublishQuotaSnapshot(local, verified, fromCache: true);
                 }
                 completed = true; progress.Visibility = Visibility.Collapsed;
-                heading.Text = L.T("账号已切换"); dialog.Title = heading.Text;
-                message.Text = L.F("重启 Codex 以加载新账号。重启后会打开最近运行的会话，未完成的任务需要手动继续。",
-                    "Restart Codex to load the new account. The most recent running chat will reopen; continue unfinished work there.");
-                var later = new Button { Content = L.T("稍后重启"), Margin = new Thickness(0, 0, 8, 0) }; later.Click += (_, _) => dialog.Close();
-                var restart = new Button { Content = L.T("立即重启") };
+                heading.Text = L.F("重启 Codex", "Restart Codex"); dialog.Title = L.T("账号已切换");
+                message.Text = L.F("新账号将在重启后生效。", "The new account takes effect after restart.");
+                if (carriedWatch is not null)
+                    message.Text += " " + L.F("选择续跑可保留本轮狂暴模式。", "Resume tasks to keep this Frenzy watch running.");
+                else if (originalWatch is not null)
+                    message.Text += " " + L.F("这次换号会结束本轮狂暴模式。", "This switch ends the current Frenzy watch.");
+                var resume = SettingsControls.CreateToggle(L.F("重启后续跑原任务", "Resume tasks after restart"), "play",
+                    carriedWatch is not null, L.F("在新账号下继续正在运行或因额度中断的桌面任务。新账号会收到原会话上下文；等待输入或审批的任务不续跑。",
+                        "Continue running or quota-blocked desktop tasks. The new account receives their chat context. Tasks awaiting input or approval stay pending."));
+                resume.Margin = new Thickness(0, 8, 0, 12);
+                resume.IsEnabled = newIdentity is not null;
+                if (resume.IsEnabled) root.Children.Insert(root.Children.IndexOf(actions), resume);
+                var later = new Button { Content = L.T("稍后重启"), Style = (Style)dialog.FindResource("QuietButton"), Margin = new Thickness(0, 0, 8, 0) };
+                later.Click += (_, _) => dialog.Close();
+                var restart = new Button();
+                restart.SetResourceReference(Control.BackgroundProperty, "SelectedFill");
+                restart.SetResourceReference(Control.BorderBrushProperty, "Accent");
+                void LabelRestart() => restart.Content = resume.IsChecked == true
+                    ? L.F("重启并续跑", "Restart and resume") : L.T("立即重启");
+                resume.Checked += (_, _) => LabelRestart();
+                resume.Unchecked += (_, _) => LabelRestart();
+                LabelRestart();
                 restart.Click += async (_, _) =>
                 {
-                    restart.IsEnabled = false; later.IsEnabled = false; restarting = true;
+                    restart.IsEnabled = false; later.IsEnabled = false; resume.IsEnabled = false; restarting = true;
+                    var continueWork = resume.IsChecked == true && newIdentity is not null;
+                    var watch = continueWork ? carriedWatch : null;
+                    IReadOnlyList<FrenzyChat> work = [];
+                    FrenzyDelivery? delivery = null;
+                    var cutoff = default(DateTimeOffset);
+                    var afterClose = false;
                     try
                     {
-                        Func<CancellationToken, Task>? beforeLaunch = sidebarTransfer is { } transfer ? async token =>
+                        Func<CancellationToken, Task>? beforeLaunch = continueWork || sidebarTransfer is not null ? async token =>
                         {
-                            await SyncSidebarAfterCloseAsync(transfer, false, token);
-                            syncedDuringRestart = true;
+                            afterClose = true;
+                            cutoff = DateTimeOffset.UtcNow;
+                            if (sidebarTransfer is { } transfer)
+                            {
+                                await SyncSidebarAfterCloseAsync(transfer, false, token);
+                                syncedDuringRestart = true;
+                            }
+                            if (work.Count == 0 || watch is not null && !SameWatch(watch)) return;
+                            work = MarkSwitchInterruption(work, cutoff);
+                            if (watch is not null)
+                            {
+                                frenzyParked = work;
+                                frenzyClosedAt = cutoff;
+                                frenzyAwaiting.Clear();
+                            }
+                            delivery = await QueueSwitchWorkAsync(cli!, newIdentity!, work, cutoff, local, watch, token);
+                            if (watch is not null && SameWatch(watch))
+                            {
+                                KeepDeferred(delivery, work, cutoff);
+                                frenzyQuotaBlocked = frenzySawExhaustion = frenzyParked.Count > 0;
+                            }
                         } : null;
-                        var outcome = demo ? CodexRestartOutcome.Restarted : await restartCodex(token => CaptureRestartSessionAsync(token), beforeLaunch, true, lifetime.Token);
+                        var outcome = demo ? CodexRestartOutcome.Restarted : await restartCodex(async token =>
+                        {
+                            if (!continueWork) return await CaptureRestartSessionAsync(token);
+                            var since = watch?.StartedAt ?? DateTimeOffset.UtcNow;
+                            var observed = await ReadFrenzyActivityAsync(token, since);
+                            work = CaptureSwitchWork(observed, since,
+                                includeParked: watch is not null && ReferenceEquals(frenzy, watch));
+                            return PreferredSwitchThread(work) ?? observed.RestartThreadId ?? observed.QuotaBlockedThreadId;
+                        }, beforeLaunch, true, lifetime.Token);
                         if (outcome == CodexRestartOutcome.Unavailable)
                         {
                             message.Text = L.T("未找到可用的 Codex 注册启动入口，请从开始菜单启动 Codex。");
@@ -208,15 +272,33 @@ public partial class MainWindow
                                 "Quit the Codex desktop app, then start it again to load the new account.");
                             return;
                         }
-                        if (outcome == CodexRestartOutcome.SessionUnavailable)
+                        keepWatch = watch is not null && ReferenceEquals(watch, frenzy) && outcome != CodexRestartOutcome.SwitchedWhileOffline;
+                        if (originalWatch is not null && ReferenceEquals(originalWatch, frenzy) && !keepWatch) StopFrenzy();
+                        if (keepWatch) nextAutomaticRestart = default;
+                        if (delivery is not null && outcome != CodexRestartOutcome.SwitchedWhileOffline
+                            && (watch is null || SameWatch(watch)))
+                            WakeSwitchWork(delivery, work, cutoff, reportDeferred: watch is null);
+                        if (outcome == CodexRestartOutcome.SessionUnavailable && delivery?.Wake.Count is not > 0)
                             ShowNotice(L.F("Codex 已重启，请从异常会话列表打开原会话。", "Codex restarted. Open the previous chat from Session Issues."));
                         else if (outcome == CodexRestartOutcome.SwitchedWhileOffline)
                             ShowNotice(L.F("下次打开 Codex 时将使用新账号。", "The new account will be used the next time Codex opens."));
+                        else if (watch is not null && !SameWatch(watch))
+                            ShowNotice(L.F("本轮狂暴模式已结束，未自动续跑。", "This Frenzy watch ended. Tasks did not resume automatically."));
+                        else if (continueWork && work.Count == 0)
+                            ShowNotice(L.F("Codex 已重启。未找到符合续跑条件的原任务。", "Codex restarted. No eligible tasks were found to resume."));
                         restarting = false; dialog.Close();
                     }
-                    catch (Exception error) when (error is System.ComponentModel.Win32Exception or System.Runtime.InteropServices.COMException or InvalidOperationException or OperationCanceledException)
-                    { message.Text = L.T("Codex 未能自动重启，请手动启动并恢复会话。"); }
-                    finally { restarting = false; restart.IsEnabled = true; later.IsEnabled = true; }
+                    catch (Exception error) when (error is CodexException or IOException or UnauthorizedAccessException or JsonException
+                        or System.ComponentModel.Win32Exception or System.Runtime.InteropServices.COMException or InvalidOperationException or OperationCanceledException)
+                    {
+                        if (!exiting && afterClose && work.Count > 0)
+                            ReportFrenzyDeliveryIssue(work.Select(chat => chat.ThreadId).ToArray());
+                        message.Text = continueWork
+                            ? L.F("未能完成重启续跑。请检查 Codex 和原会话，或取消续跑后重试重启。",
+                                "Could not finish restarting and resuming. Check Codex and the original chats, or turn off task resumption and retry.")
+                            : L.T("Codex 未能自动重启，请手动启动并恢复会话。");
+                    }
+                    finally { restarting = false; restart.IsEnabled = true; later.IsEnabled = true; resume.IsEnabled = newIdentity is not null; }
                 };
                 actions.Children.Add(later); actions.Children.Add(restart);
                 var current = accounts.FirstOrDefault(source => source.Record.IsCurrent);
@@ -229,7 +311,17 @@ public partial class MainWindow
                 var close = new Button { Content = L.T("关闭") }; close.Click += (_, _) => dialog.Close(); actions.Children.Add(close);
             }
         };
-        try { dialog.ShowDialog(); } finally { switching = false; }
+        try { dialog.ShowDialog(); }
+        finally
+        {
+            switching = false;
+            if (originalWatch is not null && ReferenceEquals(originalWatch, frenzy))
+            {
+                if (accountChanged && !keepWatch) StopFrenzy();
+                else if (originalWatch.AllAccountsLanded) await CheckFrenzyCompletionAsync(originalWatch);
+            }
+            UpdateFrenzyPresentation();
+        }
     }
 
     private (string Source, string Target)? SidebarTransfer(string? source, string? target)

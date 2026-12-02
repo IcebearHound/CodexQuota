@@ -3,14 +3,16 @@ using System.IO;
 using System.Reflection;
 using System.Text.Json;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Threading;
 using Quota.Core;
 using Quota.Desktop;
 
 internal static class SwitchingSmoke
 {
-    public static async Task Run(MainWindow main, AccountStore store)
+    public static async Task Run(MainWindow main, AccountStore store, string? preview = null)
     {
         if (!AccountSwitcher.CurrentHome.StartsWith(store.Root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("Switch fixture must use its isolated Codex home.");
@@ -102,6 +104,206 @@ internal static class SwitchingSmoke
         await CheckFrenzyNaturalRenewal(main, store, accounts);
         await CheckFrenzyResetRotation(main, store, accounts);
         await CheckFrenzyExhaustion(main, store, accounts);
+        await CheckUntrackedFrenzyExhaustion(main, store, accounts, cli);
+        await CheckManualContinuation(main, store, accounts, groups, preview);
+    }
+
+    private static async Task CheckUntrackedFrenzyExhaustion(MainWindow main, AccountStore store,
+        ObservableCollection<AccountViewModel> accounts, string cli)
+    {
+        var home = AccountSwitcher.CurrentHome;
+        var now = DateTimeOffset.UtcNow;
+        var target = new AccountViewModel(new() { Name = "Untracked fallback" });
+        var profile = store.CreateProfile(target.Record.Id);
+        var saved = new[] { "restartCodex", "queueFrenzy", "openThread", "frenzyActivityReader" }.ToDictionary(key => key, key => Field(key).GetValue(main));
+        var timer = (DispatcherTimer)Field("timer").GetValue(main)!;
+        var activityTimer = (DispatcherTimer)Field("activityTimer").GetValue(main)!;
+        var settings = (WidgetSettings)Field("settings").GetValue(main)!;
+        var sync = settings.SyncSidebarProjectGroups;
+        var activityPolling = activityTimer.IsEnabled;
+        timer.Stop(); activityTimer.Stop();
+        try
+        {
+            WriteAuthentication(home, "a"); SetQuota(home, 100, now);
+            WriteAuthentication(profile, "b"); SetQuota(profile, 100, now);
+            File.WriteAllText(Path.Combine(profile, ".quota-test-scenario"), "switch-race");
+            accounts.Add(target);
+            SetWatch(main, now, ["a", "b"], target, "b");
+            settings.SyncSidebarProjectGroups = false;
+            var blocked = new[] { Guid.NewGuid().ToString(), Guid.NewGuid().ToString() }
+                .Select(id => new CodexObservedTurn(id, "quota-turn", now.AddMinutes(-4), now, CodexActivityKind.Error, true) { IsDesktop = true }).ToArray();
+            var state = new CodexActivitySnapshot(CodexActivityKind.Error)
+            {
+                Turns = blocked.Concat([blocked[0] with { ThreadId = Guid.NewGuid().ToString(), IsDesktop = false }]).ToArray()
+            };
+            var wakes = new List<string>();
+            var restarts = 0;
+            Field("frenzyActivityReader").SetValue(main, (Func<CancellationToken, Task<CodexActivitySnapshot>>)(_ => Task.FromResult(state)));
+            Field("restartCodex").SetValue(main, (Func<Func<CancellationToken, Task<string?>>?, Func<CancellationToken, Task>?, bool, CancellationToken, Task<CodexRestartOutcome>>)Restart);
+            Field("queueFrenzy").SetValue(main, (Func<string, string, IReadOnlyList<FrenzyChat>, DateTimeOffset, Func<UsageSnapshot, bool>, CancellationToken, Task<FrenzyDelivery>>)Queue);
+            Field("openThread").SetValue(main, (Action<Uri>)(uri => wakes.Add(uri.Segments.Last())));
+            await (Task)Call(main, "RefreshQuotasAsync", false, true)!;
+            Check(restarts == 0 && main.FrenzyStatus.Tooltip.Contains("Waiting for usable quota"),
+                "A live exhausted backup produces an actionable state without restarting");
+            SetQuota(profile, 5, now);
+            Call(main, "ObserveFrenzyActivity", state);
+            await WaitFor(() => wakes.Count == blocked.Length && !(bool)Field("switching").GetValue(main)!, "untracked quota errors refresh and switch without a scheduled poll");
+            Check(restarts == 1 && wakes.ToHashSet().SetEquals(blocked.Select(turn => turn.ThreadId)) && ReadAccount(home) == "b",
+                "The original quota-blocked chats wake on the verified replacement account before the next timer tick");
+            Call(main, "ObserveFrenzyActivity", state);
+            Check(!(bool)Field("refreshing").GetValue(main)!, "The same blocked turns do not retrigger an immediate quota refresh");
+            Console.WriteLine("PASS untracked desktop quota errors trigger failover immediately; exhausted backup and duplicate errors are handled");
+
+            async Task<CodexRestartOutcome> Restart(Func<CancellationToken, Task<string?>>? capture, Func<CancellationToken, Task>? commit,
+                bool force, CancellationToken token)
+            {
+                restarts++;
+                Check(force && await capture!(token) == blocked[0].ThreadId, "An untracked quota error may reopen the affected desktop chat");
+                await commit!(token);
+                return CodexRestartOutcome.SessionRequested;
+            }
+            Task<FrenzyDelivery> Queue(string usedCli, string identity, IReadOnlyList<FrenzyChat> work, DateTimeOffset cutoff,
+                Func<UsageSnapshot, bool> canStart, CancellationToken token)
+            {
+                Check(usedCli == cli && identity == "b" && canStart(target.Snapshot!)
+                    && work.Count == 2 && work.All(chat => chat.QuotaBlocked && chat.InterruptedAt == cutoff),
+                    "The handoff queues both blocked desktop chats, not the CLI");
+                return Task.FromResult(new FrenzyDelivery(work.Select(chat => chat.ThreadId).ToArray(), []));
+            }
+        }
+        finally
+        {
+            Call(main, "StopFrenzy");
+            foreach (var pair in saved) Field(pair.Key).SetValue(main, pair.Value);
+            settings.SyncSidebarProjectGroups = sync;
+            accounts.Remove(target); store.DeleteProfile(target.Record.Id);
+            timer.Start(); if (activityPolling) activityTimer.Start();
+        }
+    }
+
+    private static async Task CheckManualContinuation(MainWindow main, AccountStore store, ObservableCollection<AccountViewModel> accounts,
+        ObservableCollection<AccountGroupViewModel> groups, string? preview)
+    {
+        var home = AccountSwitcher.CurrentHome;
+        var now = DateTimeOffset.UtcNow;
+        var saved = new[] { "restartCodex", "frenzyActivityReader", "queueFrenzy", "openThread" }.ToDictionary(name => name, name => Field(name).GetValue(main));
+        var settings = (WidgetSettings)Field("settings").GetValue(main)!;
+        var sync = settings.SyncSidebarProjectGroups;
+        var timer = (DispatcherTimer)Field("activityTimer").GetValue(main)!;
+        var activityPolling = timer.IsEnabled;
+        timer.Stop();
+        try
+        {
+            settings.SyncSidebarProjectGroups = false;
+            foreach (var withWatch in new[] { false, true })
+            {
+                var target = new AccountViewModel(new() { Name = "Manual continuation target" });
+                var profile = store.CreateProfile(target.Record.Id);
+                WriteAuthentication(home, "a"); SetQuota(home, 5, now);
+                WriteAuthentication(profile, "b"); SetQuota(profile, 5, now);
+                File.WriteAllText(Path.Combine(profile, ".quota-test-scenario"), "switch-race");
+                var current = accounts.Single(account => account.Record.IsCurrent);
+                current.SetSnapshot(new() { AccountId = "a", Email = "a@example.com" });
+                target.SetSnapshot(new() { AccountId = "b", Email = "b@example.com" });
+                accounts.Add(target);
+                if (withWatch) SetWatch(main, now, ["a", "b"], target, "b");
+                var watch = Field("frenzy").GetValue(main);
+                var original = new CodexObservedTurn(Guid.NewGuid().ToString(), "current-turn", now, now, CodexActivityKind.Working, false) { IsDesktop = true };
+                var blocked = original with { ThreadId = Guid.NewGuid().ToString(), Kind = CodexActivityKind.Error, QuotaBlocked = true };
+                var waiting = original with { ThreadId = Guid.NewGuid().ToString(), Kind = CodexActivityKind.NeedsInput, WaitingForInput = true };
+                var work = new CodexActivitySnapshot(CodexActivityKind.Error) { Turns = [original, blocked, waiting] };
+                var wakes = new List<string>();
+                var closeCalled = false;
+                var queued = false;
+                Field("frenzyActivityReader").SetValue(main, (Func<CancellationToken, Task<CodexActivitySnapshot>>)(_ => Task.FromResult(work)));
+                Field("restartCodex").SetValue(main, (Func<Func<CancellationToken, Task<string?>>?, Func<CancellationToken, Task>?, bool, CancellationToken, Task<CodexRestartOutcome>>)Restart);
+                Field("queueFrenzy").SetValue(main, (Func<string, string, IReadOnlyList<FrenzyChat>, DateTimeOffset, Func<UsageSnapshot, bool>, CancellationToken, Task<FrenzyDelivery>>)Queue);
+                Field("openThread").SetValue(main, (Action<Uri>)(uri =>
+                {
+                    Check(queued && uri.AbsolutePath.StartsWith("/wake/"), "Resume by waking durable work from the new desktop");
+                    wakes.Add(uri.Segments.Last());
+                }));
+                try
+                {
+                    var interaction = RestartFromDialog();
+                    Call(main, "SwitchAccountClick", new Button { Tag = groups.Single(group => group.Sources.Contains(target)) }, new RoutedEventArgs());
+                    await interaction;
+                    Check(wakes.ToHashSet().SetEquals([original.ThreadId, blocked.ThreadId]) && wakes.Count == 2,
+                        "Manual restart resumes both original chats exactly once and leaves the pending input alone");
+                    Check(ReferenceEquals(watch, Field("frenzy").GetValue(main)) && main.FrenzyStatus.Visible == withWatch,
+                        "A selected account preserves the watch; one-shot resumption does not enable Frenzy");
+                    if (withWatch) Check((string?)Field("frenzyExpectedCurrent").GetValue(main) == "b", "Frenzy now monitors the chosen account");
+                }
+                finally
+                {
+                    await Task.WhenAll(((Dictionary<AccountViewModel, Task>)Field("accountRefreshes").GetValue(main)!).Values.ToArray());
+                    Call(main, "StopFrenzy"); accounts.Remove(target); store.DeleteProfile(target.Record.Id);
+                }
+
+                async Task RestartFromDialog()
+                {
+                    Window? dialog = null;
+                    try
+                    {
+                        await WaitFor(() => Application.Current.Windows.OfType<Window>().Any(window => window.Title == L.T("账号已切换")), "manual switch finishes");
+                        dialog = Application.Current.Windows.OfType<Window>().Single(window => window.Title == L.T("账号已切换"));
+                        var resume = Descendants<CheckBox>(dialog).Single(box => AutomationProperties.GetName(box) == "Resume tasks after restart");
+                        Check(resume.IsChecked == withWatch, "Default to resuming only for a participating account while Frenzy is active");
+                        resume.IsChecked = true;
+                        await dialog.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
+                        if (withWatch && preview is not null) GuideSmoke.Capture(dialog, preview, "switch-account-resume.png");
+                        Descendants<Button>(dialog).Single(button => Equals(button.Content, "Restart and resume")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                        await WaitFor(() => !dialog.IsVisible, "restart and resume completes");
+                    }
+                    finally { if (dialog is { IsVisible: true }) dialog.Close(); }
+                }
+                async Task<CodexRestartOutcome> Restart(Func<CancellationToken, Task<string?>>? capture, Func<CancellationToken, Task>? beforeLaunch,
+                    bool force, CancellationToken token)
+                {
+                    Check(await capture!(token) == original.ThreadId && ReadAccount(home) == "b" && !queued,
+                        "Capture original work before exit, without queuing it on the old server");
+                    closeCalled = true;
+                    await beforeLaunch!(token);
+                    return CodexRestartOutcome.SessionRequested;
+                }
+                Task<FrenzyDelivery> Queue(string cli, string identity, IReadOnlyList<FrenzyChat> chats, DateTimeOffset cutoff,
+                    Func<UsageSnapshot, bool> canStart, CancellationToken token)
+                {
+                    var available = new UsageSnapshot { AccountId = "b", FetchedAt = DateTimeOffset.UtcNow,
+                        Buckets = [new() { LimitId = "codex", Windows = [new() { UsedPercent = 5 }] }] };
+                    Check(closeCalled && identity == "b" && canStart(available)
+                        && chats.Count == 2 && chats.All(chat => chat.InterruptedAt == cutoff), "Queue verified work only after the desktop exits");
+                    available.AccountId = "someone-else";
+                    Check(!canStart(available), "Reject credentials changed outside the account switch");
+                    queued = true;
+                    return Task.FromResult(new FrenzyDelivery(chats.Select(chat => chat.ThreadId).ToArray(), []));
+                }
+            }
+            Console.WriteLine("PASS manual Restart and resume restores desktop work; selected accounts retain Frenzy and ordinary switching stays opt-in");
+        }
+        finally
+        {
+            foreach (var pair in saved) Field(pair.Key).SetValue(main, pair.Value);
+            settings.SyncSidebarProjectGroups = sync; if (activityPolling) timer.Start();
+        }
+    }
+
+    private static object? Call(MainWindow main, string name, params object?[] args)
+        => typeof(MainWindow).GetMethod(name, BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(main, args);
+
+    private static void SetWatch(MainWindow main, DateTimeOffset now, string[] identities, AccountViewModel target, string targetId)
+    {
+        Field("frenzy").SetValue(main, new FrenzyWatch(null, now, identities));
+        Field("frenzyAllLanded").SetValue(main, false);
+        Field("frenzyExpectedCurrent").SetValue(main, identities[0]);
+        Field("nextAutomaticRestart").SetValue(main, default(DateTimeOffset));
+        ((Dictionary<string, string>)Field("frenzyProfiles").GetValue(main)!).Add(target.Record.Id, targetId);
+    }
+
+    private static void SetQuota(string profile, int used, DateTimeOffset now)
+    {
+        File.WriteAllText(Path.Combine(profile, ".quota-test-used-percent"), used.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        File.WriteAllText(Path.Combine(profile, ".quota-test-resets-at"), now.AddHours(3).ToUnixTimeSeconds().ToString(System.Globalization.CultureInfo.InvariantCulture));
     }
 
     private static async Task CheckFrenzyExhaustion(MainWindow main, AccountStore store, ObservableCollection<AccountViewModel> accounts)
