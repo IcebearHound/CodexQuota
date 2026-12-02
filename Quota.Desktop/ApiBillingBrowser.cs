@@ -21,8 +21,9 @@ internal static class ApiBillingBrowser
     private const string ReadPage = """
         (() => {
             const main = document.querySelector('main');
+            const path = location.pathname.replace(/\/$/, '');
             if (location.origin !== 'https://platform.openai.com' || !main ||
-                !/^\/settings\/organization\/(general|billing\/(overview|credit-grants))\/?$/.test(location.pathname)) return null;
+                !/^\/settings\/organization\/(general|billing\/(overview|credit-grants))$/.test(path)) return null;
             const clean = text => (text || '').replace(/\u00a0|\u202f/g, ' ').trim();
             const sidebar = main.querySelector('aside') || document.querySelector('#mobile-navigation');
             const organization = [...(sidebar || main).querySelectorAll('button[aria-haspopup]')]
@@ -31,7 +32,7 @@ internal static class ApiBillingBrowser
             const name = clean(organization?.previousElementSibling?.innerText) ||
                 clean(organization?.parentElement?.innerText.split('\n').find(s => !/^(Organization|组织)$/.test(clean(s))));
             const redeem = main.querySelector('a[href^="https://chatgpt.com/redeem"][href*="api_organization_id="]');
-            const idField = location.pathname.endsWith('general') &&
+            const idField = path.endsWith('/general') &&
                 main.querySelector('input[readonly][aria-label="Organization ID"], input[readonly][aria-label="组织 ID"]');
             const tables = [...main.querySelectorAll('table')].map(table => [...table.rows].map(row => [...row.cells].map(cell => clean(cell.innerText))));
             const grants = tables.find(rows => rows[0]?.[0] === 'Received' && rows[0]?.[2] === 'Balance' ||
@@ -39,7 +40,7 @@ internal static class ApiBillingBrowser
             return {
                 OrganizationId: redeem ? new URL(redeem.href).searchParams.get('api_organization_id') : idField?.value || null,
                 OrganizationName: name || null,
-                Text: location.pathname.endsWith('overview') ? clean(main.innerText).slice(0, 16000) : null,
+                Text: path.endsWith('/overview') ? clean(main.innerText).slice(0, 16000) : null,
                 GrantRows: grants || null
             };
         })()
@@ -60,7 +61,7 @@ internal static class ApiBillingBrowser
         browser.PermissionRequested += (_, args) => args.State = CoreWebView2PermissionState.Deny;
     }
 
-    internal static async Task<(ApiBillingPage Page, ApiCreditReading? Reading)> ReadAsync(CoreWebView2 browser,
+    internal static async Task<(ApiBillingPage Page, ApiCreditReading? Reading)> ReadOverviewAsync(CoreWebView2 browser,
         string? expectedOrg, CancellationToken cancellationToken, bool navigate = true, Func<string, bool>? alreadyConnected = null)
     {
         if (navigate) await NavigateAsync(browser, Overview, cancellationToken);
@@ -88,8 +89,12 @@ internal static class ApiBillingBrowser
             throw new ApiBillingException(L.F("当前组织与此 API 账号不符，请重新登录并选择原组织。", "The selected organization does not match this API account. Reconnect and select the original organization."));
         if (alreadyConnected?.Invoke(overview.OrganizationId!) == true)
             throw new ApiBillingException(L.F("这个 API 组织已连接。可在网页左侧切换到另一个组织。", "This API organization is already connected. To add another, switch organizations in the page sidebar."));
-        var reading = ApiCredits.Read(overview);
-        if (reading is null) return (overview, null);
+        return (overview, ApiCredits.Read(overview));
+    }
+
+    internal static async Task<ApiCreditReading> ReadGrantDetailsAsync(CoreWebView2 browser, ApiBillingPage overview,
+        ApiCreditReading reading, CancellationToken cancellationToken)
+    {
         // The overview is authoritative for USD. The grant table is only used to enrich
         // the reading with a denominator or expiry details that can be reconciled.
         using var details = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -99,10 +104,10 @@ internal static class ApiBillingBrowser
             await NavigateAsync(browser, Grants, details.Token);
             var grants = await WaitForPageAsync(browser, Grants, page => page.GrantRows is not null && page.OrganizationName is not null,
                 details.Token, 12);
-            return (overview, ApiCredits.Read(overview, grants));
+            return grants is not null ? ApiCredits.Read(overview, grants) ?? reading : reading;
         }
-        catch (ApiBillingException) { return (overview, reading); }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) { return (overview, reading); }
+        catch (Exception error) when (IsExpectedFailure(error)) { return reading; }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) { return reading; }
     }
 
     internal static async Task<(ApiBillingPage Page, ApiCreditReading? Reading)> WaitForConnectionAsync(CoreWebView2 browser,
@@ -138,7 +143,11 @@ internal static class ApiBillingBrowser
                         using var attempt = CancellationTokenSource.CreateLinkedTokenSource(cancel);
                         attempt.CancelAfter(TimeSpan.FromSeconds(42));
                         status(L.F("登录已识别，正在读取 API 赠送额度…", "Signed in. Reading the API promotional balance…"));
-                        try { return await ReadAsync(browser, expectedOrg, attempt.Token, navigate: false, alreadyConnected); }
+                        try
+                        {
+                            var (page, balance) = await ReadOverviewAsync(browser, expectedOrg, attempt.Token, navigate: false, alreadyConnected);
+                            return (page, balance is null ? null : await ReadGrantDetailsAsync(browser, page, balance, cancel));
+                        }
                         catch (OperationCanceledException) when (!cancel.IsCancellationRequested)
                         {
                             status(L.F("读取超时。可刷新账单页面，或切换组织后自动重试。", "The read timed out. Reload billing or switch organizations to retry."));
@@ -174,29 +183,55 @@ internal static class ApiBillingBrowser
     internal static bool IsBillingPage(string? uri) => IsPage(uri, Overview) || IsPage(uri, Grants);
     internal static bool IsReadPage(string? uri) => IsBillingPage(uri) || IsPage(uri, General);
 
+    private static bool IsSignInPage(string? value) =>
+        Uri.TryCreate(value, UriKind.Absolute, out var url) && url.Scheme == Uri.UriSchemeHttps && url.IsDefaultPort &&
+        (url.Host == "auth.openai.com" || url.Host == "platform.openai.com" && url.AbsolutePath.TrimEnd('/') is "/login" or "/auth/login");
+
+    private static ApiBillingException SignInRequired() => new(L.F("OpenAI Platform 要求登录。请从 API 账号菜单重新连接。",
+        "OpenAI Platform requires sign-in. Reconnect from the API account menu."));
+
+    private static ApiBillingException PageLoadFailed() => new(L.F("账单页面未能加载，请检查网络后刷新。",
+        "The billing page could not load. Check your connection and refresh."));
+
     private static async Task NavigateAsync(CoreWebView2 browser, string url, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var completed = new TaskCompletionSource<CoreWebView2NavigationCompletedEventArgs>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         ulong? navigationId = null;
         void Started(object? sender, CoreWebView2NavigationStartingEventArgs args)
         {
             if (navigationId is null && IsPage(args.Uri, url)) navigationId = args.NavigationId;
+            if (navigationId != args.NavigationId) return;
+            if (IsSignInPage(args.Uri)) ready.TrySetException(SignInRequired());
+            else if (args.Cancel) ready.TrySetException(PageLoadFailed());
+        }
+        void DocumentReady(object? sender, CoreWebView2DOMContentLoadedEventArgs args)
+        {
+            // Read rendered fields as soon as the document is ready. Full navigation can
+            // remain pending on unrelated resources long after the balance is available.
+            if (navigationId == args.NavigationId && IsPage(browser.Source, url)) ready.TrySetResult();
         }
         void Finished(object? sender, CoreWebView2NavigationCompletedEventArgs args)
         {
-            if (navigationId == args.NavigationId) completed.TrySetResult(args);
+            if (navigationId != args.NavigationId || ready.Task.IsCompleted) return;
+            if (args.HttpStatusCode == 401 || IsSignInPage(browser.Source)) ready.TrySetException(SignInRequired());
+            else if (!args.IsSuccess || !IsPage(browser.Source, url)) ready.TrySetException(PageLoadFailed());
+            else ready.TrySetResult();
         }
         browser.NavigationStarting += Started;
+        browser.DOMContentLoaded += DocumentReady;
         browser.NavigationCompleted += Finished;
         try
         {
             browser.Navigate(url);
-            var result = await completed.Task.WaitAsync(cancellationToken);
-            if (!result.IsSuccess && result.WebErrorStatus != CoreWebView2WebErrorStatus.OperationCanceled)
-                throw new ApiBillingException(L.F("账单页面未能加载，请检查网络后刷新。", "The billing page could not load. Check your connection and refresh."));
+            await ready.Task.WaitAsync(cancellationToken);
         }
-        finally { browser.NavigationStarting -= Started; browser.NavigationCompleted -= Finished; }
+        finally
+        {
+            browser.NavigationStarting -= Started;
+            browser.DOMContentLoaded -= DocumentReady;
+            browser.NavigationCompleted -= Finished;
+        }
     }
 
     private static async Task<ApiBillingPage?> WaitForPageAsync(CoreWebView2 browser, string url,

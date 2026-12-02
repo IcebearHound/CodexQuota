@@ -187,6 +187,7 @@ internal static class ApiCreditsSmoke
         var environment = await ApiBillingBrowser.OpenProfileAsync(store, Guid.NewGuid().ToString("N"));
         var controller = await environment.CreateCoreWebView2ControllerAsync(new WindowInteropHelper(main).EnsureHandle());
         controller.IsVisible = false;
+        var heldResponses = new List<CoreWebView2Deferral>();
         try
         {
             var browser = controller.CoreWebView2;
@@ -196,10 +197,28 @@ internal static class ApiCreditsSmoke
             const string balance = "<h3>Free trial</h3><div>API credit balance</div><div>$59.00</div><div>Next expiration: $59.00 on Dec 4, 2026.View credit grants</div>";
             var signedIn = true;
             var delayed = false;
+            var holdOverviewResource = false;
+            var holdGrants = false;
+            var overviewCompleted = false;
+            ulong? overviewNavigation = null;
             var loginPage = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            browser.NavigationStarting += (_, args) =>
+            {
+                if (args.Uri == ApiBillingBrowser.Overview) overviewNavigation = args.NavigationId;
+            };
+            browser.NavigationCompleted += (_, args) =>
+            {
+                if (args.NavigationId == overviewNavigation) overviewCompleted = true;
+            };
             browser.WebResourceRequested += (_, eventArgs) =>
             {
                 var path = new Uri(eventArgs.Request.Uri).AbsolutePath;
+                if (path == "/held-image.png" || holdGrants && path == "/settings/organization/billing/credit-grants")
+                {
+                    eventArgs.Response = environment.CreateWebResourceResponse(null, 503, "Busy", "");
+                    heldResponses.Add(eventArgs.GetDeferral());
+                    return;
+                }
                 if (!signedIn && path == "/settings/organization/billing/overview")
                 {
                     eventArgs.Response = environment.CreateWebResourceResponse(null, 302, "Found", "Location: https://platform.openai.com/login");
@@ -210,6 +229,8 @@ internal static class ApiCreditsSmoke
                 {
                     "/settings/organization/billing/overview" when delayed =>
                         $"""<div id="trial"></div><a href="https://chatgpt.com/redeem?api_organization_id={org}">Redeem gift card</a><template id="ready">{balance}</template><script>setTimeout(() => document.querySelector('#trial').append(document.querySelector('#ready').content), 1600)</script>""",
+                    "/settings/organization/billing/overview" when holdOverviewResource =>
+                        $"""{balance}<a href="https://chatgpt.com/redeem?api_organization_id={org}">Redeem gift card</a><img src="/held-image.png">""",
                     "/settings/organization/billing/overview" => balance,
                     "/settings/organization/general" => $"""<input aria-label="Organization ID" readonly value="{org}">""",
                     "/settings/organization/billing/credit-grants" => "<table><tr><td>Received</td><td>State</td><td>Balance</td><td>Expires</td></tr><tr><td>Nov 25, 2026</td><td>Available</td><td>US$59.00 / US$100.00</td><td>Dec 04, 2026</td></tr></table>",
@@ -219,13 +240,56 @@ internal static class ApiCreditsSmoke
                 eventArgs.Response = environment.CreateWebResourceResponse(html, 200, "OK", "Content-Type: text/html; charset=utf-8");
             };
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
-            var (page, data) = await ApiBillingBrowser.ReadAsync(browser, org, timeout.Token);
-            Check(page.OrganizationId == org && data is { RemainingUsd: 59, GrantedUsd: 100, ExpiringUsd: 59 }, "Foreground and background reader can resolve the organization and grant arithmetic without a wallet link");
-            try { await ApiBillingBrowser.ReadAsync(browser, "org-wrong-fixture", timeout.Token); throw new InvalidOperationException("A different organization's balance must be rejected"); }
+            var (page, data) = await ApiBillingBrowser.ReadOverviewAsync(browser, org, timeout.Token);
+            Check(page.OrganizationId == org && data is { RemainingUsd: 59, ExpiringUsd: 59 }, "The General page can resolve an organization without a wallet link");
+            var enriched = await ApiBillingBrowser.ReadGrantDetailsAsync(browser, page, data!, timeout.Token);
+            Check(enriched is { RemainingUsd: 59, GrantedUsd: 100, ExpiringUsd: 59 }, "Grant details reconcile with the verified balance");
+            try { await ApiBillingBrowser.ReadOverviewAsync(browser, "org-wrong-fixture", timeout.Token); throw new InvalidOperationException("A different organization's balance must be rejected"); }
             catch (ApiBillingException) { }
 
-            using var loginTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(18));
+            holdOverviewResource = true;
+            overviewCompleted = false;
+            using (var overviewDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(4)))
+            {
+                (page, data) = await ApiBillingBrowser.ReadOverviewAsync(browser, org, overviewDeadline.Token);
+                Check(data is { RemainingUsd: 59 } && heldResponses.Count == 1 && !overviewCompleted,
+                    "Hidden refresh reads the verified balance before an unrelated image finishes loading");
+                overviewDeadline.Cancel();
+            }
+            holdOverviewResource = false;
+            holdGrants = true;
+            using (var detailsDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(15)))
+            {
+                var fallback = await ApiBillingBrowser.ReadGrantDetailsAsync(browser, page, data!, detailsDeadline.Token);
+                Check(fallback == data && heldResponses.Count == 2 && !detailsDeadline.IsCancellationRequested,
+                    "The optional grant request times out independently and keeps the verified balance and overview expiry");
+            }
+            holdGrants = false;
+
             signedIn = false;
+            var signInRedirectBlocked = false;
+            void BlockNonReadPages(object? sender, CoreWebView2NavigationStartingEventArgs args)
+            {
+                if (!ApiBillingBrowser.IsReadPage(args.Uri)) args.Cancel = true;
+                if (args.Uri == "https://platform.openai.com/login") signInRedirectBlocked = args.Cancel;
+            }
+            browser.NavigationStarting += BlockNonReadPages;
+            using (var redirectDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(5)))
+            {
+                try
+                {
+                    await ApiBillingBrowser.ReadOverviewAsync(browser, org, redirectDeadline.Token);
+                    throw new InvalidOperationException("A background sign-in redirect must not be reported as a successful read");
+                }
+                catch (ApiBillingException error)
+                {
+                    Check(error.Message.Contains("requires sign-in") && signInRedirectBlocked && browser.Source != "https://platform.openai.com/login",
+                        $"A blocked sign-in redirect must report reconnect without displaying login; got '{error.Message}'");
+                }
+            }
+            browser.NavigationStarting -= BlockNonReadPages;
+            loginPage = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var loginTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(18));
             delayed = true;
             var autoConnect = ApiBillingBrowser.WaitForConnectionAsync(browser, org, _ => false, _ => { }, loginTimeout.Token);
             await loginPage.Task.WaitAsync(loginTimeout.Token);
@@ -236,8 +300,12 @@ internal static class ApiCreditsSmoke
             Check(connected.OrganizationId == org && hydrated is { RemainingUsd: 59, ExpiringUsd: 59 } &&
                 hydrated.NextExpiry == new DateOnly(2026, 12, 4), "Login returns automatically and waits for the delayed balance instead of reading the wallet shell");
         }
-        finally { controller.Close(); }
-        Console.WriteLine("PASS WebView2 automatic post-login billing, delayed balance, real expiry wording and cross-organization protection");
+        finally
+        {
+            foreach (var response in heldResponses) response.Dispose();
+            controller.Close();
+        }
+        Console.WriteLine("PASS hidden and post-login WebView2 billing, slow asset and grants isolation, sign-in redirect and cross-organization protection");
     }
 
     private static async Task Settle(Window window)

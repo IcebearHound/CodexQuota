@@ -112,11 +112,27 @@ public partial class MainWindow
             ApiBillingBrowser.Configure(browser);
             browser.NewWindowRequested += (_, args) => args.Handled = true;
             browser.NavigationStarting += (_, args) => { if (!ApiBillingBrowser.IsReadPage(args.Uri)) args.Cancel = true; };
-            var (_, reading) = await ApiBillingBrowser.ReadAsync(browser, org, timeout.Token);
+            var (page, reading) = await ApiBillingBrowser.ReadOverviewAsync(browser, org, timeout.Token);
             timeout.Token.ThrowIfCancellationRequested();
             if (!accounts.Contains(account)) return;
-            if (reading is null) account.SetError(ApiBalanceUnavailable);
-            else PublishQuotaSnapshot(account, reading.ToSnapshot(org));
+            if (reading is null)
+            {
+                account.SetError(ApiBalanceUnavailable);
+                return;
+            }
+
+            // Publish the verified balance before opening the optional grants page. Only
+            // stopping monitoring (not the overview deadline) can cancel this second phase.
+            var snapshot = reading.ToSnapshot(org);
+            PublishQuotaSnapshot(account, snapshot);
+            UpdateSummary();
+            var enriched = await ApiBillingBrowser.ReadGrantDetailsAsync(browser, page, reading, poll);
+            if (!poll.IsCancellationRequested && enriched != reading)
+            {
+                var enrichedSnapshot = enriched.ToSnapshot(org);
+                enrichedSnapshot.FetchedAt = snapshot.FetchedAt;
+                PublishQuotaSnapshot(account, enrichedSnapshot);
+            }
         }
         catch (OperationCanceledException)
         {
