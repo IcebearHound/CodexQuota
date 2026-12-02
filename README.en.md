@@ -6,6 +6,13 @@ Monitor Codex account quotas, reset timers and session issues from one Windows a
 
 **[Download 4.6.1](https://github.com/IcebearHound/CodexQuota/releases/tag/v4.6.1)** · [Quick start](#quick-start) · [Changelog](CHANGELOG.md)
 
+## Recent highlights
+
+- **[Quota trends by account](#explore-recent-usage):** Compare 5-hour and weekly quota usage across subscriptions, and see when an early reset was observed versus when the reset was originally due.
+- **[Global resets and Frenzy mode](#promotional-resets-and-frenzy-mode):** Open Frenzy controls from a reset announcement, then get a separate alert when monitors observe quota recovery. If the main quota runs out, Frenzy can switch to a backup account with confirmed quota remaining and resume the original chat.
+- **[Start the weekly window after quota recovers](#start-the-weekly-window-after-quota-recovers):** Turn this on to start the timer with one temporary chat after the same account’s weekly quota refills in a new window, without switching sign-ins.
+- **[In-place updates and rollback](#in-place-updates):** A successful restart clears update caches and keeps just one complete rollback per installation. Skip the current update or turn automatic checks off entirely.
+
 Screenshots use demo data.
 
 | Compact widget (main window) | Taskbar widget and expanded panel |
@@ -67,9 +74,11 @@ Enable **Start the weekly window after quota recovers** under **Settings → Quo
 
 Click the bell on the dashboard, widget, or tray menu to open the standalone **Notification Center**. While Frenzy is active, its flame replaces the bell on the taskbar strip; the bell remains in the taskbar flyout. The center shows live local Codex status and public announcements from [codex-reset.com](https://codex-reset.com/) in the Windows local timezone. It retains the latest 200 notifications on this device and lets you filter unread notices, mark them as read, or clear history.
 
-In the taskbar flyout, click the icon or **Codex Quota** title to open the dashboard. During Frenzy, the title turns red and shows a flame; clicking either opens the Frenzy controls.
+Click the **Codex Quota** title in the dashboard or taskbar flyout to open the Frenzy controls. The title turns red and shows a flame while Frenzy is active. Use the monitor icon at the top right of the flyout to open the dashboard instead.
 
-Open **Notification settings** from the center to control global reset announcements, banked reset announcements, and reset-card expiry alerts separately. Muting announcements does not hide the current announcement, and clearing history does not change alert preferences.
+While a global reset announcement is current and Frenzy is off, choose **Enable frenzy mode** from the alert or its Notification Center entry to select participating accounts. A separate alert appears when monitored accounts regain quota. Resets may roll out in batches, so check your own quota readings.
+
+Open **Notification settings** from the center. **Global reset announcements and arrivals** controls both alerts. Banked reset and reset-card expiry alerts have separate controls. Muting alerts does not hide the current announcement, and clearing history does not change alert preferences.
 
 When a global reset is announced, the taskbar flyout shows both countdowns on one line. “≈” marks the global estimate. The taskbar strip and simplified widget count down to the earlier reset and identify a global reset with a globe or a “Global” label.
 
@@ -97,6 +106,7 @@ Choose **Restart now** to apply the groups before the destination opens. If you 
 Enable **Monitor API promotional credits** in the guide’s **API credits** chapter or under **Settings → Quota monitoring**. It is off by default. Choose **Connect API account** and sign in to OpenAI Platform. The app reads billing for the selected organization and returns to the quota panel automatically. Each organization appears once as `API · account name` and is never used for Codex account switching. No API key or payment details are needed. Sign-ins stay in local Microsoft Edge WebView2 profiles.
 
 - Read the promotional USD balance and next expiry date from [OpenAI Platform Billing overview](https://platform.openai.com/settings/organization/billing/overview). If the page shows only a date, the app doesn’t infer a time. If it doesn’t show a separate promotional balance, a mixed or wallet balance is not counted.
+- The verified balance appears as soon as the billing overview confirms the organization, without waiting for grant details. If billing sync fails, the status light turns red and the balance, allowance and expiry show a dash. Fresh readings return automatically when sync recovers.
 - Open the API account’s **⋯ → Full-cycle API allowance** to set the 100% mark (for example, US$100 for Pro100). The displayed balance still comes from billing, and a prorated first grant is not counted as spending.
 - Low-balance, exhaustion and new-grant alerts use the quota settings. Disable API expiry alerts separately under **Settings → Notifications**. A low-balance percentage requires a confirmed original grant amount. Disabling monitoring stops checks and alerts but keeps your connections.
 - Under **Settings → Widgets → Show API credits**, choose whether the full main panel, simplified widget, taskbar strip and taskbar flyout each show API credits. The strip shows the API balance and expiry beside Codex when space allows. Scroll over the API section to change only the displayed API account. In tight layouts, the flyout still shows API credits if enabled.
@@ -164,7 +174,9 @@ Enable **Start with Windows** in **Settings → General → Window behavior** to
 
 ## In-place updates
 
-The first time you open Codex Quota each day, it checks for a stable release in the background. When an update is available, the popup shows what’s new and offers **Download and update**, **Skip this update**, and **Never remind me**. Skipping applies only to that version. Before turning off automatic checks, **Never remind me** warns that you could miss bug fixes and critical security updates and asks you to confirm. You can still check manually or turn reminders back on in **Settings → General → Version and updates**. After verifying the GitHub-provided SHA-256 digest, the app restarts briefly, replaces files in its original folder and refreshes the existing startup path. Failed startup checks automatically restore the previous version.
+The first time you open Codex Quota each day, it checks for a stable release in the background. When an update is available, the popup shows what’s new and offers **Download and update**, **Skip this update**, and **Never remind me**. Skipping applies only to that version. Before turning off automatic checks, **Never remind me** warns that you could miss bug fixes and critical security updates and asks you to confirm. You can still check manually or turn reminders back on in **Settings → General → Version and updates**.
+
+After verifying the GitHub-provided SHA-256 digest, the app restarts briefly, replaces files in its original folder and refreshes the existing startup path. Once the new version passes its startup check, it clears the downloaded ZIP, staging files and idle .NET extraction caches, keeping just the latest complete rollback per installation. If startup fails, it restores the previous version automatically. Accounts and settings stay in place.
 
 <img src="docs/images/updates-en.png" alt="Version and update settings with automatic and manual checks" width="460">
 
