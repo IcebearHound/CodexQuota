@@ -30,7 +30,7 @@ public partial class MainWindow
     private Task frenzyContinuationTask = Task.CompletedTask;
     private bool frenzyInterruptingForHandoff, frenzyHandoffPending;
     private Func<CancellationToken, Task<CodexExitOutcome>> exitCodexForFrenzy = CodexDesktopRestart.ExitDesktopWorkAsync;
-    private string? frenzyTaskAlert;
+    private (string Message, bool Completed)? frenzyTaskAlert;
     private Window? frenzyDialog;
     private static readonly TimeSpan FrenzyQuotaAge = TimeSpan.FromMinutes(3);
     private const string ContinuationPrompt = "继续";
@@ -105,6 +105,7 @@ public partial class MainWindow
 
     private void ObserveFrenzyActivity(CodexActivitySnapshot observed)
     {
+        if (frenzyTaskAlert is { Completed: true }) UpdateFrenzyTaskLamp(observed);
         if (frenzy is null || frenzyAllLanded || switching || frenzyContinuing || frenzyPausingWork) return;
         if (frenzyTurn is null)
         {
@@ -126,7 +127,7 @@ public partial class MainWindow
         if (observed.Kind == CodexActivityKind.Offline || latest?.Kind == CodexActivityKind.Paused)
             FinishFrenzyTurn(completed: false);
         else if (latest?.Kind == CodexActivityKind.Completed)
-            FinishFrenzyTurn(completed: true);
+            FinishFrenzyTurn(completed: true, observed: observed);
         else if (latest is { Kind: CodexActivityKind.Error, QuotaBlocked: true })
         {
             if (!frenzyQuotaBlocked)
@@ -147,12 +148,12 @@ public partial class MainWindow
         frenzyManagedQuotaBlock = false;
         frenzyHandoffPending = false;
         frenzySawExhaustion = false;
-        frenzyTaskAlert = null;
+        SetFrenzyTaskAlert(null);
         UpdateFrenzyPresentation();
         UpdateCodexStatus();
     }
 
-    private void FinishFrenzyTurn(bool completed, bool needsInput = false)
+    private void FinishFrenzyTurn(bool completed, bool needsInput = false, CodexActivitySnapshot? observed = null)
     {
         if (frenzy is null || frenzyTurn is not { } turn) return;
         frenzyTurn = null;
@@ -163,11 +164,23 @@ public partial class MainWindow
         var detail = needsInput
             ? L.F("自动续跑遇到审批或输入请求。请打开原会话手动继续。", "Continuation reached an approval or input request. Open the original chat to continue.")
             : L.F("狂暴模式未继续派发。请返回 Codex 查看结果或开始新任务。", "Frenzy will wait. Return to Codex to review the result or start another task.");
-        frenzyTaskAlert = title + Environment.NewLine + detail;
+        SetFrenzyTaskAlert((title + Environment.NewLine + detail, completed), observed);
         UpdateFrenzyPresentation();
         UpdateCodexStatus();
         ShowResetNotice("frenzy/turn/" + turn.ThreadId, title, detail, "flame", CodexStatusViewModel.ErrorColor, redBorder: true, urgent: true);
     }
+
+    private void SetFrenzyTaskAlert((string Message, bool Completed)? alert, CodexActivitySnapshot? observed = null)
+    {
+        frenzyTaskAlert = alert;
+        UpdateFrenzyTaskLamp(observed);
+    }
+
+    private void UpdateFrenzyTaskLamp(CodexActivitySnapshot? observed)
+        // An independently continued turn may finish before the activity monitor has a fresh snapshot.
+        => CodexStatus.SetFrenzyAlert(frenzyTaskAlert is { } alert
+            && (!alert.Completed || observed is { Kind: CodexActivityKind.Completed, Running: 0, Waiting: 0 })
+            ? alert.Message : null);
 
     private bool SameWatch(FrenzyWatch watch) => ReferenceEquals(watch, frenzy) && !watch.AllAccountsLanded && !exiting && DateTimeOffset.UtcNow <= watch.EndsAt;
 
@@ -416,7 +429,8 @@ public partial class MainWindow
     {
         frenzyRestartScope?.Cancel();
         frenzy = null; frenzyTurn = null; frenzyProfiles.Clear(); frenzyExpectedCurrent = null;
-        frenzyQuotaBlocked = frenzySawExhaustion = frenzyManagedQuotaBlock = frenzyHandoffPending = false; frenzyTaskAlert = null;
+        frenzyQuotaBlocked = frenzySawExhaustion = frenzyManagedQuotaBlock = frenzyHandoffPending = false;
+        SetFrenzyTaskAlert(null);
         UpdateFrenzyPresentation();
         UpdateCodexStatus();
         frenzyDialog?.Close();
@@ -433,7 +447,6 @@ public partial class MainWindow
             : frenzy is null ? "" : frenzyTurn is null ? L.F("等待新任务", "Waiting for a task") : L.F("监控中", "Watching");
         UpdateResetPresentation(DateTimeOffset.UtcNow);
         FrenzyStatus.Update(mode);
-        CodexStatus.SetFrenzyAlert(frenzyTaskAlert);
     }
 
     private void UpdateResetPresentation(DateTimeOffset now)

@@ -235,18 +235,60 @@ internal static class FrenzySmoke
             "Compact frenzy uses the same flame");
         Capture(main, "frenzy-active-compact");
         Call("SetSimplifiedMode", false);
-        Call("ObserveFrenzyActivity", new CodexActivitySnapshot(CodexActivityKind.Completed) { Turns = [thread with { Kind = CodexActivityKind.Completed }] });
-        Check(main.CodexStatus.Flashing && main.CodexStatus.Color == "#F04438"
+        var other = thread with { ThreadId = "97816c7e-a4f3-460e-978d-3e48fe600018", StartedAt = now.AddSeconds(-1) };
+        var finished = thread with { Kind = CodexActivityKind.Completed };
+        var allFinished = new CodexActivitySnapshot(CodexActivityKind.Completed)
+        { Turns = [finished, other with { Kind = CodexActivityKind.Completed }] };
+        int CompletionNotices() => main.Inbox.Entries.Count(entry => entry.Category == NotificationCategory.Frenzy
+            && entry.Title == "狂暴模式 · 任务已完成");
+        var beforeCompletion = CompletionNotices();
+        Observe(new(CodexActivityKind.Working, Running: 1) { Turns = [finished, other] });
+        Check(!main.CodexStatus.HasFrenzyAlert && main.CodexStatus.Breathing && main.CodexStatus.Color == "#00C46A"
+            && CompletionNotices() == beforeCompletion + 1
             && Field("attentionNotification").GetValue(main) is Window { IsVisible: true }
-            && Field("resetPopup").GetValue(main) is null && sounds == 0, "A finished task immediately flashes red with only a notification when sound is off");
+            && Field("resetPopup").GetValue(main) is null && sounds == 0,
+            "A finished tracked turn still notifies immediately, without overriding the lamp while an older task runs");
         Capture((Window)Field("attentionNotification").GetValue(main)!, "frenzy-terminal");
+        await Settle(main);
+        Capture(main, "frenzy-other-task-running");
+        Observe(new(CodexActivityKind.NeedsInput, Waiting: 1) { Turns = [finished, other with { Kind = CodexActivityKind.NeedsInput }] });
+        Check(!main.CodexStatus.HasFrenzyAlert && main.CodexStatus.NeedsInput && main.CodexStatus.Color == "#F2B600",
+            "A task waiting for input is not complete and keeps its normal warning");
+        Observe(new(CodexActivityKind.Unknown));
+        Check(!main.CodexStatus.HasFrenzyAlert, "An unknown activity state cannot confirm completion");
+        Observe(allFinished);
+        Check(main.CodexStatus.Flashing && main.CodexStatus.Color == "#F04438"
+            && CompletionNotices() == beforeCompletion + 1,
+            "The lamp flashes once all tasks finish, without a duplicate notification");
+        await Settle(main);
+        Capture(main, "frenzy-all-tasks-complete");
+        Observe(new(CodexActivityKind.Working, Running: 1) { Turns = [finished, other] });
+        Check(!main.CodexStatus.HasFrenzyAlert && main.CodexStatus.Breathing, "Active work takes precedence over an earlier completion");
 
         settings.PromotionalPopups = true;
         Call("FollowFrenzyTurn", thread);
-        Call("ObserveFrenzyActivity", new CodexActivitySnapshot(CodexActivityKind.Paused) { Turns = [thread with { Kind = CodexActivityKind.Paused }] });
+        Observe(new(CodexActivityKind.Paused, Running: 1) { Turns = [thread with { Kind = CodexActivityKind.Paused }, other] });
         Check(Field("resetPopup").GetValue(main) is Window { IsVisible: true } && sounds == 1 && main.CodexStatus.Flashing,
             "An aborted task produces notification, red pop-up and one chime when enabled");
         ((Window)Field("resetPopup").GetValue(main)!).Close();
+        settings.PromotionalPopups = false;
+
+        var soloFinished = new CodexActivitySnapshot(CodexActivityKind.Completed) { Turns = [finished] };
+        Observe(soloFinished);
+        Call("FollowFrenzyTurn", thread);
+        Observe(soloFinished);
+        Check(main.CodexStatus.HasFrenzyAlert && CompletionNotices() == beforeCompletion + 2,
+            "A single observed task lights the lamp immediately after it finishes");
+        Call("FollowFrenzyTurn", thread);
+        Field("continueCodex").SetValue(main,
+            (Func<string, string, string, string, Func<UsageSnapshot, bool>, CancellationToken, Task<CodexContinuationOutcome>>)
+            ((_, _, _, _, _, _) => Task.FromResult(CodexContinuationOutcome.Completed)));
+        await (Task)Call("RunFrenzyTurnAsync", "fixture-cli", watch, "a", thread.ThreadId)!;
+        Check(!main.CodexStatus.HasFrenzyAlert && CompletionNotices() == beforeCompletion + 3,
+            "A managed turn notifies immediately but does not reuse a pre-completion activity snapshot");
+        Observe(soloFinished);
+        Check(main.CodexStatus.HasFrenzyAlert && CompletionNotices() == beforeCompletion + 3,
+            "A fresh activity observation confirms managed completion without another notification");
         Call("StopFrenzy");
 
         var exits = 0;
@@ -276,6 +318,12 @@ internal static class FrenzySmoke
         Console.WriteLine("PASS separate notification entry points, frenzy shortcut and status, hidden continuation prompt, alert behavior and all-account actions");
 
         object? Call(string name, params object?[] values) => typeof(MainWindow).GetMethod(name, BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(main, values);
+        void Observe(CodexActivitySnapshot snapshot)
+        {
+            Field("activity").SetValue(main, snapshot);
+            Call("UpdateCodexStatus");
+            Call("ObserveFrenzyActivity", snapshot);
+        }
         void Capture(Window window, string name) { if (output is not null) ProductScreenshotSmoke.Capture(window, output, name + ".png"); }
     }
 
