@@ -69,7 +69,7 @@ public static class CodexDesktopRestart
         finally { foreach (var process in processes) process.Dispose(); }
     }
 
-    private static async Task<bool> CloseAsync(IReadOnlyList<Process> targets, bool allowForce, CancellationToken cancellationToken)
+    internal static async Task<bool> CloseAsync(IReadOnlyList<Process> targets, bool allowForce, CancellationToken cancellationToken)
     {
         foreach (var process in targets) { try { process.CloseMainWindow(); } catch (InvalidOperationException) { } }
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(8));

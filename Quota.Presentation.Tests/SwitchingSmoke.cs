@@ -101,6 +101,94 @@ internal static class SwitchingSmoke
         await CheckAutomaticSwitch(main, store, accounts, current);
         await CheckFrenzyNaturalRenewal(main, store, accounts);
         await CheckFrenzyResetRotation(main, store, accounts);
+        await CheckFrenzyExhaustion(main, store, accounts);
+    }
+
+    private static async Task CheckFrenzyExhaustion(MainWindow main, AccountStore store, ObservableCollection<AccountViewModel> accounts)
+    {
+        var home = AccountSwitcher.CurrentHome;
+        var now = DateTimeOffset.UtcNow;
+        var original = new CodexObservedTurn(Guid.NewGuid().ToString(), "active", now, now, CodexActivityKind.Working, false);
+        var other = original with { ThreadId = Guid.NewGuid().ToString() };
+        var observed = new CodexActivitySnapshot(CodexActivityKind.NeedsInput, Running: 2, Waiting: 1)
+        {
+            Turns = [other, original, other with { ThreadId = Guid.NewGuid().ToString(), Kind = CodexActivityKind.NeedsInput }]
+        };
+        var backups = new[] { "b", "c" }.Select(id => new AccountViewModel(new() { Name = id })).ToArray();
+        var saved = new[] { "restartCodex", "continueCodex", "frenzyActivityReader" }.ToDictionary(key => key, key => Field(key).GetValue(main));
+        var resumes = new List<string>();
+        var attempts = 0;
+        var interrupted = false;
+        var settings = (WidgetSettings)Field("settings").GetValue(main)!;
+        try
+        {
+            settings.SyncSidebarProjectGroups = false;
+            Field("frenzy").SetValue(main, new FrenzyWatch(null, now, ["a", "b", "c"]));
+            Field("frenzyAllLanded").SetValue(main, false);
+            Field("frenzyExpectedCurrent").SetValue(main, "a");
+            Field("nextAutomaticRestart").SetValue(main, default(DateTimeOffset));
+            Call("FollowFrenzyTurn", original);
+            foreach (var vm in backups)
+            {
+                var path = store.CreateProfile(vm.Record.Id);
+                WriteAuthentication(path, vm.Record.Name);
+                File.WriteAllText(Path.Combine(path, ".quota-test-scenario"), "switch-race");
+                Usage(path, vm.Record.Name == "b" ? 20 : 100);
+                accounts.Add(vm);
+                ((Dictionary<string, string>)Field("frenzyProfiles").GetValue(main)!).Add(vm.Record.Id, vm.Record.Name);
+            }
+            WriteAuthentication(home, "a"); Usage(home, 99);
+            Field("frenzyActivityReader").SetValue(main, (Func<CancellationToken, Task<CodexActivitySnapshot>>)(_ => Task.FromResult(observed)));
+            Field("restartCodex").SetValue(main, (Func<Func<CancellationToken, Task<string?>>?, Func<CancellationToken, Task>?, bool, CancellationToken, Task<CodexRestartOutcome>>)Restart);
+            Field("continueCodex").SetValue(main, (Func<string, string, string, string, Func<UsageSnapshot, bool>, CancellationToken, Task<CodexContinuationOutcome>>)Resume);
+            await Refresh();
+            Check(attempts == 0, "A working chat with remaining quota is not interrupted");
+            Usage(home, 100);
+            await Refresh();
+            Check(resumes.SequenceEqual(["b"]) && ReadAccount(home) == "b", "Exhaustion transfers the working chat despite other work and pending input");
+            await Refresh();
+            Check(!interrupted && attempts == 1, "No usable backup: do not interrupt the managed continuation");
+            Usage(store.ProfilePath(backups[1].Record.Id), 30);
+            await Refresh();
+            Check(interrupted && attempts == 2 && resumes.SequenceEqual(["b", "c"]) && ReadAccount(home) == "c",
+                "A second exhaustion transfers the managed turn once to C, without waiting for a quota error");
+            Console.WriteLine("PASS force-enabled exhaustion restarts across A → B → C; only the tracked chat resumes and no backup means no interruption");
+        }
+        finally
+        {
+            Call("StopFrenzy");
+            foreach (var pair in saved) Field(pair.Key).SetValue(main, pair.Value);
+            settings.SyncSidebarProjectGroups = true;
+            foreach (var vm in backups) { accounts.Remove(vm); store.DeleteProfile(vm.Record.Id); }
+        }
+
+        object? Call(string name, params object?[] args) => typeof(MainWindow).GetMethod(name, BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(main, args);
+        Task Refresh() => (Task)Call("RefreshAllAsync")!;
+        void Usage(string path, int used)
+        {
+            File.WriteAllText(Path.Combine(path, ".quota-test-used-percent"), used.ToString());
+            File.WriteAllText(Path.Combine(path, ".quota-test-resets-at"), now.AddHours(3).ToUnixTimeSeconds().ToString());
+        }
+        async Task<CodexRestartOutcome> Restart(Func<CancellationToken, Task<string?>>? capture, Func<CancellationToken, Task>? commit, bool force, CancellationToken token)
+        {
+            attempts++;
+            Check(force && await capture!(token) == original.ThreadId, "Allow forced shutdown and reopen only the original chat");
+            Check(attempts == 1 || interrupted, "The old managed turn has stopped before committing credentials");
+            await commit!(token);
+            return CodexRestartOutcome.SessionRequested;
+        }
+        async Task<CodexContinuationOutcome> Resume(string cli, string account, string thread, string prompt, Func<UsageSnapshot, bool> canStart, CancellationToken token)
+        {
+            Check(account == ReadAccount(home) && thread == original.ThreadId && prompt == "继续", "Resume under the committed identity");
+            resumes.Add(account);
+            if (account == "b")
+            {
+                try { await Task.Delay(Timeout.Infinite, token); }
+                catch (OperationCanceledException) when (token.IsCancellationRequested) { interrupted = true; }
+                return CodexContinuationOutcome.Interrupted;
+            }
+            return CodexContinuationOutcome.Completed;
+        }
     }
 
     private static async Task CheckFrenzyResetRotation(MainWindow main, AccountStore store, ObservableCollection<AccountViewModel> accounts)
@@ -253,7 +341,7 @@ internal static class SwitchingSmoke
             async Task<CodexRestartOutcome> Restart(Func<CancellationToken, Task<string?>>? capture, Func<CancellationToken, Task>? commit,
                 bool force, CancellationToken token)
             {
-                Check(capture is not null && commit is not null && !force && await capture(token) == thread.ThreadId, "Exact blocked thread and graceful restart");
+                Check(capture is not null && commit is not null && force && await capture(token) == thread.ThreadId, "Force-enabled restart for the exact blocked thread");
                 await commit!(token);
                 Check(ReadAccount(home) == "renewed-b", "The naturally renewed account is committed");
                 restarts++;

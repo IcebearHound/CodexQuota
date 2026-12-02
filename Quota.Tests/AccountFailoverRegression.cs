@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json;
 using Quota.Core;
 
@@ -90,9 +91,28 @@ internal static class AccountFailoverRegression
             throw new InvalidOperationException("commit failure must propagate");
         }
         catch (IOException) { Check(order.SequenceEqual(["capture", "close", "launch"]), "the old desktop relaunches if writing credentials fails"); }
+        if (OperatingSystem.IsWindows())
+        {
+            // The fixture has no window and stays alive reading stdin. Never enumerate or stop the user's desktop.
+            using var stubborn = Process.Start(new ProcessStartInfo(Environment.ProcessPath!, "--fake normal")
+                { UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true })!;
+            try
+            {
+                order.Clear();
+                outcome = await CodexDesktopRestart.RestartPreparedAsync(Capture,
+                    () => CodexDesktopRestart.CloseAsync([stubborn], allowForce: true, CancellationToken.None),
+                    token => { Check(stubborn.HasExited, "the old process exited before login changed"); return Commit(token); },
+                    Launch, CancellationToken.None);
+                Check(outcome == CodexRestartOutcome.SessionRequested && order.SequenceEqual(["capture", "commit", "launch"]),
+                    "a desktop that ignores window close is stopped, switched and reopened on the captured chat");
+            }
+            finally { stubborn.StandardInput.Close(); if (!stubborn.HasExited) stubborn.Kill(); }
+        }
         foreach (var id in new[] { older, latest }) File.AppendAllLines(Rollout(id), [Event(now.AddSeconds(-1), new { type = "task_complete", turn_id = "turn" })]);
         var afterCompletion = monitor.ReadSince(start);
         Check(afterCompletion.RestartThreadId is null && afterCompletion.QuotaBlockedThreadId == quotaError, "a recent explicitly quota-blocked chat is the fallback");
+        Check(afterCompletion.Turns.Single(t => t.ThreadId == quotaError) is { Kind: CodexActivityKind.Error, QuotaBlocked: true },
+            "an empty task_complete after a quota error leaves the blocked turn available to Frenzy");
         File.AppendAllLines(Rollout(quotaError), [Event(now, new { type = "turn_aborted", turn_id = "turn" })]);
         var afterAbort = monitor.ReadSince(start);
         Check(afterAbort.RestartThreadId is null && afterAbort.QuotaBlockedThreadId is null, "do not reopen old errors, archived sessions, or internal workers");

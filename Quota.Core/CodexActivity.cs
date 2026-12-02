@@ -79,9 +79,11 @@ public sealed class CodexSessionActivity(string? threadId = null)
                 case "task_complete":
                     if (turn is not null && data.Str("turn_id") is { } completed && turn != completed) return;
                     terminal = true;
-                    activity = data.TryGetProperty("error", out var error) && error.ValueKind is not JsonValueKind.Null and not JsonValueKind.False
-                        ? CodexActivityKind.Error : CodexActivityKind.Completed;
-                    if (IsUsageLimitError(error)) quotaBlockedAt = observedAt;
+                    var failed = data.TryGetProperty("error", out var error) && error.ValueKind is not JsonValueKind.Null and not JsonValueKind.False;
+                    // Codex can emit the quota error separately, then close the turn without repeating it.
+                    if (failed) quotaBlockedAt = IsUsageLimitError(error) ? observedAt : null;
+                    else if (activity != CodexActivityKind.Error || !string.IsNullOrWhiteSpace(data.Str("last_agent_message"))) quotaBlockedAt = null;
+                    activity = failed || quotaBlockedAt is not null ? CodexActivityKind.Error : CodexActivityKind.Completed;
                     if (activity == CodexActivityKind.Error) SetIssue(record, observedAt, eventPosition);
                     return;
                 case "turn_aborted":
@@ -89,7 +91,7 @@ public sealed class CodexSessionActivity(string? threadId = null)
                     inputs.Clear(); terminal = true; quotaBlockedAt = null; InterruptedAt = observedAt == DateTimeOffset.MinValue ? null : observedAt; activity = CodexActivityKind.Paused; SetIssue(record, observedAt, eventPosition); return;
                 case "error":
                 case "system_error":
-                    if (IsUsageLimitError(data)) quotaBlockedAt = observedAt;
+                    quotaBlockedAt = IsUsageLimitError(data) ? observedAt : null;
                     activity = CodexActivityKind.Error; SetIssue(record, observedAt, eventPosition); return;
                 case "exec_approval_request":
                 case "apply_patch_approval_request":
