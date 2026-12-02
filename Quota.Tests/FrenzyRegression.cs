@@ -38,6 +38,36 @@ internal static class FrenzyRegression
         return Task.CompletedTask;
     }
 
+    public static Task OverlappingAnnouncements()
+    {
+        var now = new DateTimeOffset(2026, 12, 2, 5, 40, 0, TimeSpan.Zero);
+        var forecast = Read("""
+          {"last_reset_at":"2026-12-02T04:46:02Z","official_signal":{"tweet_id":"42","at":"2026-12-02T04:44:12Z",
+            "url":"https://x.com/thsottiaux/status/42","signal_type":"dated_commitment",
+            "window":{"end_at":"2026-12-03T07:59:59.999Z","target_at":"2026-12-03T07:59:59.999Z"}}}
+          """);
+        const string upcoming = """
+          {"id":"42","scope":"global","type":"reset","observation_result":"unknown","reset_verification_status":"pending"}
+          """;
+        const string previous = """
+          {"id":"41","scope":"global","type":"reset","observation_result":"reset_observed","observed_at":"2026-12-02T04:46:02Z"}
+          """;
+        PromotionalReset? Parse(params string[] rows) => PromotionalResetFeed.Parse(forecast,
+            Read("{\"events\":[" + string.Join(",", rows) + "]}"), now);
+
+        Check(Parse(previous, upcoming) is { IsAnnouncement: true, Kind: PromotionalResetKind.Global, Id: "42" } announcement
+            && announcement.ExpectedAt == new DateTimeOffset(2026, 12, 3, 7, 59, 59, 999, TimeSpan.Zero),
+            "A previous reset recorded after a new announcement must not hide the new countdown");
+        Check(Parse(previous, upcoming.Replace("unknown", "reset_observed")) is null,
+            "An explicit observation for this announcement closes it even if a different reset shares the last-reset timestamp");
+        Check(Parse(previous, upcoming.Replace("pending", "verified")) is null,
+            "A verified announcement is not upcoming");
+        Check(Parse(upcoming) is null && Parse(previous.Replace("reset_observed", "unknown"), upcoming) is null
+            && Parse(previous.Replace("\"observed_at\"", "\"announced_at\""), upcoming) is null,
+            "A later reset time without an observation tying it to a different event still suppresses the announcement");
+        return Task.CompletedTask;
+    }
+
     public static Task StaggeredRollout()
     {
         var evt = new PromotionalReset("42", PromotionalResetKind.Global, Now.AddMinutes(-5), Now.AddHours(10), null);

@@ -50,6 +50,10 @@ public sealed class PromotionalResetFeed(HttpClient http)
 
         static bool Banked(JsonElement evt) => evt.Str("reset_kind") == "banked" || evt.Str("group") == "credits"
             || evt.Bool("banked_grant") == true || evt.Str("kind") is "banked" or "banked_announcement";
+        static bool GlobalReset(JsonElement evt) => evt.Str("scope") == "global" && evt.Str("type") == "reset"
+            && !Banked(evt) && evt.Bool("preview") != true;
+        static bool Completed(JsonElement evt) => evt.Bool("confirmed") == true
+            || evt.Str("reset_verification_status") == "verified" || evt.Str("observation_result") == "reset_observed";
         static bool SourcePost(JsonElement evt) => Uri.TryCreate(evt.Str("url"), UriKind.Absolute, out var uri)
             && uri.Scheme == Uri.UriSchemeHttps && (uri.Host is "x.com" or "twitter.com")
             && uri.AbsolutePath.Contains("/status/", StringComparison.Ordinal);
@@ -72,9 +76,12 @@ public sealed class PromotionalResetFeed(HttpClient http)
         {
             var (target, end) = Timing(signal, "window");
             var banked = Banked(signal) || Banked(matching);
-            var global = !banked && matching.Str("scope") == "global" && matching.Str("type") == "reset"
-                && matching.Bool("confirmed") != true && matching.Str("reset_verification_status") != "verified"
-                && !(At(forecast, "last_reset_at") >= announced);
+            // A previous rollout can be recorded after the next one is announced.
+            var global = !banked && GlobalReset(matching) && !Completed(matching)
+                && (At(forecast, "last_reset_at") is not { } last || last < announced
+                    || rows.Any(evt => evt.Str("id") is { Length: > 0 } otherId && otherId != id
+                        && GlobalReset(evt) && Completed(evt)
+                        && (At(evt, "observed_at") == last || At(evt, "effective_at") == last)));
             var notice = new PromotionalReset(id, banked ? PromotionalResetKind.Banked : PromotionalResetKind.Global, announced, target, end,
                 banked && matching.Str("banked_state") == "available");
             if ((global || banked) && matching.Bool("preview") != true && now <= notice.WatchUntil) return notice;
