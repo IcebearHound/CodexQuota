@@ -133,6 +133,7 @@ public sealed class WidgetSettings
     public bool ShowUsed { get; set; }
     public bool ShowTokenRate { get; set; } = true;
     public bool ShowQuotaPace { get; set; } = true;
+    public bool AutoStartWeeklyCycle { get; set; }
     public bool AutoSwitchOnExhaustion { get; set; }
     public string[] FrenzyProfiles { get; set; } = [];
     public string? LastPromotionalResetNotice { get; set; }

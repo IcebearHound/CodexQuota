@@ -25,13 +25,13 @@ public sealed class CodexClient : IAsyncDisposable
     public Task Completion => reader;
     public event Action<string, JsonElement>? Notification;
     public event Action? ServerRequest;
-    public CodexClient(string executable, string? profile, IEnumerable<string>? launchArguments = null)
+    public CodexClient(string executable, string? profile, IEnumerable<string>? launchArguments = null, bool chatGptOnly = false)
     {
         var start = new ProcessStartInfo(executable) { RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true, StandardInputEncoding = new UTF8Encoding(false), StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8 };
         foreach (var arg in launchArguments ?? ["app-server"]) start.ArgumentList.Add(arg);
-        if (profile is not null)
+        if (profile is not null) start.Environment["CODEX_HOME"] = profile;
+        if (profile is not null || chatGptOnly)
         {
-            start.Environment["CODEX_HOME"] = profile;
             foreach (var key in new[] { "OPENAI_API_KEY", "CODEX_API_KEY", "OPENAI_BASE_URL", "OPENAI_ORG_ID", "OPENAI_PROJECT_ID" }) start.Environment.Remove(key);
         }
         process = new Process { StartInfo = start };

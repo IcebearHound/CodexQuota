@@ -59,6 +59,10 @@ After connecting a backup account, enable **Switch accounts when quota runs out*
 
 When Codex Quota restarts the desktop app, it reopens the most recently running chat. Standard automatic switching also looks for a recent chat interrupted by a quota error so you can continue manually.
 
+### Start the weekly window after quota recovers
+
+Enable **Start the weekly window after quota recovers** under **Settings → Quota monitoring**. It is off by default. When live readings confirm that the same account's weekly window has renewed and its quota is full, Codex Quota sends one short greeting prompt in a temporary chat on that account. This uses a small amount of quota without switching your sign-in or using any existing chat. A single full-quota reading, a new banked reset card, or a five-hour refresh cannot trigger it.
+
 ### Promotional resets and frenzy mode
 
 Click the bell on the dashboard, widget, or tray menu to open the standalone **Notification Center**. While Frenzy is active, its flame replaces the bell on the taskbar strip; the bell remains in the taskbar flyout. The center shows live local Codex status and public announcements from [codex-reset.com](https://codex-reset.com/) in the Windows local timezone. It retains the latest 200 notifications on this device and lets you filter unread notices, mark them as read, or clear history.

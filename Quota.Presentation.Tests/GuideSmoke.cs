@@ -28,6 +28,12 @@ internal static class GuideSmoke
         if (Directory.Exists(dataDirectory) && Directory.EnumerateFileSystemEntries(dataDirectory).Any() && !File.Exists(fixtureMarker))
             throw new ArgumentException("Choose a fresh data directory for guide smoke checks.");
         var store = new AccountStore(dataDirectory);
+        var weeklyCycle = args.Contains("--weekly-cycle-smoke");
+        if (weeklyCycle)
+        {
+            if (demo) throw new ArgumentException("The weekly quota check requires the fake CLI.");
+            WeeklyCycleSmoke.Prepare(store);
+        }
         var statisticsCollection = !demo && args.Contains("--statistics-smoke");
         if (args.Contains("--switching") || statisticsCollection)
         {
@@ -58,7 +64,7 @@ internal static class GuideSmoke
             Language = args.Contains("--screenshots") || args.Contains("--account-hover") ? "zh-CN" : "en", Theme = "dark",
             DesktopWidgetEnabled = false, TaskbarWidgetEnabled = false, Topmost = args.Contains("--visibility-smoke"),
             Material = args.Contains("--visibility-smoke") ? "glass" : "solid",
-            AutoCheckUpdates = !args.Contains("--update-prompt") && !args.Contains("--installed-guide") && !args.Contains("--reconnect-smoke") && !args.Contains("--switching") && !args.Contains("--settings-smoke") && !args.Contains("--statistics-smoke"),
+            AutoCheckUpdates = !weeklyCycle && !args.Contains("--update-prompt") && !args.Contains("--installed-guide") && !args.Contains("--reconnect-smoke") && !args.Contains("--switching") && !args.Contains("--settings-smoke") && !args.Contains("--statistics-smoke"),
             NotifyLowQuota = false, NotifyExhausted = false, NotifyReset = false, NotifyCardExpiry = false,
             CodexPath = demo ? null : Path.GetFullPath(args[fakeIndex + 1])
         });
@@ -79,7 +85,8 @@ internal static class GuideSmoke
                         return;
                     }
                     var guide = app.Windows.OfType<GuideWindow>().Single();
-                    if (args.Contains("--api-credits-smoke") && demo) await ApiCreditsSmoke.Run(guide, (MainWindow)app.MainWindow, store, args);
+                    if (weeklyCycle) { guide.Dismiss(); await WeeklyCycleSmoke.Run((MainWindow)app.MainWindow, store, args); }
+                    else if (args.Contains("--api-credits-smoke") && demo) await ApiCreditsSmoke.Run(guide, (MainWindow)app.MainWindow, store, args);
                     else if (args.Contains("--reconnect-smoke")) { guide.Close(); await QuotaReconnectSmoke.Run((MainWindow)app.MainWindow, store); }
                     else if (args.Contains("--switching"))
                     {

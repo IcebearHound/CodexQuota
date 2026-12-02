@@ -251,6 +251,7 @@ public partial class MainWindow : Window
             finally { concurrency.Release(); }
             if (lifetime.IsCancellationRequested || !accounts.Contains(account)) return;
             PublishQuotaSnapshot(account, snapshot);
+            ObserveWeeklyCycle(cli, account, snapshot);
         }
         catch (OperationCanceledException) { }
         catch (Exception e) when (e is CodexException or IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidOperationException)

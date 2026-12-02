@@ -172,6 +172,8 @@ await Test("per-account quota history isolates workspaces and preserves schedule
 {
     AccountStatisticsRegression.Run(Path.Combine(testRoot, "account-statistics")); return Task.CompletedTask;
 });
+await Test("auto-start only dispatches once for a verified, unused weekly quota recovery", WeeklyQuotaRecoveryRegression.DetectsRecovery);
+await Test("weekly quota auto-start uses a single isolated greeting and no approvals", WeeklyQuotaRecoveryRegression.TemporaryPrompt);
 await Test("quota decline rate isolates account and reset windows", () =>
 {
     MonitoringSmoke.CheckQuotaPace();
@@ -1366,6 +1368,7 @@ static object NativeAuth(string identity, string workspace) => new { auth_mode =
 
 static async Task Fake(string mode)
 {
+    if (mode.StartsWith("weekly-", StringComparison.Ordinal)) { await WeeklyQuotaRecoveryRegression.Fake(mode); return; }
     var profile = Environment.GetEnvironmentVariable("CODEX_HOME");
     string? switchAccount = null;
     if (mode == "switch-race")

@@ -13,6 +13,18 @@ public sealed class CodexService(AccountStore store, Func<string, string?, Codex
         await using var client = CreateClient(cli, account.IsCurrent ? null : store.ProfilePath(account.Id));
         return await client.ReadUsageAsync(ct);
     }
+    public async Task<QuotaPrimerOutcome> StartWeeklyCycleAsync(string cli, AccountRecord account,
+        WeeklyQuotaRecovery.Recovery recovery, Func<bool> canStart, CancellationToken ct)
+    {
+        if (account.IsApi || !canStart()) return QuotaPrimerOutcome.Skipped;
+        var profile = account.IsCurrent ? null : store.ProfilePath(account.Id);
+        if (profile is not null && !File.Exists(Path.Combine(profile, "config.toml"))) return QuotaPrimerOutcome.Failed;
+        var directory = Directory.CreateDirectory(Path.Combine(store.Root, "quota-cycle")).FullName;
+        await using var client = factory is null ? new CodexClient(cli, profile,
+            ["app-server", "-c", "features.hooks=false", "-c", "features.shell_tool=false", "-c", "features.plugins=false",
+                "-c", "features.apps=false", "-c", "web_search=\"disabled\""], chatGptOnly: true) : factory(cli, profile);
+        return await CodexQuotaPrimer.RunAsync(client, recovery, directory, canStart, ct);
+    }
     public async Task<string?> LoginAsync(string cli, string profileId, Action<string> progress, CancellationToken ct)
     {
         var path = store.ProfilePath(profileId);
