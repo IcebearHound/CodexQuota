@@ -334,8 +334,13 @@ internal static class SwitchingSmoke
             Check(restarts == 0 && resumed == 0, "All exhausted accounts wait without changing authentication");
             Quota(profile, 15, now.AddHours(5));
             await Refresh();
-            Check(restarts == 1 && resumed == 1 && !watch.HasLanded("renewed-b") && main.CodexStatus.Flashing,
-                "B naturally renews before the global target, switches, runs the exact chat, and turns the lamp red on completion");
+            Check(restarts == 1 && resumed == 1 && !watch.HasLanded("renewed-b"),
+                "B naturally renews before the global target, switches, and runs the exact chat");
+            Check(!main.CodexStatus.HasFrenzyAlert, "Completing the continued chat waits for a fresh activity reading");
+            var completed = new CodexActivitySnapshot(CodexActivityKind.Completed) { Turns = [thread with { Kind = CodexActivityKind.Completed, QuotaBlocked = false }] };
+            typeof(MainWindow).GetMethod("ObserveFrenzyActivity", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(main, [completed]);
+            Check(main.CodexStatus.HasFrenzyAlert && main.CodexStatus.Flashing && main.CodexStatus.Color == CodexStatusViewModel.ErrorColor,
+                "The completion lamp flashes red after the monitor confirms all work is complete");
             Console.WriteLine("PASS frenzy waits with no candidates and resumes on the selected account after natural renewal");
 
             async Task<CodexRestartOutcome> Restart(Func<CancellationToken, Task<string?>>? capture, Func<CancellationToken, Task>? commit,

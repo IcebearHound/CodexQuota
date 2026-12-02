@@ -82,7 +82,12 @@ internal static class UpdateLifecycleSmoke
         else await CloseFixture(root);
         if (recover)
         {
-            File.Delete(installedExe);
+            // Windows can briefly retain an executable handle after its process exits.
+            for (var retry = 0; ; retry++)
+            {
+                try { File.Delete(installedExe); break; }
+                catch (IOException error) when ((error.HResult & 0xffff) == 32 && retry < 20) { await Task.Delay(100); }
+            }
             var restore = new ProcessStartInfo(Path.Combine(job, "Updater.exe")) { UseShellExecute = false, CreateNoWindow = true };
             restore.ArgumentList.Add("--recover-update"); restore.ArgumentList.Add(planPath);
             using var recovery = Process.Start(restore)!; await recovery.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(30));

@@ -182,14 +182,17 @@ internal static class UpdatePromptSmoke
             "invalid metadata does not terminate the app or enable installation");
         await Fetch(false, _ => Task.FromResult<AppUpdate?>(null));
         AutoToggle().IsChecked = true;
+        Check(store.LoadSettings().AutoCheckUpdates, "re-enabling automatic checks saves the opt-in");
         Tomorrow();
         await Fetch(true, _ => throw new HttpRequestException("offline fixture"));
         Check(Prompt() is null && Equals(state.GetType().GetField("Phase", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(state), "current"),
             "an automatic network failure leaves the UI undisturbed");
         preferences.Close(); main.Hide(); Tomorrow();
         await Fetch(true, _ => throw new UpdateRateLimitedException());
-        Check(Prompt() is null, "background rate limiting does not summon a tray-only window");
+        Check(Prompt() is null && Field("pendingRateLimitPrompt").GetValue(main) is true,
+            "background rate limiting queues the reminder without summoning a tray-only window");
         L.Apply("zh-CN"); main.Show(); main.Activate(); await Settle(main);
+        Check(main.IsActive, "reopening the app activates the dashboard");
         limited = Prompt() ?? throw new InvalidOperationException("deferred rate-limit prompt was not shown when the app reopened");
         await Settle(limited);
         Check(limited.Owner == main && Action(limited, "前往 GitHub").IsVisible, "reopening the app shows the localized manual update action");
