@@ -164,7 +164,7 @@ Enable **Start with Windows** in **Settings → General → Window behavior** to
 
 ## In-place updates
 
-The first time you open Codex Quota each day, it checks for a stable release in the background. If one is available, the update panel shows what’s new and offers **Update and restart** or **Skip this version**. In **Settings → General → Version and updates**, you can turn off automatic checks or check manually. After verifying the GitHub-provided SHA-256 digest, the app restarts briefly, replaces files in its original folder and refreshes the existing startup path. Failed startup checks automatically restore the previous version.
+The first time you open Codex Quota each day, it checks for a stable release in the background. When an update is available, the popup shows what’s new and offers **Download and update**, **Skip this update**, and **Never remind me**. Skipping applies only to that version. Before turning off automatic checks, **Never remind me** warns that you could miss bug fixes and critical security updates and asks you to confirm. You can still check manually or turn reminders back on in **Settings → General → Version and updates**. After verifying the GitHub-provided SHA-256 digest, the app restarts briefly, replaces files in its original folder and refreshes the existing startup path. Failed startup checks automatically restore the previous version.
 
 <img src="docs/images/updates-en.png" alt="Version and update settings with automatic and manual checks" width="460">
 

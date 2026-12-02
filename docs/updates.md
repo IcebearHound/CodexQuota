@@ -2,11 +2,17 @@
 
 ## 使用
 
-「设置 → 通用 → 版本与更新」可关闭自动检查，也可手动检查。每天首次打开时在后台检查，只接受固定 GitHub 仓库 `IcebearHound/CodexQuota` 的较新正式版。托盘后台启动也会检查，发现新版时等到应用窗口打开再提示。弹窗显示版本、更新摘要和下载大小；选择「更新并重启」后才开始下载，下载期间可取消。「跳过此版本」只关闭该版本的自动提示，之后仍可手动更新。
+每天首次打开时在后台检查固定 GitHub 仓库 `IcebearHound/CodexQuota` 的较新正式版。托盘后台启动也会检查，发现新版时等到应用窗口打开再提示。弹窗上方显示版本、更新摘要和下载大小，下方有三个选项：
+
+- **下载并更新**：开始下载，下载期间可取消；校验通过后应用会重启完成更新。
+- **跳过本次更新**：不再自动提醒这个版本，新版本仍会提醒。
+- **永不提醒**：先提示可能错过功能修复和关键安全更新，确认后关闭自动检查。
+
+在「设置 → 通用 → 版本与更新」仍可手动检查和更新，也可重新开启自动检查。
 
 自更新从 2.3 完整便携版开始支持。2.2 及旧 Win+W 包没有自更新入口，应手动下载当前正式版的完整便携包。2.3 起不再支持 Windows 内置小组件，更新不再进行 Appx/COM 扩展注册；任务栏小组件继续支持。
 
-GitHub API 限流时，更新器改从同一正式版的 `CodexQuota-update.json` 附件读取版本和校验信息，并弹窗提供「前往 GitHub」入口。应用在托盘时，提醒会等到窗口打开再显示。备用清单确认有新版时，仍可在「版本与更新」中选择原地更新。
+GitHub API 限流时，更新器改从同一正式版的 `CodexQuota-update.json` 附件读取版本和校验信息。自动检查通过备用清单发现新版时，仍显示同样的更新弹窗；若附件没有更新摘要，可点击弹窗中的 GitHub 链接查看完整说明。手动检查遇到限流时，弹窗会提供「前往 GitHub」入口；备用清单确认有新版时，也可在「版本与更新」中安装。
 
 正常打开主程序时，已启用的默认配置开机启动项会迁移为当前用户的登录任务，绕过传统启动项的排队。已禁用的启动项保持关闭。显式使用自定义数据目录的旧启动项，可从对应配置的设置中重新启用以迁移。
 
@@ -50,11 +56,15 @@ dotnet run --project Quota.Presentation.Tests -c Release -- --update-lifecycle a
 
 ## English
 
-Use **Settings → General → Version and updates** to turn off automatic checks or check manually. The app checks stable releases in the background the first time it opens each day. A tray-only launch can check for updates, but waits for an app window before showing the prompt. The prompt shows the version, a short changelog and the download size. **Update and restart** starts the download, which you can cancel. **Skip this version** suppresses future automatic prompts for that version; manual updates still work. In-app updates are supported from the complete 2.3 portable build onward. Users of 2.2 and older Win+W packages should download the current stable portable ZIP manually. Windows Widgets Board support and Appx/COM registration are retired; the ordinary taskbar widget remains supported.
+The app checks stable releases in the background the first time it opens each day. A tray-only launch can check for updates, but waits for an app window before showing the popup. The popup shows the version, a short changelog and the download size. **Download and update** starts the download, which you can cancel. **Skip this update** suppresses reminders for that version only. **Never remind me** warns that you could miss bug fixes and critical security updates; it turns off automatic checks only after you confirm. Use **Settings → General → Version and updates** to check manually or turn automatic checks back on.
+
+In-app updates are supported from the complete 2.3 portable build onward. Users of 2.2 and older Win+W packages should download the current stable portable ZIP manually. Windows Widgets Board support and Appx/COM registration are retired; the ordinary taskbar widget remains supported.
 
 Opening the main window normally migrates enabled default-profile startup entries to a per-user sign-in task, bypassing the traditional startup queue. Disabled entries stay disabled. If an older startup entry uses a custom data directory, re-enable startup from that profile to migrate it.
 
-Packages come only from the fixed GitHub repository, with HTTPS host checks, bounded streaming and a required SHA-256 digest. When the API rate limits update checks, the app reads the same stable release's `CodexQuota-update.json` asset and offers **Open GitHub** in a reminder. The reminder waits for a visible app window instead of interrupting tray operation. If the fallback finds a newer release, in-app installation remains available in settings. An exact installation manifest, safe archive paths and matching EXE version are required. Account data, settings and unknown files are never replaced. The app copies its current executable to an independent job directory as the updater, avoiding a second distributed runtime. It validates the installation before asking the app to quit, backs up owned files, replaces them atomically, and verifies the restarted UI. Failed startup rolls back and reopens the previous version. An active lease blocks accidental launches during installation; stale leases do not block startup.
+When GitHub rate limits update checks, the app reads the same stable release’s `CodexQuota-update.json` asset. If an automatic check finds a newer release this way, it shows the same update popup, with a GitHub link for the full notes. Manual checks offer **Open GitHub** when rate limited; a verified newer version can still be installed from settings.
+
+Packages come only from the fixed GitHub repository, with HTTPS host checks, bounded streaming and a required SHA-256 digest. An exact installation manifest, safe archive paths and matching EXE version are required. Account data, settings and unknown files are never replaced. The app copies its current executable to an independent job directory as the updater, avoiding a second distributed runtime. It validates the installation before asking the app to quit, backs up owned files, replaces them atomically, and verifies the restarted UI. Failed startup rolls back and reopens the previous version. An active lease blocks accidental launches during installation; stale leases do not block startup.
 
 Recovery jobs live in `%LOCALAPPDATA%\CodexQuotaUpdater\jobs`. After exiting CodexQuota, follow the job's `RECOVERY.txt`, or run `./Updater.exe --recover-update ./plan.json` from that directory. A complete backup is represented by `transaction.json`. Recovery works without the installed EXE or another download. Keep the latest job for recovery; older jobs can be deleted after the new version is stable.
 

@@ -141,6 +141,8 @@ public partial class MainWindow
     }
     private Task CheckAppUpdateAsync(bool automatic = false)
     {
+        // Reopening from the tray can keep the window active without raising Activated again.
+        if (automatic) TryShowUpdatePrompt();
         if (!demo)
         {
             var client = updateCheckClient ??= new(updateCheckHttp = CreateUpdateHttp());
@@ -190,12 +192,13 @@ public partial class MainWindow
         finally { if (automatic) automaticUpdateCheck = null; }
         availableUpdate = update;
         appUpdateState.Set(update is null ? "current" : "available", update?.Version.ToString());
-        if (wasRateLimited?.Invoke() == true) QueueRateLimitPrompt();
-        else if (automatic && settings.AutoCheckUpdates && update is not null && settings.SkippedUpdateVersion != update.Version.ToString())
+        if (automatic && update is not null)
         {
+            if (!settings.AutoCheckUpdates || settings.SkippedUpdateVersion == update.Version.ToString()) return;
             pendingUpdatePrompt = update;
             TryShowUpdatePrompt();
         }
+        else if (wasRateLimited?.Invoke() == true) QueueRateLimitPrompt();
     }
     private void QueueRateLimitPrompt()
     {
@@ -217,6 +220,7 @@ public partial class MainWindow
             : new UpdatePromptWindow(owner, CurrentVersion, update!, appUpdateState,
                 async () => await InstallAppUpdateAsync(confirmed: true),
                 () => { settings.SkippedUpdateVersion = update!.Version.ToString(); SaveSettings(); },
+                () => { SetAutoCheckUpdates(false); QueueSettingsRender(); },
                 () => updateDownload?.Cancel());
         updatePrompt = prompt;
         void OwnerVisibilityChanged(object sender, DependencyPropertyChangedEventArgs args)

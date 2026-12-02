@@ -39,7 +39,7 @@ internal sealed class UpdatePromptWindow : Window
     }
 
     internal UpdatePromptWindow(Window owner, Version current, AppUpdate update, AppUpdateState state,
-        Func<Task> install, Action skip, Action cancel)
+        Func<Task> install, Action skip, Action neverRemind, Action cancel)
     {
         DialogLayout.Configure(this, owner, L.F("发现新版本", "Update available"), 476);
         ShowActivated = false;
@@ -65,7 +65,7 @@ internal sealed class UpdatePromptWindow : Window
         notes.Children.Add(label);
         var summary = Summarize(update.ReleaseNotes);
         var description = DialogLayout.Text("", 13);
-        description.Text = summary.Length > 0 ? summary : L.F("此版本未提供更新摘要。", "This release does not include release notes.");
+        description.Text = summary.Length > 0 ? summary : L.F("暂无更新摘要。", "No update summary available.");
         description.LineHeight = 20;
         description.Margin = new Thickness(0);
         notes.Children.Add(description);
@@ -102,12 +102,18 @@ internal sealed class UpdatePromptWindow : Window
         VisibleWhen(progress, nameof(AppUpdateState.CanCancel));
         footer.Children.Add(progress);
 
-        var actions = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 4, 0, 0) };
-        var skipButton = new Button { Content = L.F("跳过此版本", "Skip this version"), Margin = new Thickness(0, 0, 8, 0) };
+        var actions = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 4, 0, 0) };
+        var neverButton = new Button { Content = L.F("永不提醒", "Never remind me"), Margin = new Thickness(0, 0, 8, 0) };
+        neverButton.SetResourceReference(StyleProperty, "QuietButton");
+        neverButton.Click += (_, _) => { if (ConfirmNeverRemind()) neverRemind(); };
+        VisibleWhen(neverButton, nameof(AppUpdateState.CanCheck));
+        actions.Children.Add(neverButton);
+        var skipButton = new Button { Content = L.F("跳过本次更新", "Skip this update"), Margin = new Thickness(0, 0, 8, 0) };
         skipButton.Click += (_, _) => { skip(); Close(); };
         VisibleWhen(skipButton, nameof(AppUpdateState.CanCheck));
         actions.Children.Add(skipButton);
-        var updateButton = new Button { Content = L.F("更新并重启", "Update and restart"), FontWeight = FontWeights.SemiBold };
+        var updateButton = new Button { Content = L.F("下载并更新", "Download and update"), FontWeight = FontWeights.SemiBold };
+        updateButton.SetResourceReference(Control.BackgroundProperty, "SelectedFill");
         updateButton.SetResourceReference(Control.ForegroundProperty, "Accent");
         updateButton.SetResourceReference(Control.BorderBrushProperty, "Accent");
         updateButton.Click += async (_, _) => await install();
@@ -119,6 +125,35 @@ internal sealed class UpdatePromptWindow : Window
         actions.Children.Add(cancelButton);
         footer.Children.Add(actions);
         DialogLayout.Frame(this, content, null, footer);
+    }
+
+    private bool ConfirmNeverRemind()
+    {
+        var dialog = DialogLayout.Create(this, L.F("关闭更新提醒？", "Turn off update reminders?"), 420);
+        dialog.Owner = this;
+        dialog.WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        dialog.Topmost = Topmost;
+        var content = new StackPanel { Margin = new Thickness(22, 16, 22, 6) };
+        var warning = DialogLayout.Text(L.F("不建议关闭更新提醒", "Not recommended"), 20);
+        warning.FontWeight = FontWeights.Bold;
+        warning.SetResourceReference(TextBlock.ForegroundProperty, "Error");
+        content.Children.Add(warning);
+        content.Children.Add(DialogLayout.Text(L.F(
+            "关闭后，你可能错过功能修复和针对严重安全漏洞的更新。你仍可在「设置 → 通用 → 版本与更新」手动检查或重新开启提醒。",
+            "You could miss bug fixes and critical security updates. You can still check manually or turn reminders back on in Settings → General → Version and updates.")));
+
+        var actions = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(22, 0, 22, 17) };
+        var disable = new Button { Content = L.F("确认关闭", "Turn off reminders"), Margin = new Thickness(0, 0, 8, 0) };
+        disable.Click += (_, _) => dialog.DialogResult = true;
+        actions.Children.Add(disable);
+        var keep = new Button { Content = L.F("保留提醒", "Keep reminders"), IsDefault = true, IsCancel = true, FontWeight = FontWeights.SemiBold };
+        keep.SetResourceReference(Control.BackgroundProperty, "SelectedFill");
+        keep.SetResourceReference(Control.BorderBrushProperty, "Accent");
+        keep.Click += (_, _) => dialog.DialogResult = false;
+        actions.Children.Add(keep);
+        DialogLayout.Frame(dialog, content, null, actions);
+        dialog.Loaded += (_, _) => keep.Focus();
+        return dialog.ShowDialog() == true;
     }
 
     private static string Summarize(string? markdown)

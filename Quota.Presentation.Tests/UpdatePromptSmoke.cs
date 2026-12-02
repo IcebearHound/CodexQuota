@@ -16,12 +16,12 @@ internal static class UpdatePromptSmoke
         var state = Field("appUpdateState").GetValue(main)!;
         var check = Method("CheckForAppUpdateAsync");
         var setPhase = state.GetType().GetMethod("Set", BindingFlags.Instance | BindingFlags.NonPublic)!;
-        var next = new AppUpdate(new(3, 0, 0), "CodexQuota-3.0.0-win-x64.zip",
-            new("https://github.com/IcebearHound/CodexQuota/releases/download/v3.0.0/CodexQuota-3.0.0-win-x64.zip"),
-            68 * 1024 * 1024, new string('a', 64), new("https://github.com/IcebearHound/CodexQuota/releases/tag/v3.0.0"))
+        var next = new AppUpdate(new(4, 7, 0), "CodexQuota-4.7.0-win-x64.zip",
+            new("https://github.com/IcebearHound/CodexQuota/releases/download/v4.7.0/CodexQuota-4.7.0-win-x64.zip"),
+            68 * 1024 * 1024, new string('a', 64), new("https://github.com/IcebearHound/CodexQuota/releases/tag/v4.7.0"))
         {
             PublishedAt = new DateTimeOffset(2026, 11, 18, 6, 0, 0, TimeSpan.Zero),
-            ReleaseNotes = "# Codex Quota 3.0\n\n- **更快启动**：从托盘恢复时更快看到额度。\n"
+            ReleaseNotes = "# Codex Quota 4.7\n\n- **更快启动**：从托盘恢复时更快看到额度。\n"
                 + "- 改进任务栏小组件的状态刷新。\n- 修复部分显示器上弹窗位置偏移的问题。\n"
                 + "![screenshot](https://example.invalid/image.png)"
         };
@@ -33,6 +33,38 @@ internal static class UpdatePromptSmoke
         Button Action(Window window, string name) => Descendants<Button>(window).Single(button => Equals(button.Content, name));
         Button SettingsAction(Window window, string name) => Descendants<Button>(window).Single(button => AutomationProperties.GetName(button) == name);
         void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        var preview = Array.IndexOf(args, "--preview-dir");
+        void Capture(Window window, string name)
+        {
+            if (preview >= 0) ProductScreenshotSmoke.Capture(window, args[preview + 1], name);
+        }
+        void AnswerNeverRemind(Window prompt, bool turnOff)
+        {
+            Exception? failure = null;
+            var response = main.Dispatcher.BeginInvoke(DispatcherPriority.Background, () =>
+            {
+                var dialog = Application.Current.Windows.OfType<Window>().SingleOrDefault(window => window.Owner == prompt);
+                try
+                {
+                    Check(dialog is { IsVisible: true }, "Never remind opens an owned warning popup");
+                    dialog!.UpdateLayout();
+                    var heading = Descendants<TextBlock>(dialog).Single(block => block.Text == L.F("不建议关闭更新提醒", "Not recommended"));
+                    Check(Equals(heading.Foreground, dialog.FindResource("Error")) && Descendants<TextBlock>(dialog)
+                        .Any(block => block.Text.Contains(L.F("功能修复和针对严重安全漏洞的更新", "bug fixes and critical security updates"))),
+                        "warning highlights the recommendation in red and explains what may be missed");
+                    Check(store.LoadSettings().AutoCheckUpdates, "opening the warning does not change the saved preference");
+                    var keep = Action(dialog, L.F("保留提醒", "Keep reminders"));
+                    var disable = Action(dialog, L.F("确认关闭", "Turn off reminders"));
+                    Check(keep.IsDefault && keep.IsCancel && !disable.IsDefault, "the safe decision is the default");
+                    Capture(dialog, L.IsEnglish ? "update-never-remind-en.png" : "update-never-remind.png");
+                    Click(turnOff ? disable : keep);
+                }
+                catch (Exception error) { failure = error; dialog?.Close(); }
+            });
+            Click(Action(prompt, L.F("永不提醒", "Never remind me")));
+            Check(!response.Abort(), "the confirmation completed before returning to the update popup");
+            if (failure is not null) throw new InvalidOperationException("Never remind warning failed", failure);
+        }
 
         guide.Dismiss();
         main.Hide();
@@ -57,17 +89,22 @@ internal static class UpdatePromptSmoke
         var prompt = Prompt() ?? throw new InvalidOperationException("available update was not shown on opening");
         await Settle(prompt);
         Check(main.IsActive && !prompt.IsActive && prompt.Owner == main, "popup does not take focus and stays with its owner");
-        var update = Action(prompt, "更新并重启");
-        var skip = Action(prompt, "跳过此版本");
+        var update = Action(prompt, "下载并更新");
+        var skip = Action(prompt, "跳过本次更新");
+        var never = Action(prompt, "永不提醒");
         var texts = Descendants<TextBlock>(prompt).Select(block => block.Text).ToArray();
-        Check(texts.Contains("Codex Quota 3.0.0") && texts.Any(text => text.Contains("68.0 MB"))
+        Check(texts.Contains("Codex Quota 4.7.0") && texts.Any(text => text.Contains("68.0 MB"))
             && texts.Any(text => text.Contains("• 更快启动") && !text.Contains("example.invalid")), "release version, size and plain-text notes are visible");
         var updatePosition = update.TranslatePoint(new Point(update.ActualWidth, update.ActualHeight), prompt);
         var skipPosition = skip.TranslatePoint(new Point(skip.ActualWidth, skip.ActualHeight), prompt);
+        var neverPosition = never.TranslatePoint(new Point(never.ActualWidth, never.ActualHeight), prompt);
         Check(updatePosition.X > prompt.ActualWidth / 2 && updatePosition.X > skipPosition.X
-            && updatePosition.Y > prompt.ActualHeight - 32, "update and skip are in the lower-right footer");
-        var preview = Array.IndexOf(args, "--preview-dir");
-        if (preview >= 0) ProductScreenshotSmoke.Capture(prompt, args[preview + 1], "update-prompt.png");
+            && skipPosition.X > neverPosition.X && neverPosition.Y > prompt.ActualHeight - 32
+            && updatePosition.Y > prompt.ActualHeight - 32, "all three actions are in the lower-right footer");
+        Capture(prompt, "update-prompt.png");
+        AnswerNeverRemind(prompt, turnOff: false);
+        Check(ReferenceEquals(Prompt(), prompt) && store.LoadSettings().AutoCheckUpdates && settings.SkippedUpdateVersion is null,
+            "keeping reminders returns to the same version without saving a skip or opt-out");
 
         var updateState = (AppUpdateState)state;
         Field("refreshing").SetValue(main, true);
@@ -102,7 +139,7 @@ internal static class UpdatePromptSmoke
         }
         setPhase.Invoke(state, ["downloading", null]); await Settle(prompt);
         Check(Action(prompt, "取消下载").IsVisible && Descendants<ProgressBar>(prompt).Single().IsVisible
-            && !update.IsVisible && !skip.IsVisible, "download progress and cancellation replace the decision actions");
+            && !update.IsVisible && !skip.IsVisible && !never.IsVisible, "download progress and cancellation replace the decision actions");
         setPhase.Invoke(state, ["available", null]); await Settle(prompt);
         Click(skip);
         Check(Prompt() is null && store.LoadSettings().SkippedUpdateVersion == next.Version.ToString(), "skip closes the prompt and persists its exact version");
@@ -111,6 +148,9 @@ internal static class UpdatePromptSmoke
         Tomorrow();
         await Found(next);
         Check(Prompt() is null, "the skipped release is not prompted on later days");
+        Tomorrow();
+        await Fetch(true, _ => Task.FromResult<AppUpdate?>(next), rateLimited: true);
+        Check(Prompt() is null, "the fallback feed honours the skipped version too");
         await Found(next, automatic: false);
         Check(Prompt() is null && Equals(Field("availableUpdate").GetValue(main), next), "skipped release remains available to manual checks");
 
@@ -118,15 +158,17 @@ internal static class UpdatePromptSmoke
         settings.Theme = "dark";
         Method("ApplySettings").Invoke(main, null);
         Tomorrow();
-        await Found(next with
+        var newerRelease = next with
         {
-            Version = new Version(3, 0, 1),
+            Version = new Version(4, 7, 1),
             ReleaseNotes = "## Improvements\n- The dashboard opens faster from the tray.\n- Fixed update dialog placement on secondary displays."
-        });
+        };
+        await Fetch(true, _ => Task.FromResult<AppUpdate?>(newerRelease), rateLimited: true);
         var newer = Prompt() ?? throw new InvalidOperationException("different version was suppressed");
         await Settle(newer);
-        Check(Action(newer, "Update and restart").IsVisible && Action(newer, "Skip this version").IsVisible, "English actions are visible for a different version");
-        if (preview >= 0) ProductScreenshotSmoke.Capture(newer, args[preview + 1], "update-prompt-en.png");
+        Check(Action(newer, "Download and update").IsVisible && Action(newer, "Skip this update").IsVisible && Action(newer, "Never remind me").IsVisible,
+            "a verified newer version found by the fallback feed uses the same popup and actions");
+        Capture(newer, "update-prompt-en.png");
         newer.Close();
 
         Field("settingsPage").SetValue(main, "通用");
@@ -145,6 +187,25 @@ internal static class UpdatePromptSmoke
         AutoToggle().IsChecked = false;
         await request;
         Check(cancellation && !store.LoadSettings().AutoCheckUpdates && Prompt() is null, "settings toggle cancels an automatic check and saves the opt-out");
+        AutoToggle().IsChecked = true;
+        Tomorrow();
+        await Fetch(true, _ => Task.FromResult<AppUpdate?>(newerRelease with { ReleaseNotes = null }), rateLimited: true);
+        newer = Prompt() ?? throw new InvalidOperationException("update popup was not shown over settings");
+        await Settle(newer);
+        Check(newer.Owner == preferences && Descendants<TextBlock>(newer).Any(block => block.Text == "No update summary available.")
+            && Action(newer, "Full release notes on GitHub ↗").IsVisible,
+            "the active settings window owns the popup and missing notes fall back to the full release link");
+        AnswerNeverRemind(newer, turnOff: true);
+        await Settle(preferences);
+        Check(Prompt() is null && !store.LoadSettings().AutoCheckUpdates && AutoToggle().IsChecked == false
+            && store.LoadSettings().SkippedUpdateVersion == next.Version.ToString(),
+            "confirming Never remind closes the popup and saves the same setting shown in preferences without changing the version skip");
+        Tomorrow();
+        var attempted = false;
+        await Fetch(true, _ => { attempted = true; return Task.FromResult<AppUpdate?>(newerRelease); });
+        Check(!attempted && Prompt() is null, "Never remind suppresses automatic checks even on a later day");
+        await Found(newerRelease, automatic: false);
+        Check(SettingsAction(preferences, "Download and update").IsVisible && Prompt() is null, "manual checks can still expose an update");
         await Fetch(false, _ => Task.FromResult<AppUpdate?>(null));
         Check((string)state.GetType().GetField("Phase", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(state)! == "current",
             "manual checks still work with automatic checks disabled");
@@ -191,14 +252,14 @@ internal static class UpdatePromptSmoke
         await Fetch(true, _ => throw new UpdateRateLimitedException());
         Check(Prompt() is null && Field("pendingRateLimitPrompt").GetValue(main) is true,
             "background rate limiting queues the reminder without summoning a tray-only window");
-        L.Apply("zh-CN"); main.Show(); main.Activate(); await Settle(main);
+        L.Apply("zh-CN"); main.ShowFromTray(); await Settle(main);
         Check(main.IsActive, "reopening the app activates the dashboard");
         limited = Prompt() ?? throw new InvalidOperationException("deferred rate-limit prompt was not shown when the app reopened");
         await Settle(limited);
         Check(limited.Owner == main && Action(limited, "前往 GitHub").IsVisible, "reopening the app shows the localized manual update action");
         if (preview >= 0) ProductScreenshotSmoke.Capture(limited, args[preview + 1], "update-rate-limited-zh.png");
         limited.Close();
-        Console.WriteLine("PASS daily opt-out, background deferral, version prompt, skip, and rate-limit reminders");
+        Console.WriteLine("PASS update summary, install action, version skip, Never remind confirmation, daily opt-out, background deferral, and rate-limit reminders");
     }
 
     private static FieldInfo Field(string name) => typeof(MainWindow).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!;
