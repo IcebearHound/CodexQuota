@@ -20,13 +20,21 @@ internal static class FrenzyRegression
               "url":"https://x.com/thsottiaux/status/41"}]}
           """);
         var announcement = PromotionalResetFeed.Parse(forecast, feed, Now);
-        Check(announcement is { Kind: PromotionalResetKind.Global, Id: "42" }
+        Check(announcement is { IsAnnouncement: true, Kind: PromotionalResetKind.Global, Id: "42" }
             && announcement.ExpectedAt == new DateTimeOffset(2026, 12, 2, 0, 0, 0, TimeSpan.Zero), "Use the announced target, not its upper bound");
         Check(PromotionalResetFeed.Parse(forecast, feed, Now.AddDays(8)) is null, "An expired announcement and banked grant are not actionable");
-        Check(PromotionalResetFeed.Parse(Read("""{"official_signal":null,"probabilities":{"rounded_24h":99}}"""), feed, Now)
-            is { Kind: PromotionalResetKind.Banked, Id: "41", ExpectedAt: null }, "A forecast is not an announcement; a banked grant is separate");
-        Check(PromotionalResetFeed.Parse(Read(forecast.GetRawText().Replace("dated_commitment", "tease")), feed, Now)?.Kind
-            == PromotionalResetKind.Banked, "A teaser cannot arm a global watch");
+        var noSignal = Read("""{"official_signal":null,"probabilities":{"rounded_24h":99}}""");
+        Check(PromotionalResetFeed.Parse(noSignal, feed, Now)
+            is { IsAnnouncement: false, Kind: PromotionalResetKind.Banked, Id: "41" }, "Feed history can notify without putting a card on the panel");
+        Check(PromotionalResetFeed.Parse(noSignal, Read(feed.GetRawText().Replace("\"banked_state\":\"announced\"", "\"banked_state\":\"unknown\"")), Now)
+            is null, "A historical credits post with unknown grant status is not a reset or a grant notification");
+        Check(PromotionalResetFeed.Parse(Read(forecast.GetRawText().Replace("dated_commitment", "tease")), feed, Now)
+            is { IsAnnouncement: false }, "A teaser does not promote an old banked event to a current announcement");
+        var bankedFeed = Read("""{"events":[{"id":"42","group":"credits","banked_state":"announced"}]}""");
+        Check(PromotionalResetFeed.Parse(forecast, bankedFeed, Now) is { Kind: PromotionalResetKind.Banked, IsAnnouncement: true },
+            "A current banked commitment still appears on the panel");
+        Check(PromotionalResetFeed.Parse(forecast, Read(bankedFeed.GetRawText().Replace("announced", "available")), Now)
+            is { BankedAvailable: true, IsAnnouncement: false }, "An already available grant is not an upcoming reset");
         return Task.CompletedTask;
     }
 

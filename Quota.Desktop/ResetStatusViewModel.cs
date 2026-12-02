@@ -20,7 +20,7 @@ public sealed class ResetStatusViewModel : Observable
         var label = reset is { Kind: PromotionalResetKind.Global } global
             ? global.ExpectedAt is { } time ? L.F("全局 {0:M/d HH:mm}", "Global {0:M/d HH:mm}", time.ToLocalTime())
                 : L.F("全局重置", "Global reset")
-            : visible ? L.F("重置卡", "Banked") : "";
+            : visible ? L.F("重置卡预告", "Banked reset") : "";
         var tooltip = reset is not null ? TitleOf(reset) + "\n" + Describe(reset) + "\n" + SourceName : L.T("通知中心");
         var upcomingAt = reset is { Kind: PromotionalResetKind.Global, ExpectedAt: { } target } && target > (now ?? DateTimeOffset.UtcNow)
             ? (DateTimeOffset?)target : null;

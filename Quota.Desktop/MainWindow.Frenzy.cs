@@ -50,12 +50,9 @@ public partial class MainWindow
         {
             resetHttp ??= new(new HttpClientHandler { UseCookies = false, AllowAutoRedirect = false })
             { Timeout = TimeSpan.FromSeconds(12), MaxResponseContentBufferSize = 2_000_000 };
-            promotionalReset = await new PromotionalResetFeed(resetHttp).ReadAsync(now, lifetime.Token);
+            var notice = await new PromotionalResetFeed(resetHttp).ReadAsync(now, lifetime.Token);
             if (exiting) return;
-            lastResetFeedSuccess = now;
-            if (frenzy is { } active && RecentPromotion(now) is { Kind: PromotionalResetKind.Global } global)
-                active.AttachAnnouncement(global);
-            if (RecentPromotion(now) is { } reset) NotifyPromotionalReset(reset);
+            ApplyResetFeed(notice, now);
         }
         catch (PromotionalResetThrottledException error) when (error.RetryAt > nextResetFeedRead)
         {
@@ -68,9 +65,17 @@ public partial class MainWindow
         if (!exiting) UpdateFrenzyPresentation();
     }
 
+    private void ApplyResetFeed(PromotionalReset? notice, DateTimeOffset now)
+    {
+        lastResetFeedSuccess = now;
+        promotionalReset = notice is { IsAnnouncement: true } ? notice : null;
+        if (promotionalReset is { Kind: PromotionalResetKind.Global } global) frenzy?.AttachAnnouncement(global);
+        if (notice is not null) NotifyPromotionalReset(notice);
+    }
+
     private PromotionalReset? RecentPromotion(DateTimeOffset now)
         => now - lastResetFeedSuccess <= TimeSpan.FromMinutes(15) && promotionalReset is { } reset
-            && now <= (reset.Kind == PromotionalResetKind.Banked ? reset.AnnouncedAt.AddDays(7) : reset.WatchUntil)
+            && now <= reset.WatchUntil
             ? reset : null;
 
     private void TickFrenzyDeadline(DateTimeOffset now)

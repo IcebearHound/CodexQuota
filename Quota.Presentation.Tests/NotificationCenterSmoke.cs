@@ -123,6 +123,21 @@ internal static class NotificationCenterSmoke
         restored.Load(store);
         Check(restored.Entries.Count == 0 && !File.Exists(Path.Combine(store.Root, "notification-history.json.bak")),
             "Clearing history persists without leaving a backup of removed records");
+        var now = DateTimeOffset.UtcNow;
+        var bankedHistory = new PromotionalReset("past-grant", PromotionalResetKind.Banked, now.AddDays(-5), null, null, BankedAvailable: true)
+            { IsAnnouncement = false };
+        Call("ApplyResetFeed", bankedHistory, now);
+        Call("UpdateResetPresentation", now);
+        await Settle();
+        Check(bell.IsVisible && Equals(bell.ToolTip, "通知中心") && !Descendants<TextBlock>(bell).Any(text => text.IsVisible)
+            && Descendants<Ellipse>(bell).Any(dot => dot.IsVisible) && Find<TextBlock>("ResetTitle").Text == "暂无可核实预告"
+            && main.Inbox.Entries.Single().Title.Contains("重置卡"), "An old banked grant reaches history, leaving just the bell and its unread dot");
+        if (output is not null) ProductScreenshotSmoke.Capture(bell, output, "bell-without-announcement.png", main);
+        Call("ApplyResetFeed", banked, now);
+        Call("UpdateResetPresentation", now);
+        await Settle();
+        Check(Descendants<TextBlock>(bell).Any(text => text.IsVisible && text.Text == "重置卡预告"),
+            "A current banked announcement restores the bell label");
         var bounded = new NotificationInbox();
         for (var i = 0; i <= NotificationInbox.Capacity; i++) bounded.Record(i.ToString(), "", NotificationCategory.Application);
         Check(bounded.Entries.Count == NotificationInbox.Capacity && bounded.Entries[^1].Title == "1", "History retains the newest entries");

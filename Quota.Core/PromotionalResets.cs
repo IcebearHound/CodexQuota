@@ -8,6 +8,7 @@ public enum PromotionalResetKind { Global, Banked }
 public sealed record PromotionalReset(string Id, PromotionalResetKind Kind, DateTimeOffset AnnouncedAt,
     DateTimeOffset? ExpectedAt, DateTimeOffset? WindowEnd, bool BankedAvailable = false)
 {
+    public bool IsAnnouncement { get; init; } = !BankedAvailable;
     // A public target is not an account's delivery time. Keep watching through a staggered rollout.
     public DateTimeOffset WatchUntil => (WindowEnd ?? ExpectedAt ?? AnnouncedAt).AddHours(24);
 }
@@ -71,23 +72,25 @@ public sealed class PromotionalResetFeed(HttpClient http)
         {
             var (target, end) = Timing(signal, "window");
             var banked = Banked(signal) || Banked(matching);
-            var global = !banked && matching.Str("scope") == "global" && matching.Str("type") == "reset" && matching.Bool("preview") != true
+            var global = !banked && matching.Str("scope") == "global" && matching.Str("type") == "reset"
                 && matching.Bool("confirmed") != true && matching.Str("reset_verification_status") != "verified"
                 && !(At(forecast, "last_reset_at") >= announced);
             var notice = new PromotionalReset(id, banked ? PromotionalResetKind.Banked : PromotionalResetKind.Global, announced, target, end,
-                matching.Str("banked_state") == "available");
-            if ((global || banked) && now <= notice.WatchUntil) return notice;
+                banked && matching.Str("banked_state") == "available");
+            if ((global || banked) && matching.Bool("preview") != true && now <= notice.WatchUntil) return notice;
         }
 
-        // Banked grants can be present in the public event log without an active forecast signal.
-        return rows.Where(Banked).Where(evt => evt.Bool("preview") != true && (SourcePost(evt)
+        // A historical grant can trigger a notification, but cannot stand in for a current forecast.
+        return rows.Where(Banked).Where(evt => evt.Str("banked_state") is "announced" or "available"
+                || evt.Bool("banked_grant") == true || evt.Str("kind") == "banked_announcement")
+            .Where(evt => evt.Bool("preview") != true && (SourcePost(evt)
                 || evt.Str("source") == "observed" && evt.Str("banked_state") == "available"))
             .Where(evt => At(evt, "announced_at") is { } at && at <= now && now - at <= TimeSpan.FromDays(7))
             .Select(evt =>
             {
                 var (target, end) = Timing(evt, "official_window");
                 return new PromotionalReset(evt.Str("id") ?? "", PromotionalResetKind.Banked, At(evt, "announced_at")!.Value,
-                    target, end, evt.Str("banked_state") == "available");
+                    target, end, evt.Str("banked_state") == "available") { IsAnnouncement = false };
             }).Where(evt => evt.Id.Length != 0).MaxBy(evt => evt.AnnouncedAt);
     }
 }
