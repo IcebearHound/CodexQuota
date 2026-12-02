@@ -50,23 +50,32 @@ public sealed class UsageStatistics
         lastActivityAt = at;
     }
 
-    // Called only for successive verified readings of the local sign-in; never for backup accounts or API credits.
+    // A series belongs to one scope: the local sign-in overview or one verified account.
     public void ObserveQuota(UsageSnapshot? previous, UsageSnapshot current)
     {
         if (previous is null || current.FetchedAt - previous.FetchedAt > QuotaPaceHistory.Lookback) return;
-        var buckets = current.Buckets.Where(b => string.Equals(b.LimitId ?? b.Name, "codex", StringComparison.OrdinalIgnoreCase)).ToArray();
-        if (buckets.Length != 1) return;
+        if (OrdinaryBucket(current) is not { } bucket) return;
         var rates = QuotaPace.Measure(previous, current);
         double? Rate(int minutes)
         {
-            var windows = buckets[0].Windows.Where(w => w.DurationMinutes == minutes && w.ApiCredit is null).ToArray();
-            return windows.Length == 1 && rates.TryGetValue(windows[0], out var rate) ? rate : null;
+            return OrdinaryWindow(bucket, minutes) is { } window && rates.TryGetValue(window, out var rate) ? rate : null;
         }
         var shortRate = Rate(300); var weekRate = Rate(10080);
         if (shortRate is null && weekRate is null) return;
         AddInterval(previous.FetchedAt, current.FetchedAt, seconds => new(ShortSeconds: shortRate.HasValue ? seconds : 0,
             ShortLoss: (shortRate ?? 0) * seconds / 3600, WeekSeconds: weekRate.HasValue ? seconds : 0,
             WeekLoss: (weekRate ?? 0) * seconds / 3600));
+    }
+
+    internal static QuotaBucket? OrdinaryBucket(UsageSnapshot reading)
+    {
+        var matches = reading.Buckets.Where(b => string.Equals(b.LimitId ?? b.Name, "codex", StringComparison.OrdinalIgnoreCase)).Take(2).ToArray();
+        return matches.Length == 1 ? matches[0] : null;
+    }
+    internal static QuotaWindow? OrdinaryWindow(QuotaBucket bucket, int minutes)
+    {
+        var matches = bucket.Windows.Where(w => w.DurationMinutes == minutes && w.ApiCredit is null).Take(2).ToArray();
+        return matches.Length == 1 && double.IsFinite(matches[0].UsedPercent) && matches[0].UsedPercent >= 0 ? matches[0] : null;
     }
 
     private void AddInterval(DateTimeOffset start, DateTimeOffset end, Func<double, UsageTotals> portion)

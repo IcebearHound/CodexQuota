@@ -22,9 +22,11 @@ public partial class StatisticsWindow : Window
     private int days = 7, metric;
     private bool ready;
 
-    internal StatisticsWindow(UsageStatistics history, bool demo, Func<bool> tpsEnabled, Func<bool> saveFailed)
+    internal StatisticsWindow(UsageStatistics history, bool demo, Func<bool> tpsEnabled, Func<bool> saveFailed,
+        AccountQuotaHistory? accountHistory = null, Func<StatisticsAccount[]>? accounts = null)
     {
         this.history = history; this.demo = demo; this.tpsEnabled = tpsEnabled; this.saveFailed = saveFailed;
+        this.accountHistory = accountHistory ?? new(); this.accounts = accounts ?? (() => []);
         InitializeComponent();
         DialogLayout.Configure(this, null, L.T("使用统计"), 764);
         ShowInTaskbar = true; FontFamily = new("Segoe UI, Microsoft YaHei UI");
@@ -76,14 +78,22 @@ public partial class StatisticsWindow : Window
     {
         var report = history.Report(DateTimeOffset.Now, days);
         var totals = report.Total;
-        Title = L.T("使用统计"); OverviewTitle.Text = L.F("使用概览", "Usage overview");
+        var comparing = AccountsTab.IsChecked == true;
+        OverviewTab.Content = L.F("本机概览", "Device overview"); AccountsTab.Content = L.F("账号额度", "Account quotas");
+        OverviewPage.Visibility = comparing ? Visibility.Collapsed : Visibility.Visible;
+        AccountsPage.Visibility = comparing ? Visibility.Visible : Visibility.Collapsed;
+        Title = L.T("使用统计"); OverviewTitle.Text = comparing ? L.F("多账号额度", "Account quotas") : L.F("使用概览", "Usage overview");
         var activeDays = days == 1 ? (totals.Working > 0 ? 1 : 0) : report.Trend.Count(bin => bin.Working > 0);
         var endDate = report.End.ToString(report.Start.Year == report.End.Year ? "MM.dd" : "yyyy.MM.dd");
         DateRange.Text = (days == 1 ? report.End.ToString("yyyy.MM.dd") : $"{report.Start:yyyy.MM.dd}  —  {endDate}")
-            + (days > 1 && totals.Observed > 0 ? L.F("   ·   活跃 {0} 天", activeDays == 1 ? "   ·   1 active day" : "   ·   {0} active days", activeDays) : "")
+            + (!comparing && days > 1 && totals.Observed > 0 ? L.F("   ·   活跃 {0} 天", activeDays == 1 ? "   ·   1 active day" : "   ·   {0} active days", activeDays) : "")
             + (demo ? L.F("   ·   演示数据", "   ·   Demo data") : "");
         DateRange.TextWrapping = TextWrapping.Wrap;
         Today.Content = L.F("今天", "Today"); Week.Content = L.F("近 7 天", "7 days"); Month.Content = L.F("近 30 天", "30 days");
+        StorageNote.Text = saveFailed()
+            ? L.F("统计暂未能写入磁盘，将自动重试。", "Could not save statistics to disk. Saving will be retried.")
+            : L.F("仅在本机保留最近 30 天的统计。未采样时段留空。", "Statistics stay on this device for 30 days. Unsampled periods are blank.");
+        if (comparing) { RenderAccounts(); return; }
         string[] names = [L.F("运行时长", "Working time"), L.F("工作时平均 TPS", "Working TPS"), L.F("5 小时额度下降", "5-hour quota loss"), L.F("每周额度下降", "Weekly quota loss")];
         var minutes = totals.Working < 3600;
         double?[] values = [totals.Observed > 0 ? totals.Working / (minutes ? 60 : 3600) : null, totals.AverageTps, totals.ShortPace, totals.WeekPace];
@@ -121,9 +131,6 @@ public partial class StatisticsWindow : Window
             _ => L.F("需要同一账号、同一重置周期内的两次额度读数", "Two readings from the same account and reset period are needed")
         };
         RenderHeat(report);
-        StorageNote.Text = saveFailed()
-            ? L.F("统计暂未能写入磁盘，将自动重试。", "Could not save statistics to disk. Saving will be retried.")
-            : L.F("仅在本机保留最近 30 天的汇总。未采样时段留空。", "Hourly totals stay on this device for 30 days. Unsampled periods are blank.");
     }
 
     private void RenderHeat(UsageReport report)

@@ -41,6 +41,11 @@
     </StackPanel>
    </Border>
   </Grid>
+  <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+   <RadioButton x:Name="OverviewTab" GroupName="StatsPage" Style="{StaticResource StatChoice}" Checked="PageChanged" IsChecked="True"/>
+   <RadioButton x:Name="AccountsTab" GroupName="StatsPage" Style="{StaticResource StatChoice}" Checked="PageChanged" Margin="4,0,0,0"/>
+  </StackPanel>
+  <StackPanel x:Name="OverviewPage">
   <Border Style="{StaticResource StatSurface}" Padding="14,12,14,12">
    <StackPanel>
     <UniformGrid x:Name="MetricPicker" Columns="4"/>
@@ -67,6 +72,81 @@
     <StackPanel x:Name="HeatLegend" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,7,0,0"/>
    </StackPanel>
   </Border>
+  </StackPanel>
+  <StackPanel x:Name="AccountsPage" Visibility="Collapsed">
+   <Border Style="{StaticResource StatSurface}" Padding="16,12">
+    <StackPanel>
+     <DockPanel>
+      <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+       <RadioButton x:Name="ShortWindow" GroupName="QuotaDuration" Style="{StaticResource StatChoice}" Checked="PageChanged" IsChecked="True"/>
+       <RadioButton x:Name="LongWindow" GroupName="QuotaDuration" Style="{StaticResource StatChoice}" Checked="PageChanged"/>
+      </StackPanel>
+      <TextBlock x:Name="CompareTitle" FontSize="16" VerticalAlignment="Center" FontWeight="SemiBold"/>
+     </DockPanel>
+     <Grid x:Name="ColumnHeadings" Margin="8,12,8,3"/>
+     <ListBox x:Name="AccountRows" BorderThickness="0" Padding="0" Background="Transparent" MaxHeight="205"
+              ScrollViewer.HorizontalScrollBarVisibility="Disabled" SelectedValuePath="Key" SelectionChanged="AccountSelected">
+      <ListBox.ItemContainerStyle>
+       <Style TargetType="ListBoxItem">
+        <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+        <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem">
+         <Border x:Name="Row" Padding="8,7" Margin="0,1" BorderThickness="1" BorderBrush="Transparent" CornerRadius="6" Background="Transparent"><ContentPresenter/></Border>
+         <ControlTemplate.Triggers>
+          <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Row" Property="Background" Value="{DynamicResource HoverFill}"/></Trigger>
+          <Trigger Property="IsSelected" Value="True"><Setter TargetName="Row" Property="Background" Value="{DynamicResource SelectedFill}"/></Trigger>
+          <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="Row" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
+         </ControlTemplate.Triggers>
+        </ControlTemplate></Setter.Value></Setter>
+       </Style>
+      </ListBox.ItemContainerStyle>
+      <ListBox.ItemTemplate>
+       <DataTemplate>
+        <Grid>
+         <Grid.ColumnDefinitions><ColumnDefinition Width="1.6*"/><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+         <StackPanel VerticalAlignment="Center" Margin="0,0,7,0">
+          <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}"/>
+          <TextBlock Text="{Binding Stamp}" Foreground="{DynamicResource Muted}" FontSize="11" TextWrapping="Wrap"/>
+         </StackPanel>
+         <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,15,0">
+          <TextBlock Text="{Binding Remaining}"/>
+          <ProgressBar Value="{Binding Percent}" Visibility="{Binding HasReading,Converter={StaticResource Visible}}" Height="3" Maximum="100"
+                       Margin="0,3,0,0" Foreground="{DynamicResource DataTeal}" Background="{DynamicResource Track}" BorderThickness="0"/>
+         </StackPanel>
+         <TextBlock Grid.Column="2" Text="{Binding Loss}" VerticalAlignment="Center"/>
+         <TextBlock Grid.Column="3" Text="{Binding Pace}" VerticalAlignment="Center"/>
+        </Grid>
+       </DataTemplate>
+      </ListBox.ItemTemplate>
+     </ListBox>
+     <TextBlock x:Name="AccountsEmpty" Foreground="{DynamicResource Muted}" Margin="8" TextWrapping="Wrap"/>
+    </StackPanel>
+   </Border>
+   <Border x:Name="AccountDetail" Style="{StaticResource StatSurface}" Padding="18,12" Margin="0,12,0,0">
+    <StackPanel>
+     <TextBlock x:Name="AccountTrendTitle" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap"/>
+     <TextBlock x:Name="AccountTrendHint" Margin="0,4,0,7" FontSize="12" Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/>
+     <local:UsageTrendChart x:Name="AccountTrend" Height="122"/>
+     <WrapPanel Margin="4,3,0,8">
+      <TextBlock x:Name="NaturalLegend" Foreground="{DynamicResource DataBlue}" FontSize="12" Margin="0,0,16,0"/>
+      <TextBlock x:Name="EarlyLegend" Foreground="{DynamicResource DataAmber}" FontSize="12"/>
+     </WrapPanel>
+     <Border Height="1" Background="{DynamicResource BorderBrush}" Margin="0,2,0,8"/>
+     <Grid>
+      <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+      <TextBlock x:Name="DueHeader" Foreground="{DynamicResource Muted}" FontSize="12"/>
+      <TextBlock x:Name="EarlyHeader" Grid.Column="1" Foreground="{DynamicResource Muted}" FontSize="12" TextWrapping="Wrap"/>
+     </Grid>
+     <ScrollViewer MaxHeight="114" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+      <ItemsControl x:Name="ResetLedger"><ItemsControl.ItemTemplate><DataTemplate>
+       <Grid Margin="0,4"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+        <TextBlock Text="{Binding Due}"/><TextBlock Text="{Binding Early}" Grid.Column="1" ToolTip="{Binding Detail}"/>
+       </Grid>
+      </DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+     </ScrollViewer>
+     <TextBlock x:Name="NoCycles" FontSize="12" Foreground="{DynamicResource Muted}" Margin="0,5,0,0"/>
+    </StackPanel>
+   </Border>
+  </StackPanel>
   <TextBlock x:Name="StorageNote" Margin="2,10,2,0" Foreground="{DynamicResource Muted}" FontSize="12" TextWrapping="Wrap"/>
  </StackPanel>
 </Window>

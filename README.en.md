@@ -28,7 +28,11 @@ Click the chart icon on the full dashboard, or right-click the compact panel, ta
 
 - **Working time and TPS:** Parallel chats count once toward working time. TPS is the time-weighted average of the local 60-second output readings while work was running. Turning off local output rate in **Settings → Quota monitoring** stops new TPS samples.
 - **Quota loss:** The 5-hour and weekly Codex windows are measured separately for the sign-in active at the time: observed percentage points lost divided by hours of comparable readings. Intervals that cross an hour are split proportionally. Resets, account changes and gaps longer than an hour are not bridged. Zero means the readings showed no loss.
-- Recording starts when you first run a version with statistics and continues in the tray. Only hourly aggregates for the last 30 local calendar days are saved on this device, without account identifiers or chat content. Unsampled periods stay blank.
+- **Account quotas:** Compare the active and connected standby subscriptions side by side. Choose the 5-hour or weekly window to see each account’s last reported balance, percentage points lost in the selected period and average loss per hour. Select a row for its trend. Duplicate sign-ins for the same account and workspace are counted once.
+- **Reset markers:** A blue circle marks the originally scheduled natural reset; an amber diamond marks when an early reset was first observed. The table pairs the two times even if the original deadline falls outside the chart. Hover over the early reading for its observation interval. An announcement or a balance correction alone is not a reset.
+- Recording continues in the tray and retains 30 local calendar days. Per-account history starts with the first version that supports it and stores no raw email or workspace ID. Earlier device totals remain available without being assigned to an account. Unsampled periods stay blank; TPS and working time remain device-wide.
+
+<img src="docs/images/statistics-accounts-en.png" alt="Account quota comparison and the selected account’s loss trend with its original reset deadline and observed early reset" width="640">
 
 ## Act on session issues
 

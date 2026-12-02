@@ -8,6 +8,8 @@ using System.Windows.Media;
 
 namespace Quota.Desktop;
 
+internal sealed record ChartResetMark(double Position, bool Early, string Label);
+
 /// <summary>A column plot for duration, a segmented area plot for rates. Null bins have no mark.</summary>
 public sealed class UsageTrendChart : FrameworkElement
 {
@@ -16,6 +18,7 @@ public sealed class UsageTrendChart : FrameworkElement
     private string unit = "";
     private bool columns;
     private int selected = -1;
+    private ChartResetMark[] resets = [];
     private const double Left = 39, Right = 14, Top = 10, Bottom = 23;
     public static readonly DependencyProperty InkProperty = DependencyProperty.Register(nameof(Ink), typeof(Brush),
         typeof(UsageTrendChart), new FrameworkPropertyMetadata(Brushes.Teal, FrameworkPropertyMetadataOptions.AffectsRender));
@@ -25,7 +28,14 @@ public sealed class UsageTrendChart : FrameworkElement
     public UsageTrendChart()
     {
         Focusable = true;
-        MouseMove += (_, e) => Pick(IndexAt(e.GetPosition(this).X));
+        MouseMove += (_, e) =>
+        {
+            var x = e.GetPosition(this).X;
+            Pick(IndexAt(x));
+            if (resets.Length == 0) return;
+            var near = resets.MinBy(mark => Math.Abs(MarkX(mark) - x))!;
+            ToolTip = Math.Abs(MarkX(near) - x) <= 5 ? near.Label : null;
+        };
         MouseLeave += (_, _) => { if (!IsKeyboardFocused) Pick(-1); };
         MouseLeftButtonDown += (_, e) => { Focus(); Pick(IndexAt(e.GetPosition(this).X)); };
         GotKeyboardFocus += (_, _) => { if (selected < 0) Pick(0); };
@@ -38,10 +48,11 @@ public sealed class UsageTrendChart : FrameworkElement
         };
     }
 
-    internal void SetSeries(double?[] data, string[] ticks, bool bars, string units, string color)
+    internal void SetSeries(double?[] data, string[] ticks, bool bars, string units, string color, ChartResetMark[]? marks = null)
     {
         if (data.Length != values.Length) selected = -1;
         values = data; labels = ticks; columns = bars; unit = units;
+        resets = marks ?? []; ToolTip = null;
         SetResourceReference(InkProperty, color);
         AutomationProperties.SetHelpText(this, L.F("使用左右方向键逐项查看。", "Use the arrow keys to inspect each period."));
         UpdateName(); InvalidateVisual();
@@ -53,9 +64,16 @@ public sealed class UsageTrendChart : FrameworkElement
     }
     private string Readout(int i) => labels[i] + "  ·  " + (values[i] is { } v
         ? $"{StatisticsWindow.FormatValue(v)} {unit}" : L.F("无采样", "No sample"));
-    private void UpdateName() => AutomationProperties.SetName(this, selected >= 0 && selected < values.Length ? Readout(selected) : L.F("趋势图", "Trend chart"));
+    private void UpdateName()
+    {
+        var name = selected >= 0 && selected < values.Length
+            ? string.Join(" · ", new[] { Readout(selected) }.Concat(resets.Where(m => (int)(m.Position * values.Length) == selected).Select(m => m.Label)))
+            : L.F("趋势图", "Trend chart");
+        AutomationProperties.SetName(this, name);
+    }
     private int IndexAt(double x) => values.Length == 0 || x < Left || x > ActualWidth - Right ? -1
         : Math.Min(values.Length - 1, (int)((x - Left) * values.Length / Math.Max(1, ActualWidth - Left - Right)));
+    private double MarkX(ChartResetMark mark) => Left + mark.Position * (ActualWidth - Left - Right);
     private FormattedText Text(string s, Brush ink, double size = 11) => new(s, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
         new Typeface("Segoe UI, Microsoft YaHei UI"), size, ink, VisualTreeHelper.GetDpi(this).PixelsPerDip);
 
@@ -125,6 +143,19 @@ public sealed class UsageTrendChart : FrameworkElement
                 }
                 i++;
             }
+        }
+        foreach (var mark in resets)
+        {
+            var x = MarkX(mark); var ink = Resource(mark.Early ? "DataAmber" : "DataBlue");
+            var y = mark.Early ? Top + 7 : Top;
+            dc.PushOpacity(mark.Early ? .85 : .38);
+            dc.DrawLine(new Pen(ink, 1) { DashStyle = mark.Early ? DashStyles.Dash : DashStyles.Dot }, new(x, y), new(x, baseline));
+            dc.Pop();
+            if (mark.Early)
+            {
+                dc.PushTransform(new RotateTransform(45, x, y)); dc.DrawRectangle(ink, null, new(x-2.8, y-2.8, 5.6, 5.6)); dc.Pop();
+            }
+            else dc.DrawEllipse(Resource("InputFill"), new Pen(ink, 1.3), new(x, y), 2.5, 2.5);
         }
         if (selected >= 0 && selected < values.Length)
         {

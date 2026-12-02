@@ -60,6 +60,7 @@ public partial class MainWindow : Window
         var root = dataIndex >= 0 && arguments.Length > dataIndex + 1 ? arguments[dataIndex + 1] : demo ? Path.Combine(Path.GetTempPath(), "CodexQuotaDemo") : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CodexQuotaWidget");
         store = new(root); service = new(store); settings = store.LoadSettings();
         usageStatistics = demo ? DemoStatistics(DateTime.Now) : UsageStatistics.Load(store, DateTimeOffset.UtcNow);
+        accountQuotaHistory = demo ? new() : AccountQuotaHistory.Load(store, DateTimeOffset.UtcNow);
         if (!demo) Inbox.Load(new AccountStore(root));
         mainAccounts = new(visibleAccounts) { Filter = item => item is AccountGroupViewModel group && (!group.IsApi || settings.ShowApiInMain) };
         simplifiedAccounts = new(visibleAccounts) { Filter = item => item is AccountGroupViewModel group && (!group.IsApi || settings.ShowApiInSimplified) };
@@ -168,6 +169,7 @@ public partial class MainWindow : Window
         PinButton.Foreground = (System.Windows.Media.Brush)FindResource(settings.Topmost ? "Accent" : "Muted");
         PinButton.ToolTip = settings.Topmost ? L.T("取消置顶") : L.T("置顶窗口");
         foreach (var a in accounts) { a.Privacy = settings.Privacy; a.Compact = settings.Compact; }
+        statisticsWindow?.RefreshAccountPage();
         foreach (var group in visibleAccounts) group.ShowUsed = settings.ShowUsed;
         CompactPanel.Visibility = settings.Compact ? Visibility.Visible : Visibility.Collapsed;
         NormalPanel.Visibility = settings.Compact ? Visibility.Collapsed : Visibility.Visible;
@@ -260,6 +262,7 @@ public partial class MainWindow : Window
     }
     private void PublishQuotaSnapshot(AccountViewModel account, UsageSnapshot snapshot, bool fromCache = false)
     {
+        if (!demo && !fromCache && !account.Record.IsApi) RecordAccountQuota(account, snapshot);
         if (!demo && !fromCache && account.Record.IsCurrent && !account.IsCached && !account.HasError)
             usageStatistics.ObserveQuota(account.Snapshot, snapshot);
         account.SetSnapshot(snapshot, fromCache);
@@ -493,6 +496,7 @@ public partial class MainWindow : Window
             };
             account.SetSnapshot(Snapshot(now.AddMinutes(-15), primary - .625, weekly - .25));
             account.SetSnapshot(Snapshot(now, primary, weekly));
+            SeedDemoQuota(id, Snapshot, now, primary, weekly);
             return account;
         }
         accounts.Add(Sample("current", L.T("日常工作"), 22, 47)); accounts.Add(Sample(Guid.NewGuid().ToString("N"), L.T("个人项目"), 86, 64));

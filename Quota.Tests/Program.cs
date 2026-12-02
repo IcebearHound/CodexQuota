@@ -168,6 +168,10 @@ await Test("usage history measures only observed intervals and persists bounded 
     StatisticsRegression.Run(Path.Combine(testRoot, "statistics"));
     return Task.CompletedTask;
 });
+await Test("per-account quota history isolates workspaces and preserves scheduled and observed early reset times", () =>
+{
+    AccountStatisticsRegression.Run(Path.Combine(testRoot, "account-statistics")); return Task.CompletedTask;
+});
 await Test("quota decline rate isolates account and reset windows", () =>
 {
     MonitoringSmoke.CheckQuotaPace();

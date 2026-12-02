@@ -34,6 +34,8 @@ public sealed class AccountStore
     public void SaveNotificationHistory(IReadOnlyList<NotificationEntry> entries) => Write("notification-history.json", entries, retainBackup: false);
     internal Dictionary<DateTime, UsageTotals>? LoadUsageHours() => Read<Dictionary<DateTime, UsageTotals>>("usage-hours.json");
     internal void SaveUsageHours(Dictionary<DateTime, UsageTotals> hours) => Write("usage-hours.json", hours, retainBackup: false);
+    internal Dictionary<string, AccountQuotaLog>? LoadAccountQuotaLogs() => Read<Dictionary<string, AccountQuotaLog>>("account-quota-history.json");
+    internal void SaveAccountQuotaLogs(Dictionary<string, AccountQuotaLog> logs) => Write("account-quota-history.json", logs, retainBackup: false);
     public WidgetSettings LoadSettings()
     {
         var settings = Read<WidgetSettings>("settings.json") ?? new();

@@ -41,6 +41,7 @@ internal static class GuideSmoke
             {
                 File.WriteAllText(Path.Combine(currentHome, ".quota-test-used-percent"), "20");
                 File.WriteAllText(Path.Combine(currentHome, ".quota-test-resets-at"), DateTimeOffset.UtcNow.AddHours(3).ToUnixTimeSeconds().ToString());
+                StatisticsSmoke.PrepareBackups(store, currentHome);
             }
         }
         if (args.Contains("--reconnect-smoke"))

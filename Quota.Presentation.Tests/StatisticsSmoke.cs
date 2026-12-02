@@ -9,13 +9,33 @@ using Quota.Desktop;
 
 internal static class StatisticsSmoke
 {
-    private static double previousLoss;
+    private static double previousLoss, previousActive, previousBackup;
+    private const string Backup = "ba000000000000000000000000000001", Mirror = "ba000000000000000000000000000002";
+    public static void PrepareBackups(AccountStore store, string currentHome)
+    {
+        var backups = new[] { new AccountRecord { Id = Backup, Name = "Backup" }, new AccountRecord { Id = Mirror, Name = "Mirror" } };
+        foreach (var b in backups)
+        {
+            var home = store.CreateProfile(b.Id);
+            SwitchingSmoke.WriteAuthentication(home, b.Id == Mirror ? "old-current" : "standby");
+            File.WriteAllText(Path.Combine(home, ".quota-test-scenario"), "switch-race");
+            File.WriteAllText(Path.Combine(home, ".quota-test-used-percent"), "20");
+            File.Copy(Path.Combine(currentHome, ".quota-test-resets-at"), Path.Combine(home, ".quota-test-resets-at"), true);
+        }
+        store.SaveAccounts(backups);
+    }
+    private static double AccountLoss(AccountQuotaHistory history, string id)
+        => history.Report(AccountQuotaHistory.KeyFor("fixture", new() { AccountId = id, Email = id + "@example.com" })!, DateTimeOffset.Now, 7).Total.ShortLoss;
     public static async Task Collect(MainWindow main, AccountStore store)
     {
         var startup = (Task?)typeof(MainWindow).GetField("startupRefresh", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(main);
         if (startup != null) await startup;
         previousLoss = UsageStatistics.Load(store, DateTimeOffset.Now).Report(DateTimeOffset.Now, 7).Total.ShortLoss;
+        var history = AccountQuotaHistory.Load(store, DateTimeOffset.Now);
+        previousBackup = AccountLoss(history, "standby"); previousActive = AccountLoss(history, "old-current");
         File.WriteAllText(Path.Combine(store.Root, "current-home", ".quota-test-used-percent"), "23");
+        File.WriteAllText(Path.Combine(store.ProfilePath(Backup), ".quota-test-used-percent"), "27");
+        File.WriteAllText(Path.Combine(store.ProfilePath(Mirror), ".quota-test-used-percent"), "48");
         // Collect without ever opening the statistics window.
         await main.RefreshFromWidgetAsync();
     }
@@ -25,6 +45,10 @@ internal static class StatisticsSmoke
         Check(Math.Abs(totals.ShortLoss - previousLoss - 3) < .00001 && totals.ShortSeconds > 0 && totals.WeekPace == null,
             "fresh local quota changes are recorded in the background, flushed at shutdown and readable on restart");
         Console.WriteLine("PASS background collector persisted three measured percentage points without opening the dashboard");
+        var accounts = AccountQuotaHistory.Load(store, DateTimeOffset.Now);
+        Check(accounts.Keys.Count() == 2 && Math.Abs(AccountLoss(accounts, "standby") - previousBackup - 7) < .00001 &&
+            Math.Abs(AccountLoss(accounts, "old-current") - previousActive - 3) < .00001,
+            "current and standby losses persist separately; conflicting duplicate source does not inflate either series");
     }
 
     public static async Task Run(MainWindow main, AccountStore store, string[] args)
@@ -52,14 +76,36 @@ internal static class StatisticsSmoke
         if (output != null) ProductScreenshotSmoke.Capture(window, output, "statistics-en.png");
         window.Today.IsChecked = true; cards[3].IsChecked = true;
         Check(window.HeatGrid.RowDefinitions.Count == 2 && window.TrendTitle.Text == "Weekly quota loss by hour", "today uses hourly trend and relevant heat row");
+        window.AccountsTab.IsChecked = true; window.Week.IsChecked = true; window.LongWindow.IsChecked = true;
+        await Settle(window);
+        Check(window.AccountRows.Items.Count == 4 && window.ResetLedger.Items.Count >= 2 && window.AccountTrendTitle.Text.Contains("Weekly"),
+            "account tab shows all demo subscriptions, weekly readings and original schedules");
+        Check(window.AccountTrend.ToolTip == null && window.ResetLedger.Items.Cast<object>().Any(r => r.ToString()!.Contains("◆")), "early reset time appears next to its original deadline");
+        window.AccountTrend.Focus();
+        void Inspect(Key key) => window.AccountTrend.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(window), 1, key) { RoutedEvent = Keyboard.KeyDownEvent });
+        Inspect(Key.Home); var descriptions = new List<string>();
+        for (var i = 0; i < 7; i++) { descriptions.Add(AutomationProperties.GetName(window.AccountTrend)); Inspect(Key.Right); }
+        Check(descriptions.Any(s => s.Contains("Scheduled reset")) && descriptions.Any(s => s.Contains("Early reset")),
+            "both reset times are plotted at their own date and available to keyboard inspection");
+        window.LongWindow.Focus();
+        if (output != null) ProductScreenshotSmoke.Capture(window, output, "statistics-accounts-en.png");
+        var firstKey = window.AccountRows.SelectedValue;
+        window.AccountRows.SelectedIndex = 1; var selected = window.AccountRows.SelectedValue;
+        window.ShortWindow.IsChecked = true; window.Month.IsChecked = true;
+        Check(!Equals(firstKey, selected) && Equals(window.AccountRows.SelectedValue, selected) && window.AccountTrendTitle.Text.Contains("5-hour"), "account and quota window can be inspected independently across date ranges");
+        L.Apply("zh-CN"); ThemeService.Apply("light"); window.Week.IsChecked = true; window.LongWindow.IsChecked = true;
+        await Settle(window);
+        if (output != null) ProductScreenshotSmoke.Capture(window, output, "statistics-accounts.png");
         window.Close();
         Check(!File.Exists(Path.Combine(store.Root, "usage-hours.json")), "demo records never reach the real sampler");
 
-        var empty = new StatisticsWindow(new UsageStatistics(), false, () => false, () => true);
+        L.Apply("en"); var empty = new StatisticsWindow(new UsageStatistics(), false, () => false, () => true);
         empty.Show(); await Settle(empty);
         Check(empty.NoTrend.IsVisible && empty.PeakTime.Text == "" && empty.StorageNote.Text.Contains("retried"), "unobserved history and disk errors are visible");
         var tps = (RadioButton)empty.MetricPicker.Children[1]; tps.IsChecked = true;
         Check(empty.NoTrend.Text.Contains("Turn on") && AutomationProperties.GetName(tps).Contains("—"), "disabled TPS is missing rather than zero");
+        empty.AccountsTab.IsChecked = true;
+        Check(empty.AccountsEmpty.IsVisible && !empty.AccountDetail.IsVisible, "no invented account rows on an empty device");
         empty.Close();
         Console.WriteLine("PASS statistics dashboard: navigation, ranges, metric selection, keyboard inspection, languages, empty history, persistence warning and demo isolation");
     }
