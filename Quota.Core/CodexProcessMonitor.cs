@@ -14,6 +14,32 @@ internal static class CodexProcessMonitor
     private static readonly Dictionary<int, Metadata> Cache = [];
     private static readonly object Gate = new();
 
+    // Keep handles to this desktop's app servers across shutdown. The window process can exit
+    // first, leaving its child (and the child's thread locks) alive after it is reparented.
+    internal static List<Process> DesktopServers(IReadOnlyList<Process> desktop)
+    {
+        var parents = new Dictionary<int, DateTime>();
+        foreach (var p in desktop)
+        {
+            try { parents[p.Id] = p.StartTime.ToUniversalTime(); }
+            catch (Exception e) when (e is Win32Exception or InvalidOperationException) { }
+        }
+        var servers = new List<Process>();
+        foreach (var p in Process.GetProcessesByName("codex"))
+        {
+            try
+            {
+                var started = p.StartTime.ToUniversalTime();
+                if (ReadNativeMetadata(p.Id, started) is { Kind: ProcessKind.AppServer } meta
+                    && parents.TryGetValue(meta.Parent, out var parentStarted) && started >= parentStarted)
+                { servers.Add(p); continue; }
+            }
+            catch (Exception e) when (e is Win32Exception or InvalidOperationException) { }
+            p.Dispose();
+        }
+        return servers;
+    }
+
     public static (bool Found, DateTimeOffset? Started) Read()
     {
         var desktopIds = new HashSet<int>();

@@ -2,79 +2,75 @@ using System.Text.Json;
 
 namespace Quota.Core;
 
-public enum CodexContinuationOutcome { Completed, Interrupted, QuotaBlocked, NeedsInput, Unavailable }
+public sealed record FrenzyDelivery(IReadOnlyList<string> Wake, IReadOnlyList<string> Failed)
+{
+    public IReadOnlyList<string> Deferred { get; init; } = [];
+}
 
-/// <summary>Starts one turn in a verified local chat, using Codex's own workspace and permission settings.</summary>
+/// <summary>Queues work for the desktop. This client must never load or own the thread.</summary>
 public static class CodexContinuation
 {
-    public static async Task<CodexContinuationOutcome> RunAsync(string cli, string accountId, string threadId,
-        string prompt, Func<UsageSnapshot, bool> canStart, CancellationToken token)
+    public static async Task<FrenzyDelivery> QueueAsync(string cli, string accountId, IReadOnlyList<FrenzyChat> chats,
+        DateTimeOffset closedAt, Func<UsageSnapshot, bool> canStart, CancellationToken token)
     {
-        if (CodexThreadLink.CreateCurrent(threadId) is not { } link || link.AbsolutePath != "/" + threadId)
-            return CodexContinuationOutcome.Unavailable;
-        await using var client = new CodexClient(cli, null);
-        return await RunAsync(client, accountId, threadId, prompt, canStart, token);
+        var home = AccountSwitcher.CurrentHome;
+        var catalog = new CodexSessionCatalog(home);
+        catalog.Refresh();
+        await using var client = new CodexClient(cli, null, chatGptOnly: true);
+        return await QueueAsync(client, accountId, chats, closedAt, canStart, catalog.ResolveThreadId,
+            chat => FrenzyHandoff.GoalStatus(home, chat, chat.InterruptedAt ?? closedAt), token);
     }
 
-    internal static async Task<CodexContinuationOutcome> RunAsync(CodexClient client, string accountId, string threadId,
-        string prompt, Func<UsageSnapshot, bool> canStart, CancellationToken token)
+    internal static async Task<FrenzyDelivery> QueueAsync(CodexClient client, string accountId, IReadOnlyList<FrenzyChat> chats,
+        DateTimeOffset closedAt, Func<UsageSnapshot, bool> canStart, Func<string, string?> resolve, Func<FrenzyChat, string?> goalStatus, CancellationToken token)
     {
-        using var scope = CancellationTokenSource.CreateLinkedTokenSource(token);
-        string? runningTurn = null;
-        var finished = new TaskCompletionSource<JsonElement>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var waiting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        void OnRequest() { waiting.TrySetResult(); try { scope.Cancel(); } catch (ObjectDisposedException) { } }
-        void OnNotification(string method, JsonElement data)
+        var wake = new List<string>();
+        var failed = new List<string>();
+        var deferred = new List<string>();
+        var usage = await client.ReadUsageAsync(token, experimentalApi: true);
+        foreach (var chat in chats.DistinctBy(chat => chat.ThreadId))
         {
-            if (method == "turn/completed" && data.Str("threadId") == threadId && data.TryGetProperty("turn", out var turn))
-                finished.TrySetResult(turn);
-        }
-        client.ServerRequest += OnRequest;
-        client.Notification += OnNotification;
-        try
-        {
-            var usage = await client.ReadUsageAsync(scope.Token);
-            if (usage.AccountId != accountId || !canStart(usage)) return CodexContinuationOutcome.Unavailable;
-            var resumed = await client.RequestAsync("thread/resume", new { threadId, excludeTurns = true }, scope.Token);
-            if (resumed.ValueKind != JsonValueKind.Object || !resumed.TryGetProperty("thread", out var thread) || thread.Str("id") != threadId
-                || thread.TryGetProperty("status", out var status) && status.Str("type") == "active"
-                || thread.Str("cwd") is not { } cwd || !Path.IsPathFullyQualified(cwd) || !Directory.Exists(cwd)
-                || !canStart(usage)) return CodexContinuationOutcome.Unavailable;
-            var started = await client.RequestAsync("turn/start", new { threadId, cwd,
-                input = new[] { new { type = "text", text = prompt, text_elements = Array.Empty<object>() } } }, scope.Token);
-            if (started.ValueKind != JsonValueKind.Object || !started.TryGetProperty("turn", out var turn)
-                || turn.Str("id") is not { } turnId) return CodexContinuationOutcome.Unavailable;
-            runningTurn = turnId;
-            var result = await Task.WhenAny(finished.Task, waiting.Task, client.Completion).WaitAsync(scope.Token);
-            if (waiting.Task.IsCompleted) return CodexContinuationOutcome.NeedsInput;
-            if (result != finished.Task || (await finished.Task).Str("id") != turnId) return CodexContinuationOutcome.Interrupted;
-            var completed = await finished.Task;
-            return completed.Str("status") switch
-            {
-                "completed" => CodexContinuationOutcome.Completed,
-                "failed" when completed.TryGetProperty("error", out var error) && CodexSessionActivity.IsUsageLimitError(error)
-                    => CodexContinuationOutcome.QuotaBlocked,
-                _ => CodexContinuationOutcome.Interrupted
-            };
-        }
-        catch (OperationCanceledException) when (waiting.Task.IsCompleted && !token.IsCancellationRequested)
-        {
-            // Stop our owned client without granting a request the user didn't approve.
-            return CodexContinuationOutcome.NeedsInput;
-        }
-        catch (OperationCanceledException) when (token.IsCancellationRequested && runningTurn is not null)
-        {
+            token.ThrowIfCancellationRequested();
+            var id = chat.ThreadId;
+            if (usage.AccountId != accountId) { failed.Add(id); continue; }
+            if (!canStart(usage)) { deferred.Add(id); continue; }
+            if (CodexThreadLink.NormalizeId(id) != id || resolve(id) != id) continue;
             try
             {
-                await client.RequestAsync("turn/interrupt", new { threadId, turnId = runningTurn }, CancellationToken.None, TimeSpan.FromSeconds(2));
+                var queue = (await client.RequestAsync("thread/queue/list", new { threadId = id, limit = 1 }, token)).GetProperty("data");
+                var turns = (await client.RequestAsync("thread/turns/list", new { threadId = id, limit = 1 }, token)).GetProperty("data");
+                if (turns.GetArrayLength() > 0)
+                {
+                    var last = turns[0];
+                    if ((chat.TurnId is not null && last.Str("id") != chat.TurnId)
+                        || last.Long("startedAt") > (chat.InterruptedAt ?? closedAt).ToUnixTimeSeconds()) continue;
+                    if (chat.GoalId is null && (last.Str("status") == "completed" && !chat.QuotaBlocked
+                        || last.Str("status") == "failed" && !chat.QuotaBlocked && !(last.TryGetProperty("error", out var e) && CodexSessionActivity.IsUsageLimitError(e)))) continue;
+                }
+                if (!canStart(usage)) { deferred.Add(id); continue; }
+                if (chat.GoalId is not null)
+                {
+                    var status = goalStatus(chat);
+                    if (status is null) continue;
+                    if (status is "paused" or "usage_limited")
+                    {
+                        var restored = await client.RequestAsync("thread/goal/set", new { threadId = id, status = "active", origin = "automatic" }, token);
+                        if (restored.GetProperty("goal").Str("status") != "active") { failed.Add(id); continue; }
+                    }
+                }
+                // Preserve any input the user already queued. Waking that queue is enough.
+                if (queue.GetArrayLength() == 0)
+                {
+                    var messageId = Guid.NewGuid().ToString();
+                    var queued = await client.RequestAsync("thread/queue/add", new { threadId = id, clientUserMessageId = messageId,
+                        input = new[] { new { type = "text", text = "继续", text_elements = Array.Empty<object>() } } }, token);
+                    if (queued.GetProperty("queuedSubmission").Str("clientUserMessageId") != messageId) { failed.Add(id); continue; }
+                }
+                wake.Add(id);
             }
-            catch (CodexException) { } // The owned client is still closed if the interrupt could not be sent.
-            return CodexContinuationOutcome.Interrupted;
+            catch (Exception error) when (error is CodexException or IOException or JsonException or InvalidOperationException or KeyNotFoundException)
+            { failed.Add(id); }
         }
-        finally
-        {
-            client.ServerRequest -= OnRequest;
-            client.Notification -= OnNotification;
-        }
+        return new(wake, failed) { Deferred = deferred };
     }
 }

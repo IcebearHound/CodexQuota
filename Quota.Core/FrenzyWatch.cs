@@ -11,6 +11,7 @@ public sealed class FrenzyWatch(PromotionalReset? announcement, DateTimeOffset s
     private readonly HashSet<string> landed = new(StringComparer.Ordinal);
     private GlobalResetObservation? observedReset;
     public PromotionalReset? Announcement { get; private set; } = announcement is { Kind: PromotionalResetKind.Global } ? announcement : null;
+    public DateTimeOffset StartedAt => started;
     public DateTimeOffset EndsAt => observedReset?.At.AddHours(24) ?? Announcement?.WatchUntil ?? started.AddHours(2);
     public bool Contains(string? id) => id is not null && accounts.Contains(id);
     public bool HasLanded(string? id) => id is not null && landed.Contains(id);

@@ -315,7 +315,7 @@ public partial class MainWindow
             if (!exiting) { IsEnabled = true; if (settingsWindow is { } preferences) preferences.IsEnabled = true; if (taskbarWidget is { } strip) strip.IsEnabled = true; if (guideWindow is { } guide) guide.IsEnabled = true; }
         }
     }
-    private bool UpdateWouldInterruptAccountChanges => loggingIn || switching || apiLoginWindow is not null || frenzyContinuing || frenzyPausingWork;
+    private bool UpdateWouldInterruptAccountChanges => loggingIn || switching || apiLoginWindow is not null || frenzyPausingWork;
 
     internal bool TryBeginUpdateHandoff(CancellationToken cancellation)
     {

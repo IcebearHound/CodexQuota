@@ -94,19 +94,31 @@ internal static class AccountFailoverRegression
         if (OperatingSystem.IsWindows())
         {
             // The fixture has no window and stays alive reading stdin. Never enumerate or stop the user's desktop.
-            using var stubborn = Process.Start(new ProcessStartInfo(Environment.ProcessPath!, "--fake normal")
+            Process Fixture() => Process.Start(new ProcessStartInfo(Environment.ProcessPath!, "--fake normal")
                 { UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true })!;
+            using var window = Fixture();
+            using var stubborn = Fixture();
+            using var unrelated = Fixture();
             try
             {
                 order.Clear();
                 outcome = await CodexDesktopRestart.RestartPreparedAsync(Capture,
-                    () => CodexDesktopRestart.CloseAsync([stubborn], allowForce: true, CancellationToken.None),
-                    token => { Check(stubborn.HasExited, "the old process exited before login changed"); return Commit(token); },
+                    () =>
+                    {
+                        window.StandardInput.Close();
+                        return CodexDesktopRestart.CloseAsync([window], allowForce: true, CancellationToken.None, [stubborn]);
+                    },
+                    token =>
+                    {
+                        Check(window.HasExited && stubborn.HasExited && !unrelated.HasExited,
+                            "the window and its surviving thread owner must exit before commit; independent CLI stays open");
+                        return Commit(token);
+                    },
                     Launch, CancellationToken.None);
                 Check(outcome == CodexRestartOutcome.SessionRequested && order.SequenceEqual(["capture", "commit", "launch"]),
                     "a desktop that ignores window close is stopped, switched and reopened on the captured chat");
             }
-            finally { stubborn.StandardInput.Close(); if (!stubborn.HasExited) stubborn.Kill(); }
+            finally { stubborn.StandardInput.Close(); unrelated.StandardInput.Close(); if (!stubborn.HasExited) stubborn.Kill(); }
         }
         foreach (var id in new[] { older, latest }) File.AppendAllLines(Rollout(id), [Event(now.AddSeconds(-1), new { type = "task_complete", turn_id = "turn" })]);
         var afterCompletion = monitor.ReadSince(start);

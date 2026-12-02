@@ -108,17 +108,18 @@ internal static class SwitchingSmoke
     {
         var home = AccountSwitcher.CurrentHome;
         var now = DateTimeOffset.UtcNow;
-        var original = new CodexObservedTurn(Guid.NewGuid().ToString(), "active", now, now, CodexActivityKind.Working, false);
+        var original = new CodexObservedTurn(Guid.NewGuid().ToString(), "active", now, now, CodexActivityKind.Working, false) { IsDesktop = true };
         var other = original with { ThreadId = Guid.NewGuid().ToString() };
+        var lateGoal = Guid.NewGuid().ToString();
         var observed = new CodexActivitySnapshot(CodexActivityKind.NeedsInput, Running: 2, Waiting: 1)
         {
             Turns = [other, original, other with { ThreadId = Guid.NewGuid().ToString(), Kind = CodexActivityKind.NeedsInput }]
         };
         var backups = new[] { "b", "c" }.Select(id => new AccountViewModel(new() { Name = id })).ToArray();
-        var saved = new[] { "restartCodex", "continueCodex", "frenzyActivityReader" }.ToDictionary(key => key, key => Field(key).GetValue(main));
+        var saved = new[] { "restartCodex", "queueFrenzy", "openThread", "frenzyActivityReader" }.ToDictionary(key => key, key => Field(key).GetValue(main));
         var resumes = new List<string>();
         var attempts = 0;
-        var interrupted = false;
+        var wakes = new List<string>();
         var settings = (WidgetSettings)Field("settings").GetValue(main)!;
         try
         {
@@ -138,21 +139,28 @@ internal static class SwitchingSmoke
                 ((Dictionary<string, string>)Field("frenzyProfiles").GetValue(main)!).Add(vm.Record.Id, vm.Record.Name);
             }
             WriteAuthentication(home, "a"); Usage(home, 99);
-            Field("frenzyActivityReader").SetValue(main, (Func<CancellationToken, Task<CodexActivitySnapshot>>)(_ => Task.FromResult(observed)));
+            Field("frenzyActivityReader").SetValue(main, (Func<CancellationToken, Task<CodexActivitySnapshot>>)(_ =>
+                Task.FromResult(attempts == 0 ? observed with { Turns = [original] } : observed)));
             Field("restartCodex").SetValue(main, (Func<Func<CancellationToken, Task<string?>>?, Func<CancellationToken, Task>?, bool, CancellationToken, Task<CodexRestartOutcome>>)Restart);
-            Field("continueCodex").SetValue(main, (Func<string, string, string, string, Func<UsageSnapshot, bool>, CancellationToken, Task<CodexContinuationOutcome>>)Resume);
+            Field("queueFrenzy").SetValue(main, (Func<string, string, IReadOnlyList<FrenzyChat>, DateTimeOffset, Func<UsageSnapshot, bool>, CancellationToken, Task<FrenzyDelivery>>)Queue);
+            Field("openThread").SetValue(main, (Action<Uri>)(uri =>
+            {
+                Check(uri.Host == "threads" && uri.Segments[1] == "wake/", "Wake the desktop queue, not a separate client");
+                wakes.Add(uri.Segments.Last());
+            }));
             await Refresh();
             Check(attempts == 0, "A working chat with remaining quota is not interrupted");
             Usage(home, 100);
             await Refresh();
             Check(resumes.SequenceEqual(["b"]) && ReadAccount(home) == "b", "Exhaustion transfers the working chat despite other work and pending input");
             await Refresh();
-            Check(!interrupted && attempts == 1, "No usable backup: do not interrupt the managed continuation");
+            Check(wakes.ToHashSet().SetEquals([original.ThreadId, other.ThreadId]) && wakes.Count == 2 && attempts == 1, "No usable backup: do not restart or send another continuation");
             Usage(store.ProfilePath(backups[1].Record.Id), 30);
             await Refresh();
-            Check(interrupted && attempts == 2 && resumes.SequenceEqual(["b", "c"]) && ReadAccount(home) == "c",
-                "A second exhaustion transfers the managed turn once to C, without waiting for a quota error");
-            Console.WriteLine("PASS force-enabled exhaustion restarts across A → B → C; only the tracked chat resumes and no backup means no interruption");
+            Check(wakes.Count == 5 && wakes.Count(id => id == lateGoal) == 1 && attempts == 2
+                && resumes.SequenceEqual(["b", "c"]) && ReadAccount(home) == "c",
+                "A second exhaustion transfers both chats and the deferred goal to C without dropping or duplicating work");
+            Console.WriteLine("PASS force-enabled exhaustion restarts across A → B → C; all working desktop chats wake without touching pending input; no backup means no restart");
         }
         finally
         {
@@ -172,22 +180,19 @@ internal static class SwitchingSmoke
         async Task<CodexRestartOutcome> Restart(Func<CancellationToken, Task<string?>>? capture, Func<CancellationToken, Task>? commit, bool force, CancellationToken token)
         {
             attempts++;
+            // A goal between turns appears just before A exits. Once parked, it is no longer in B's live goals.
+            observed = observed with { FrenzyGoals = attempts == 1 ? new Dictionary<string, string> { [lateGoal] = "goal" } : new Dictionary<string, string>() };
             Check(force && await capture!(token) == original.ThreadId, "Allow forced shutdown and reopen only the original chat");
-            Check(attempts == 1 || interrupted, "The old managed turn has stopped before committing credentials");
             await commit!(token);
             return CodexRestartOutcome.SessionRequested;
         }
-        async Task<CodexContinuationOutcome> Resume(string cli, string account, string thread, string prompt, Func<UsageSnapshot, bool> canStart, CancellationToken token)
+        Task<FrenzyDelivery> Queue(string cli, string account, IReadOnlyList<FrenzyChat> chats, DateTimeOffset closedAt, Func<UsageSnapshot, bool> canStart, CancellationToken token)
         {
-            Check(account == ReadAccount(home) && thread == original.ThreadId && prompt == "继续", "Resume under the committed identity");
+            Check(account == ReadAccount(home) && chats.Select(chat => chat.ThreadId).ToHashSet().SetEquals([original.ThreadId, other.ThreadId, lateGoal]),
+                "Queue every interrupted chat on the committed account, never the pending approval");
             resumes.Add(account);
-            if (account == "b")
-            {
-                try { await Task.Delay(Timeout.Infinite, token); }
-                catch (OperationCanceledException) when (token.IsCancellationRequested) { interrupted = true; }
-                return CodexContinuationOutcome.Interrupted;
-            }
-            return CodexContinuationOutcome.Completed;
+            var deferred = account == "b" ? new[] { lateGoal } : [];
+            return Task.FromResult(new FrenzyDelivery(chats.Select(chat => chat.ThreadId).Except(deferred).ToArray(), []) { Deferred = deferred });
         }
     }
 
@@ -198,14 +203,14 @@ internal static class SwitchingSmoke
         var next = new AccountViewModel(new() { Name = "Next unreset account" });
         var last = new AccountViewModel(new() { Name = "Last unreset account" });
         var settings = (WidgetSettings)Field("settings").GetValue(main)!;
-        var saved = new[] { "restartCodex", "frenzyActivityReader", "continueCodex", "exitCodexForFrenzy" }
+        var saved = new[] { "restartCodex", "frenzyActivityReader", "queueFrenzy", "openThread", "exitCodexForFrenzy" }
             .ToDictionary(name => name, name => Field(name).GetValue(main));
         var watch = new FrenzyWatch(new("rollout", PromotionalResetKind.Global, now.AddMinutes(-5), now.AddMinutes(30), null), now, ["a", "b", "c"]);
-        var thread = new CodexObservedTurn(Guid.NewGuid().ToString(), "running", now.AddMinutes(-1), now, CodexActivityKind.Working, false);
+        var thread = new CodexObservedTurn(Guid.NewGuid().ToString(), "running", now.AddMinutes(-1), now, CodexActivityKind.Working, false) { IsDesktop = true };
         var observed = new CodexActivitySnapshot(CodexActivityKind.Working, Running: 1) { Turns = [thread] };
         var switches = new List<string?>();
         var resumes = new List<string>();
-        var interrupted = 0;
+        var wakes = 0;
         var exits = 0;
         try
         {
@@ -229,10 +234,11 @@ internal static class SwitchingSmoke
             Field("frenzyActivityReader").SetValue(main, (Func<CancellationToken, Task<CodexActivitySnapshot>>)(_ => Task.FromResult(observed)));
             Field("restartCodex").SetValue(main,
                 (Func<Func<CancellationToken, Task<string?>>?, Func<CancellationToken, Task>?, bool, CancellationToken, Task<CodexRestartOutcome>>)Restart);
-            Field("continueCodex").SetValue(main, (Func<string, string, string, string, Func<UsageSnapshot, bool>, CancellationToken, Task<CodexContinuationOutcome>>)Resume);
+            Field("queueFrenzy").SetValue(main, (Func<string, string, IReadOnlyList<FrenzyChat>, DateTimeOffset, Func<UsageSnapshot, bool>, CancellationToken, Task<FrenzyDelivery>>)Queue);
+            Field("openThread").SetValue(main, (Action<Uri>)(uri => { Check(uri.AbsolutePath == "/wake/" + thread.ThreadId, "Wake original desktop chat"); wakes++; }));
             Field("exitCodexForFrenzy").SetValue(main, (Func<CancellationToken, Task<CodexExitOutcome>>)(_ =>
             {
-                Check(interrupted == 2, "Managed work has stopped before desktop exit");
+                Check(wakes == 2, "Desktop owns both continuations and can pause them on exit");
                 exits++; return Task.FromResult(CodexExitOutcome.OtherSessionDetected);
             }));
             await Refresh();
@@ -246,8 +252,8 @@ internal static class SwitchingSmoke
             Check(switches.SequenceEqual(["b"]) && resumes.SequenceEqual(["b"]) && exits == 0, "Active A resets: switch and resume on B before exhaustion");
             Quota(home, 0, 5); Quota(store.ProfilePath(next.Record.Id), 0, 5);
             await Refresh();
-            Check(switches.SequenceEqual(["b", "c"]) && resumes.SequenceEqual(["b"]) && interrupted == 1 && exits == 0,
-                "B resets during managed work: interrupt it and park on the unreset, exhausted C without dispatching");
+            Check(switches.SequenceEqual(["b", "c"]) && resumes.SequenceEqual(["b"]) && wakes == 1 && exits == 0,
+                "B resets during desktop work: park on the unreset, exhausted C without dispatching");
             observed = new(CodexActivityKind.Idle);
             Quota(home, 65, 3); Quota(store.ProfilePath(last.Record.Id), 65, 3);
             await Refresh();
@@ -256,10 +262,10 @@ internal static class SwitchingSmoke
             await Refresh();
             await WaitFor(() => exits == 1, "last delivery pauses all desktop work");
             await Refresh();
-            Check(watch.AllAccountsLanded && interrupted == 2 && exits == 1 && resumes.Count == 2 && switches.Count == 2
+            Check(watch.AllAccountsLanded && wakes == 2 && exits == 1 && resumes.Count == 2 && switches.Count == 2
                 && main.Inbox.Entries.Any(entry => entry.Title == "All accounts reset · Check remaining tasks" && entry.Detail.Contains("independent CLI")),
                 "Final delivery takes precedence over rotation; remaining CLI gets an actionable warning");
-            Console.WriteLine("PASS staggered A → B → C handoff, running continuation interruption, one final desktop pause and independent CLI warning");
+            Console.WriteLine("PASS staggered A → B → C desktop handoff, parked work resumed, one final desktop pause and independent CLI warning");
         }
         finally
         {
@@ -283,13 +289,11 @@ internal static class SwitchingSmoke
             switches.Add(ReadAccount(home));
             return CodexRestartOutcome.SessionRequested;
         }
-        async Task<CodexContinuationOutcome> Resume(string cli, string account, string threadId, string prompt, Func<UsageSnapshot, bool> canStart, CancellationToken token)
+        Task<FrenzyDelivery> Queue(string cli, string account, IReadOnlyList<FrenzyChat> chats, DateTimeOffset closedAt, Func<UsageSnapshot, bool> canStart, CancellationToken token)
         {
-            Check(threadId == thread.ThreadId && prompt == "继续", "Resume the original task");
+            Check(chats.Single().ThreadId == thread.ThreadId, "Only queue previously running work");
             resumes.Add(account);
-            try { await Task.Delay(Timeout.Infinite, token); }
-            catch (OperationCanceledException) when (token.IsCancellationRequested) { interrupted++; }
-            return CodexContinuationOutcome.Interrupted;
+            return Task.FromResult(new FrenzyDelivery([thread.ThreadId], []));
         }
     }
 
@@ -308,7 +312,7 @@ internal static class SwitchingSmoke
         }
         Task Refresh() => (Task)typeof(MainWindow).GetMethod("RefreshAllAsync", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(main, null)!;
         var settings = (WidgetSettings)Field("settings").GetValue(main)!;
-        var before = new[] { "restartCodex", "frenzyActivityReader", "continueCodex" }.ToDictionary(name => name, name => Field(name).GetValue(main));
+        var before = new[] { "restartCodex", "frenzyActivityReader", "queueFrenzy", "openThread" }.ToDictionary(name => name, name => Field(name).GetValue(main));
         var activityTimer = (System.Windows.Threading.DispatcherTimer)Field("activityTimer").GetValue(main)!;
         activityTimer.Stop();
         try
@@ -316,7 +320,7 @@ internal static class SwitchingSmoke
             WriteAuthentication(home, "old-current"); WriteAuthentication(profile, "renewed-b");
             File.WriteAllText(Path.Combine(profile, ".quota-test-scenario"), "switch-race");
             Quota(home, 100, now.AddHours(4)); Quota(profile, 100, now.AddSeconds(-5));
-            var thread = new CodexObservedTurn("97816c7e-a4f3-460e-978d-3e48fe600017", "quota-turn", now.AddMinutes(-2), now, CodexActivityKind.Error, true);
+            var thread = new CodexObservedTurn("97816c7e-a4f3-460e-978d-3e48fe600017", "quota-turn", now.AddMinutes(-2), now, CodexActivityKind.Error, true) { IsDesktop = true };
             var activity = new CodexActivitySnapshot(CodexActivityKind.Error) { Turns = [thread] };
             Field("frenzyActivityReader").SetValue(main, (Func<CancellationToken, Task<CodexActivitySnapshot>>)(_ => Task.FromResult(activity)));
             var watch = new FrenzyWatch(new("fixture", PromotionalResetKind.Global, now.AddMinutes(-10), now.AddHours(10), null), now, ["old-current", "renewed-b"]);
@@ -326,9 +330,10 @@ internal static class SwitchingSmoke
             typeof(MainWindow).GetMethod("FollowFrenzyTurn", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(main, [thread]);
             var restarts = 0;
             var resumed = 0;
+            Field("openThread").SetValue(main, (Action<Uri>)(uri => Check(uri.AbsolutePath == "/wake/" + thread.ThreadId, "Desktop wake link")));
             Field("restartCodex").SetValue(main,
                 (Func<Func<CancellationToken, Task<string?>>?, Func<CancellationToken, Task>?, bool, CancellationToken, Task<CodexRestartOutcome>>)Restart);
-            Field("continueCodex").SetValue(main, (Func<string, string, string, string, Func<UsageSnapshot, bool>, CancellationToken, Task<CodexContinuationOutcome>>)Resume);
+            Field("queueFrenzy").SetValue(main, (Func<string, string, IReadOnlyList<FrenzyChat>, DateTimeOffset, Func<UsageSnapshot, bool>, CancellationToken, Task<FrenzyDelivery>>)Queue);
             settings.SyncSidebarProjectGroups = false;
             await Refresh();
             Check(restarts == 0 && resumed == 0, "All exhausted accounts wait without changing authentication");
@@ -337,7 +342,7 @@ internal static class SwitchingSmoke
             Check(restarts == 1 && resumed == 1 && !watch.HasLanded("renewed-b"),
                 "B naturally renews before the global target, switches, and runs the exact chat");
             Check(!main.CodexStatus.HasFrenzyAlert, "Completing the continued chat waits for a fresh activity reading");
-            var completed = new CodexActivitySnapshot(CodexActivityKind.Completed) { Turns = [thread with { Kind = CodexActivityKind.Completed, QuotaBlocked = false }] };
+            var completed = new CodexActivitySnapshot(CodexActivityKind.Completed) { Turns = [thread with { TurnId = "new-turn", StartedAt = DateTimeOffset.UtcNow, Kind = CodexActivityKind.Completed, QuotaBlocked = false }] };
             typeof(MainWindow).GetMethod("ObserveFrenzyActivity", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(main, [completed]);
             Check(main.CodexStatus.HasFrenzyAlert && main.CodexStatus.Flashing && main.CodexStatus.Color == CodexStatusViewModel.ErrorColor,
                 "The completion lamp flashes red after the monitor confirms all work is complete");
@@ -352,12 +357,12 @@ internal static class SwitchingSmoke
                 restarts++;
                 return CodexRestartOutcome.SessionRequested;
             }
-            Task<CodexContinuationOutcome> Resume(string cli, string account, string threadId, string prompt, Func<UsageSnapshot, bool> canStart, CancellationToken token)
+            Task<FrenzyDelivery> Queue(string cli, string account, IReadOnlyList<FrenzyChat> chats, DateTimeOffset closedAt, Func<UsageSnapshot, bool> canStart, CancellationToken token)
             {
-                Check(account == "renewed-b" && threadId == thread.ThreadId && prompt == "继续" && canStart(target.Snapshot!),
-                    "Resume the exact original chat with only ‘继续’, including in the English UI");
+                Check(account == "renewed-b" && chats.Single().ThreadId == thread.ThreadId && canStart(target.Snapshot!),
+                    "Queue the previously blocked chat under the verified naturally renewed login");
                 resumed++;
-                return Task.FromResult(CodexContinuationOutcome.Completed);
+                return Task.FromResult(new FrenzyDelivery([thread.ThreadId], []));
             }
         }
         finally

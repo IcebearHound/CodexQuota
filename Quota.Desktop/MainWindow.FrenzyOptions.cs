@@ -44,12 +44,6 @@ public partial class MainWindow
             root.Children.Add(DialogLayout.Text(FrenzyStatus.Tooltip, 12, true));
             var stop = SettingsControls.Action(L.F("停止狂暴模式", "Stop frenzy"), "power", StopFrenzy);
             root.Children.Add(stop);
-            if (frenzyContinuationScope is { } running)
-            {
-                var cancelTurn = SettingsControls.Action(L.F("中止正在续跑的任务", "Interrupt the continuation"), "pause",
-                    () => { if (ReferenceEquals(frenzyContinuationScope, running)) running.Cancel(); dialog.Close(); });
-                root.Children.Add(cancelTurn);
-            }
         }
         else
         {
@@ -58,8 +52,8 @@ public partial class MainWindow
                 root.Children.Add(FrenzyWarning(displayed?.Kind == PromotionalResetKind.Banked
                     ? L.F("不建议开启：重置卡不会自动恢复额度。若没有新的全局预告，模式将在 2 小时后关闭。", "Not recommended: a banked reset does not refill quota automatically. Frenzy stops after two hours unless a global reset is announced.")
                     : L.F("不建议开启：当前没有可核实的全局重置预告。若仍无预告，模式将在 2 小时后关闭。", "Not recommended: no verified global reset is announced. Frenzy stops after two hours if none is announced.")));
-            root.Children.Add(DialogLayout.Text(L.F("当前账号提前到账时，换到尚未到账的勾选账号。主额度耗尽时，自动重启 Codex，用有额度的勾选账号继续原会话。若退出超时，会强制关闭桌面端，其他任务可能中断。续跑会把原会话上下文发给该账号。",
-                "An early reset moves work to a selected account still awaiting its reset. When quota runs out, Frenzy restarts Codex and continues the original chat on a selected account with quota. If Codex does not exit in time, Frenzy force-closes it; other desktop tasks may be interrupted. The selected account receives the original chat context."), 12, true));
+            root.Children.Add(DialogLayout.Text(L.F("换号后，Codex 桌面端会恢复换号前正在运行或因额度中断的所有桌面会话，以及因这次重启而暂停的目标。所选账号会收到这些会话的上下文。等待你输入或审批的会话不会自动继续。额度耗尽且正常退出超时时，会强制关闭桌面端。",
+                "After switching, the Codex desktop app resumes all desktop chats that were running or quota-blocked, including goals paused by the restart. The selected account receives their context. Chats awaiting your input or approval stay pending. If quota runs out and Codex cannot quit in time, Frenzy force-closes it."), 12, true));
             if (settings.FrenzyPauseOnReset)
                 root.Children.Add(DialogLayout.Text(L.F("全部参与账号确认到账后，会停止续跑并正常退出 Codex 桌面端，暂停其中的所有任务。",
                     "Once every participating account resets, Frenzy interrupts its continuation and quits the Codex desktop app to stop all desktop tasks."), 12, true));
@@ -105,7 +99,7 @@ public partial class MainWindow
             AutomationProperties.SetName(start, warn ? L.F("仍然开启", "Enable anyway") : L.F("开启", "Enable"));
             start.Click += async (_, _) =>
             {
-                if (demo || exiting || switching || loggingIn || frenzyContinuing || frenzyPausingWork || appUpdateState.Phase == "installing") return;
+                if (demo || exiting || switching || loggingIn || frenzyPausingWork || appUpdateState.Phase == "installing") return;
                 var selected = choices.Where(choice => choice.Toggle.IsChecked == true).ToArray();
                 if (selected.Length == 0)
                 {
@@ -117,10 +111,10 @@ public partial class MainWindow
                     var latest = await ReadFrenzyActivityAsync(lifetime.Token);
                     if (!ReferenceEquals(frenzyDialog, dialog) || exiting) return;
                     var started = DateTimeOffset.UtcNow;
-                    var ready = latest.Turns.Where(turn => turn.Kind == CodexActivityKind.Working ||
-                        turn is { Kind: CodexActivityKind.Error, QuotaBlocked: true } && started - turn.LastActivityAt <= TimeSpan.FromMinutes(35))
+                    var ready = latest.Turns.Where(turn => turn.IsDesktop && (turn.Kind == CodexActivityKind.Working ||
+                        turn is { Kind: CodexActivityKind.Error, QuotaBlocked: true } && started - turn.LastActivityAt <= TimeSpan.FromMinutes(35)))
                         .OrderByDescending(turn => turn.Kind == CodexActivityKind.Working).ThenByDescending(turn => turn.LastActivityAt).FirstOrDefault();
-                    if (ready is null || latest.Kind == CodexActivityKind.Offline)
+                    if (FrenzyHandoff.Capture(latest, started).Length == 0)
                     {
                         Error(L.F("当前 Codex 没有可继续的任务。请先打开会话并开始任务，再开启狂暴模式。",
                             "No resumable task was found. Start a task in Codex before enabling frenzy.")); return;
@@ -144,7 +138,8 @@ public partial class MainWindow
                         frenzy.Observe(baseline);
                     frenzyFollowSince = started;
                     nextAutomaticRestart = default;
-                    FollowFrenzyTurn(ready);
+                    if (ready is not null) FollowFrenzyTurn(ready);
+                    else UpdateFrenzyPresentation();
                     settings.FrenzyProfiles = frenzyProfiles.Keys.ToArray();
                     SaveSettings();
                     dialog.Close();
@@ -184,8 +179,8 @@ public partial class MainWindow
         }
         var intro = SettingsControls.Section(body, L.F("工作方式", "How it works"), "info", FrenzySwitchingHint);
         intro.Children.Add(SettingsControls.Heading(L.F("先用当前账号", "Start on your current account"), "user-round",
-            L.F("主额度耗尽时，自动重启 Codex，用有额度的勾选账号续跑原会话，不等待其他桌面任务结束。正常退出超时会强制关闭。当前账号提前到账时，换到尚未到账的勾选账号。备用账号会收到原会话上下文。",
-                "When quota runs out, Frenzy restarts Codex and resumes the original chat on a selected account with quota. It does not wait for other desktop tasks and will force-close Codex if needed. An early reset moves work to a selected account still awaiting its reset. The backup account receives the original chat context.")));
+            L.F("主额度耗尽时，自动重启 Codex，用有额度的勾选账号恢复所有受影响的桌面会话和目标。正常退出超时会强制关闭。当前账号提前到账时，换到尚未到账的勾选账号。备用账号会收到原会话上下文。",
+                "When quota runs out, Frenzy restarts Codex and resumes all affected desktop chats and goals on a selected account with quota. It will force-close Codex if needed. An early reset moves work to a selected account still awaiting its reset. The backup account receives the original chat context.")));
         intro.Children.Add(SettingsControls.Heading(L.F("等待全局重置", "Wait for the global reset"), "globe",
             L.F("账号可能分批到账。重置卡需手动使用，不会自动恢复额度。开启后 2 小时内仍没有可核实的全局预告，狂暴模式会自动关闭。",
                 "Accounts may reset at different times. Redeem reset cards manually; they do not refill quota on their own. Frenzy turns off if no verified global reset is announced within two hours.")));
@@ -195,8 +190,8 @@ public partial class MainWindow
             settings.FrenzyStopOnReset, on => { settings.FrenzyStopOnReset = on; SaveFrenzyPreferences(inGuide); });
         SettingsControls.Toggle(afterReset, L.F("全部到账后暂停任务", "Pause work after all accounts reset"), "pause",
             settings.FrenzyPauseOnReset, on => { settings.FrenzyPauseOnReset = on; SaveFrenzyPreferences(inGuide); },
-            L.F("停止本应用发起的续跑，并尝试正常退出 Codex 桌面端。不强制关闭独立的命令行会话。",
-                "Interrupt app-managed continuation and attempt to quit the Codex desktop app normally. Separate CLI sessions are not force-closed."));
+            L.F("停止派发续跑，并尝试正常退出 Codex 桌面端。不强制关闭独立的命令行会话。",
+                "Stop dispatching continuations and attempt to quit the Codex desktop app normally. Separate CLI sessions are not force-closed."));
     }
 
     private void SaveFrenzyPreferences(bool inGuide)

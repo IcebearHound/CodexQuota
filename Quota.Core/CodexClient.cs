@@ -99,15 +99,18 @@ public sealed class CodexClient : IAsyncDisposable
         catch (IOException) { throw new CodexException("Codex 连接中断，请重试。"); }
         finally { pending.TryRemove(id, out _); }
     }
-    public async Task InitializeAsync(CancellationToken ct)
+    public Task InitializeAsync(CancellationToken ct) => InitializeAsync(ct, experimentalApi: false);
+    private async Task InitializeAsync(CancellationToken ct, bool experimentalApi)
     {
-        await RequestAsync("initialize", new { clientInfo = new { name = "codex_quota_widget", title = "Codex Quota", version = "2.0.0" } }, ct);
+        var clientInfo = new { name = "codex_quota_widget", title = "Codex Quota", version = "2.0.0" };
+        await RequestAsync("initialize", experimentalApi ? new { clientInfo, capabilities = new { experimentalApi } } : new { clientInfo }, ct);
         await process.StandardInput.WriteLineAsync("{\"method\":\"initialized\"}");
         await process.StandardInput.FlushAsync(ct);
     }
-    public async Task<UsageSnapshot> ReadUsageAsync(CancellationToken ct)
+    public Task<UsageSnapshot> ReadUsageAsync(CancellationToken ct) => ReadUsageAsync(ct, experimentalApi: false);
+    internal async Task<UsageSnapshot> ReadUsageAsync(CancellationToken ct, bool experimentalApi)
     {
-        await InitializeAsync(ct);
+        await InitializeAsync(ct, experimentalApi);
         var account = await RequestAsync("account/read", new { refreshToken = false }, ct);
         if (!account.TryGetProperty("account", out var a) || a.ValueKind == JsonValueKind.Null) throw new CodexException("账号尚未登录，或登录已失效。请重新登录。");
         if (a.Str("type") == "apiKey") throw new CodexException("当前使用 API Key。订阅额度仅适用于 ChatGPT 登录账号。");

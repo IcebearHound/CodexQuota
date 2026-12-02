@@ -48,7 +48,7 @@ public partial class MainWindow
     private async Task TryAutomaticSwitchAsync(string cli)
     {
         if (frenzy is not null) { await TryFrenzyContinuationAsync(cli); return; }
-        if (frenzyDialog is not null || frenzyContinuing || frenzyPausingWork) return;
+        if (frenzyDialog is not null || frenzyPausingWork) return;
         if (!settings.AutoSwitchOnExhaustion || demo || switching || refreshing || loggingIn || exiting
             || accountRefreshes.Count != 0 || appUpdateState.Phase == "installing") return;
         var current = accounts.FirstOrDefault(source => source.Record.IsCurrent);
@@ -145,11 +145,6 @@ public partial class MainWindow
     {
         if (appUpdateState.Phase == "installing" || switching || loggingIn || frenzyPausingWork || sender is not Button { Tag: AccountGroupViewModel group }) return;
         if (group.IsCurrent) return;
-        if (frenzyContinuing)
-        {
-            ShowNotice(L.F("狂暴模式正在续跑原会话，请等当前任务结束后再切换。", "Frenzy is continuing the original chat. Wait for that turn to finish before switching."));
-            return;
-        }
         var target = group.Sources.Where(source => source.Managed).OrderBy(source => source.HasError).ThenByDescending(source => source.Snapshot?.FetchedAt).FirstOrDefault();
         if (target is null || (!demo && GetCli() is null)) return;
         if (frenzy is not null) StopFrenzy();

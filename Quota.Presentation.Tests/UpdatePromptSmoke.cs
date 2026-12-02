@@ -112,7 +112,7 @@ internal static class UpdatePromptSmoke
         var account = new AccountViewModel(new() { Id = "current" });
         var reading = new TaskCompletionSource();
         reads[account] = reading.Task;
-        foreach (var blocker in new[] { "loggingIn", "switching", "frenzyContinuing" })
+        foreach (var blocker in new[] { "loggingIn", "switching", "frenzyPausingWork" })
         {
             Field(blocker).SetValue(main, true);
             Check(!main.TryBeginUpdateHandoff(CancellationToken.None) && updateState.Phase == "available", $"update protects {blocker}");

@@ -79,7 +79,7 @@ await Test("the feed exposes a missed global rollout separately from the next fo
 await Test("frenzy replays live samples when the rollout report arrives late", FrenzyDeliveryRegression.DelayedConfirmation);
 await Test("frenzy never pauses on a public reset without per-account evidence", FrenzyDeliveryRegression.NoUnverifiedPause);
 await Test("frenzy distinguishes natural renewal, banked redemption and staggered delivery", FrenzyRegression.StaggeredRollout);
-await Test("frenzy resumes an exact local chat and never approves server requests automatically", FrenzyRegression.Continuation);
+await Test("frenzy queues only eligible desktop work, restores switch-paused goals and never owns chats", () => FrenzyRegression.Continuation(testRoot));
 
 await Test("API gift credits distinguish trial balance, paid wallet, and real grant dates", () =>
 {
@@ -1387,6 +1387,8 @@ static async Task Fake(string mode)
     {
         using var doc = JsonDocument.Parse(line); var message = doc.RootElement; if (!message.TryGetProperty("id", out var idElement)) continue;
         var id = idElement.GetInt64(); var method = message.Str("method"); var p = message.GetProperty("params").Clone();
+        if (mode.StartsWith("frenzy-") && profile is not null)
+            File.AppendAllText(Path.Combine(profile, "calls"), method + "/" + p.Str("threadId") + "\n");
         switch (method)
         {
             case "exit": return;
@@ -1425,21 +1427,20 @@ static async Task Fake(string mode)
                 if (mode == "quota-error") { await Send(new { id, error = new { code = 401, message = "unauthorized" } }); break; }
                 if (mode == "slow") await Task.Delay(TimeSpan.FromSeconds(40));
                 await Send(new { id, result = new { accountId = mode == "per-profile" ? Path.GetFileName(Environment.GetEnvironmentVariable("CODEX_HOME")) : mode == "switched-account" ? "second" : null, rateLimits = new { primary = new { usedPercent = 27, windowDurationMins = 300 } } } }); break;
-            case "thread/resume" when mode.StartsWith("frenzy-", StringComparison.Ordinal):
-                await Send(new { id, result = new { thread = new { id = p.Str("threadId"), cwd = Environment.CurrentDirectory, status = new { type = "idle" } } } }); break;
-            case "turn/start" when mode.StartsWith("frenzy-", StringComparison.Ordinal):
-                var input = p.GetProperty("input");
-                if (p.Str("threadId") != "97816c7e-a4f3-460e-978d-3e48fe600017" || p.Str("cwd") != Environment.CurrentDirectory
-                    || input.GetArrayLength() != 1
-                    || input[0].Str("type") != "text" || input[0].Str("text") != "继续") throw new InvalidOperationException("Unexpected continuation");
-                if (mode == "frenzy-approval")
-                {
-                    await Send(new { id, method = "item/commandExecution/requestApproval", @params = new { threadId = p.Str("threadId") } }); break;
-                }
-                await Send(new { id, result = new { turn = new { id = "turn-1" } } });
-                await Send(new { method = "turn/completed", @params = new { threadId = p.Str("threadId"), turn = new { id = "turn-1",
-                    status = mode == "frenzy-blocked" ? "failed" : mode == "frenzy-aborted" ? "interrupted" : "completed",
-                    error = mode == "frenzy-blocked" ? new { codexErrorInfo = "usageLimitExceeded" } : null } } }); break;
+            case "thread/queue/list" when mode.StartsWith("frenzy-"):
+                await Send(new { id, result = new { data = p.Str("threadId") == FrenzyRegression.AlreadyQueued ? new[] { new { id = "user-message" } } : [] } }); break;
+            case "thread/turns/list" when mode.StartsWith("frenzy-"):
+                await Send(new { id, result = new { data = p.Str("threadId") == FrenzyRegression.Finished ? new[] { new { id = "old", status = "completed" } } : [] } }); break;
+            case "thread/goal/set" when mode.StartsWith("frenzy-"):
+                if (p.Str("origin") != "automatic" || p.Str("status") != "active" || p.TryGetProperty("objective", out _)
+                    || p.TryGetProperty("tokenBudget", out _)) throw new Exception("Goal restoration must preserve objective and budget");
+                await Send(new { id, result = new { goal = new { status = "active" } } }); break;
+            case "thread/queue/add" when mode.StartsWith("frenzy-"):
+                if (p.GetProperty("input")[0].Str("text") != "继续") throw new Exception("Unexpected continuation");
+                if (p.Str("threadId") == FrenzyRegression.Rejected)
+                    await Send(new { id, error = new { message = "fixture拒绝入队" } });
+                else await Send(new { id, result = new { queuedSubmission = new { clientUserMessageId = p.Str("clientUserMessageId") } } });
+                break;
             case "account/login/start":
                 await Send(new { id, result = new { loginId = "test-login", authUrl = mode == "evil" ? "https://evil.example/login" : "https://auth.openai.com/authorize" } });
                 if (mode == "login-exit") return;

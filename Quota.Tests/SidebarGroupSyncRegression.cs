@@ -33,7 +33,7 @@ internal static class SidebarGroupSyncRegression
         using var fixture = new SessionDatabaseFixture(path);
         Require(Apply() == SidebarGroupSyncResult.Unavailable, "an unsupported Codex schema is not modified");
         fixture.Execute("CREATE TABLE settings (scope TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY(scope,key)) WITHOUT ROWID");
-        using var db = new CodexSidebarGroupSync.SidebarDatabase(path);
+        using var db = new CodexLocalDatabase(path, readOnly: false);
         Set(SourceScope, Sidebar, Source);
         Set(TargetScope, Sidebar, Target);
         Set("global", "local-projects", Catalog);

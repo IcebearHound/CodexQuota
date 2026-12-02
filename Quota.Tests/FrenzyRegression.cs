@@ -101,21 +101,61 @@ internal static class FrenzyRegression
         return Task.CompletedTask;
     }
 
-    public static async Task Continuation()
+    internal const string AlreadyQueued = "97816c7e-a4f3-460e-978d-3e48fe600017";
+    internal const string Finished = "97816c7e-a4f3-460e-978d-3e48fe600018";
+    internal const string Rejected = "97816c7e-a4f3-460e-978d-3e48fe600019";
+
+    public static async Task Continuation(string root)
     {
-        const string id = "97816c7e-a4f3-460e-978d-3e48fe600017";
-        foreach (var (mode, expected) in new[]
+        var home = Directory.CreateDirectory(Path.Combine(root, "frenzy-handoff")).FullName;
+        var goal = Guid.NewGuid().ToString();
+        var paused = Guid.NewGuid().ToString();
+        var limited = Guid.NewGuid().ToString();
+        var turn = new CodexObservedTurn(AlreadyQueued, "old", Now, Now, CodexActivityKind.Working, false) { IsDesktop = true };
+        var waiting = turn with { ThreadId = Guid.NewGuid().ToString(), Kind = CodexActivityKind.NeedsInput };
+        var cli = turn with { ThreadId = Guid.NewGuid().ToString(), IsDesktop = false };
+        var archived = Guid.NewGuid().ToString();
+        var snapshot = new CodexActivitySnapshot(CodexActivityKind.Working) { Turns = [turn, waiting, cli,
+            turn with { ThreadId = Finished }, turn with { ThreadId = Rejected }, turn with { ThreadId = paused, Kind = CodexActivityKind.Paused }] };
+        using var sessions = new SessionDatabaseFixture(Path.Combine(home, "state_5.sqlite"));
+        sessions.Execute("ALTER TABLE threads ADD COLUMN originator TEXT");
+        using var goals = new SessionDatabaseFixture(Path.Combine(home, "goals_1.sqlite"));
+        goals.Execute("CREATE TABLE thread_goals(thread_id TEXT PRIMARY KEY, goal_id TEXT, status TEXT, updated_at_ms INTEGER)");
+        var ms = Now.ToUnixTimeMilliseconds();
+        foreach (var (id, status) in new[] { (goal, "active"), (limited, "usage_limited"), (paused, "paused"), (waiting.ThreadId, "active"), (archived, "active") })
         {
-            ("complete", CodexContinuationOutcome.Completed), ("blocked", CodexContinuationOutcome.QuotaBlocked),
-            ("approval", CodexContinuationOutcome.NeedsInput), ("aborted", CodexContinuationOutcome.Interrupted)
-        })
-        {
-            await using var cli = new CodexClient(Environment.ProcessPath!, null, ["--fake", "frenzy-" + mode]);
-            var outcome = await CodexContinuation.RunAsync(cli, "frenzy-account", id, "继续", _ => true, CancellationToken.None);
-            Check(outcome == expected, "Resume protocol result " + mode + ": " + outcome);
+            sessions.Execute($"INSERT INTO threads VALUES ('{id}','fixture',{(id == archived ? 1 : 0)},'Codex Desktop')");
+            goals.Execute($"INSERT INTO thread_goals VALUES ('{id}','saved-{id}','{status}',{ms})");
         }
-        await using var mismatch = new CodexClient(Environment.ProcessPath!, null, ["--fake", "frenzy-complete"]);
-        Check(await CodexContinuation.RunAsync(mismatch, "another-account", id, "继续", _ => true, CancellationToken.None)
-            == CodexContinuationOutcome.Unavailable, "An unexpected login cannot resume the chat");
+        var captured = FrenzyHandoff.Capture(FrenzyHandoff.WithGoals(home, snapshot, Now), Now);
+        Check(captured.Select(chat => chat.ThreadId).ToHashSet().SetEquals([goal, limited, AlreadyQueued, Finished, Rejected]),
+            "Capture running desktop chats and goal-only work; exclude manual pauses, archived chats, CLI and pending input");
+        goals.Execute($"UPDATE thread_goals SET status='paused',updated_at_ms={ms + 500} WHERE thread_id='{goal}'");
+        var cutoff = Now.AddSeconds(1);
+        var calls = Path.Combine(home, "calls");
+        async Task<FrenzyDelivery> Queue(string account, IReadOnlyList<FrenzyChat> batch)
+        {
+            await using var client = new CodexClient(Environment.ProcessPath!, home, ["--fake", "frenzy-queue"]);
+            return await CodexContinuation.QueueAsync(client, account, batch, cutoff, _ => true, id => id,
+                chat => FrenzyHandoff.GoalStatus(home, chat, cutoff), CancellationToken.None);
+        }
+        var sent = await Queue("frenzy-account", captured.Concat([captured.First()]).ToArray());
+        var trace = File.ReadAllLines(calls);
+        Check(sent.Wake.ToHashSet().SetEquals([goal, limited, AlreadyQueued]) && sent.Failed.SequenceEqual([Rejected]),
+            "A failed sibling or a turn completed during shutdown must not prevent other chats from waking");
+        Check(trace.Count(s => s == "thread/goal/set/" + goal) == 1 && trace.Count(s => s == "thread/queue/add/" + goal) == 1
+            && trace.Contains("thread/goal/set/" + limited) && !trace.Contains("thread/queue/add/" + AlreadyQueued)
+            && !trace.Any(s => s.StartsWith("turn/") || s.StartsWith("thread/resume/")), "No background owner or duplicate input");
+        File.WriteAllText(calls, "");
+        Check((await Queue("unexpected-login", captured)).Wake.Count == 0 && !File.ReadAllText(calls).Contains("thread/"),
+            "The wrong login may not queue work or reactivate a goal");
+        var capturedGoal = captured.Single(chat => chat.ThreadId == goal);
+        foreach (var status in new[] { "complete", "budget_limited", "blocked", "paused" })
+        {
+            goals.Execute($"UPDATE thread_goals SET status='{status}',updated_at_ms={ms + 2000} WHERE thread_id='{goal}'");
+            Check(FrenzyHandoff.GoalStatus(home, capturedGoal, cutoff) is null, "Never override " + status + " after the handoff");
+        }
+        goals.Execute($"UPDATE thread_goals SET goal_id='replacement',status='active' WHERE thread_id='{goal}'");
+        Check(FrenzyHandoff.GoalStatus(home, capturedGoal, cutoff) is null, "Do not revive a replaced goal");
     }
 }

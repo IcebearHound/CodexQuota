@@ -10,9 +10,14 @@ public enum CodexActivityKind { Unknown, Offline, Working, NeedsInput, Completed
 public enum CodexActivityReadIssue { None, ProcessMetadataUnavailable, SessionsMissing, NoSessionEvents, SessionsInaccessible, ReadFailed }
 public sealed record CodexInterruptedTask(string ThreadId, DateTimeOffset? InterruptedAt);
 public sealed record CodexObservedTurn(string ThreadId, string? TurnId, DateTimeOffset StartedAt,
-    DateTimeOffset LastActivityAt, CodexActivityKind Kind, bool QuotaBlocked);
+    DateTimeOffset LastActivityAt, CodexActivityKind Kind, bool QuotaBlocked)
+{
+    public bool IsDesktop { get; init; }
+    public bool WaitingForInput { get; init; }
+}
 public sealed record CodexActivitySnapshot(CodexActivityKind Kind, int Running = 0, int Waiting = 0, int Tracked = 0, string AttentionToken = "", IReadOnlyList<CodexInterruptedTask>? InterruptedTasks = null, CodexActivityReadIssue ReadIssue = CodexActivityReadIssue.None, IReadOnlyList<CodexSessionIssue>? SessionIssues = null)
 {
+    public IReadOnlyDictionary<string, string> FrenzyGoals { get; init; } = new Dictionary<string, string>();
     public double? OutputTokensPerSecond { get; init; }
     public string? RestartThreadId { get; init; }
     public string? QuotaBlockedThreadId { get; init; }
@@ -41,6 +46,7 @@ public sealed class CodexSessionActivity(string? threadId = null)
     public DateTimeOffset? IssueAt { get; private set; }
     public string? IssueToken { get; private set; }
     public string? AttachedParentId { get; private set; }
+    internal bool IsDesktop { get; set; }
     internal bool IsInternal { get; private set; }
     private readonly Dictionary<string, bool> inputs = [];
     private CodexActivityKind activity;
@@ -51,7 +57,7 @@ public sealed class CodexSessionActivity(string? threadId = null)
     private DateTimeOffset? quotaBlockedAt;
     public CodexActivityKind Kind => activity == CodexActivityKind.Error ? activity : inputs.Count > 0 ? CodexActivityKind.NeedsInput : activity;
     internal CodexObservedTurn ObserveTurn() => new(ThreadId!, turn, LastStartedAt, lastActivityAt, Kind,
-        Kind == CodexActivityKind.Error && quotaBlockedAt is not null);
+        Kind == CodexActivityKind.Error && quotaBlockedAt is not null) { IsDesktop = IsDesktop, WaitingForInput = inputs.Count > 0 };
 
     public void Apply(JsonElement record, long? eventPosition = null)
     {
@@ -61,6 +67,7 @@ public sealed class CodexSessionActivity(string? threadId = null)
         if (record.Str("type") == "session_meta")
         {
             ThreadId = CodexThreadLink.NormalizeId(data.Str("id")) ?? ThreadId;
+            IsDesktop |= data.Str("originator") == "Codex Desktop";
             if (data.Bool("attached_thread") == true) AttachedParentId = CodexThreadLink.NormalizeId(data.Str("forked_from_id"));
             data.TryGetProperty("source", out var source);
             IsInternal |= CodexSessionCatalog.IsInternalSource(data.Str("thread_source"), source);
@@ -348,6 +355,7 @@ public sealed class CodexActivityMonitor
                         || observed.Kind == CodexActivityKind.Paused && observed.InterruptedAt is null && checkpoint.IssueToken is not null && observed.IssueToken is not null && observed.IssueToken != checkpoint.IssueToken) checkpoint.InterruptedAt = null;
                     else observed.MarkInterrupted(interruption, checkpoint.IssueToken);
                 }
+                if (threadId is not null) observed.IsDesktop |= catalog.IsDesktop(threadId);
                 readable.Add(observed);
                 observedKeys.Add(key);
                 if (observed.Kind is CodexActivityKind.Completed or CodexActivityKind.Unknown) journal.Sessions.Remove(key);

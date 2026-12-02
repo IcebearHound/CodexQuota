@@ -5,10 +5,11 @@ namespace Quota.Core;
 
 internal sealed class CodexSessionCatalog(string home)
 {
-    private sealed record ThreadEntry(bool Archived, string Title, string? Parent, string? Rollout, bool Internal);
+    private sealed record ThreadEntry(bool Archived, string Title, string? Parent, string? Rollout, bool Internal, bool Desktop);
     private Dictionary<string, ThreadEntry> threads = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, string> attachedParents = new(StringComparer.OrdinalIgnoreCase);
     private HashSet<string> archivedFiles = new(StringComparer.OrdinalIgnoreCase);
+    public bool IsDesktop(string id) => threads.TryGetValue(id, out var thread) && thread.Desktop;
     public bool IsArchived(string? id) => id is not null && (threads.TryGetValue(id, out var thread) ? thread.Archived : archivedFiles.Contains(id));
     public string? Title(string? id) => id is not null && threads.TryGetValue(id, out var thread) ? thread.Title : null;
     public bool IsAttached(string? id) => id is not null && (attachedParents.ContainsKey(id) || threads.TryGetValue(id, out var thread) && thread.Parent is not null);
@@ -92,7 +93,7 @@ internal sealed class CodexSessionCatalog(string home)
             if (result != 101) return;
             sqlite3_finalize(statement); statement = 0;
             // Codex versions add these columns independently. Keep the same projection for older schemas.
-            var optional = new[] { "attached_thread_parent_id", "rollout_path", "thread_source", "source" };
+            var optional = new[] { "attached_thread_parent_id", "rollout_path", "thread_source", "source", "originator" };
             var query = "SELECT id, title, archived, " + string.Join(", ", optional.Select(column => columns.Contains(column) ? column : "NULL")) + " FROM threads";
             if (sqlite3_prepare_v2(database, query, -1, out statement, 0) != 0) return;
             var updated = new Dictionary<string, ThreadEntry>(StringComparer.OrdinalIgnoreCase);
@@ -104,7 +105,8 @@ internal sealed class CodexSessionCatalog(string home)
                 var parent = CodexThreadLink.NormalizeId(Marshal.PtrToStringUTF8(sqlite3_column_text(statement, 3)));
                 var rollout = Marshal.PtrToStringUTF8(sqlite3_column_text(statement, 4));
                 var internalThread = IsInternalSource(Marshal.PtrToStringUTF8(sqlite3_column_text(statement, 5)), Marshal.PtrToStringUTF8(sqlite3_column_text(statement, 6)));
-                updated[id] = new(sqlite3_column_int(statement, 2) != 0, title.Replace('\r', ' ').Replace('\n', ' '), parent, rollout, internalThread);
+                updated[id] = new(sqlite3_column_int(statement, 2) != 0, title.Replace('\r', ' ').Replace('\n', ' '), parent, rollout, internalThread,
+                    Marshal.PtrToStringUTF8(sqlite3_column_text(statement, 7)) == "Codex Desktop");
             }
             if (result == 101) threads = updated;
         }

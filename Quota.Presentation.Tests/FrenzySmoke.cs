@@ -76,6 +76,9 @@ internal static class FrenzySmoke
             "The shortcut opens the real enable flow without exposing the continuation prompt");
         Check(Descendants<TextBlock>(options).Any(block => block.Text.Contains("不受「额度耗尽时自动切换账号」开关影响")),
             "The account picker also explains the separate setting");
+        Check(Descendants<TextBlock>(options).Any(block => block.Text.Contains("所有桌面会话")
+            && block.Text.Contains("所选账号会收到这些会话的上下文")), "Consent covers every chat handed to the selected account");
+        Capture(options, "frenzy-handoff-options");
         options.Close();
         preferences.Close();
         center.Close();
@@ -307,15 +310,10 @@ internal static class FrenzySmoke
         Check(main.CodexStatus.HasFrenzyAlert && CompletionNotices() == beforeCompletion + 2,
             "A single observed task lights the lamp immediately after it finishes");
         Call("FollowFrenzyTurn", thread);
-        Field("continueCodex").SetValue(main,
-            (Func<string, string, string, string, Func<UsageSnapshot, bool>, CancellationToken, Task<CodexContinuationOutcome>>)
-            ((_, _, _, _, _, _) => Task.FromResult(CodexContinuationOutcome.Completed)));
-        await (Task)Call("RunFrenzyTurnAsync", "fixture-cli", watch, "a", thread.ThreadId)!;
-        Check(!main.CodexStatus.HasFrenzyAlert && CompletionNotices() == beforeCompletion + 3,
-            "A managed turn notifies immediately but does not reuse a pre-completion activity snapshot");
-        Observe(soloFinished);
+        Observe(new(CodexActivityKind.Working, Running: 1) { Turns = [thread with { TurnId = "desktop", StartedAt = now.AddSeconds(3) }] });
+        Observe(soloFinished with { Turns = [finished with { TurnId = "desktop", StartedAt = now.AddSeconds(3) }] });
         Check(main.CodexStatus.HasFrenzyAlert && CompletionNotices() == beforeCompletion + 3,
-            "A fresh activity observation confirms managed completion without another notification");
+            "Desktop-owned continuation notifies on observed completion");
         Call("StopFrenzy");
 
         var exits = 0;

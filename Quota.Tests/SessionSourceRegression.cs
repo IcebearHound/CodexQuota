@@ -12,7 +12,7 @@ internal static class SessionSourceRegression
         var parent = Guid.NewGuid().ToString("D"); var worker = Guid.NewGuid().ToString("D");
         var review = Guid.NewGuid().ToString("D"); var aborted = Guid.NewGuid().ToString("D");
         string Rollout(string id) => Path.Combine(sessions, id + ".jsonl");
-        File.WriteAllText(Rollout(parent), Record(now, "session_meta", new { id = parent, source = "vscode", thread_source = "agent_created_thread" }) + TaskEvent(now, "task_started"));
+        File.WriteAllText(Rollout(parent), Record(now, "session_meta", new { id = parent, source = "vscode", originator = "Codex Desktop", thread_source = "agent_created_thread" }) + TaskEvent(now, "task_started"));
         // The older source field is sufficient even if thread_source or the SQLite row is not available yet.
         var spawnSource = new { subagent = new { thread_spawn = new { parent_thread_id = parent, depth = 1 } } };
         File.WriteAllText(Rollout(worker), Record(now, "session_meta", new { id = worker, source = spawnSource }) + TaskEvent(now, "task_started")
@@ -24,6 +24,7 @@ internal static class SessionSourceRegression
         var live = monitor.ReadSince(started, default, includeTokenRate: true);
         Check(live.Kind == CodexActivityKind.Working && live.Running == 1 && live.SessionIssues!.Count == 0, "only the main chat contributes status; internal failures and cancellations do not alert");
         Check(live.OutputTokensPerSecond == 1, "the local output rate still counts internal model output");
+        Check(FrenzyHandoff.Capture(live, now).Single().ThreadId == parent, "Frenzy captures the desktop chat from rollout metadata, never the attached workers");
 
         var offline = monitor.ReadSince(null);
         Check(offline.Kind == CodexActivityKind.Offline && offline.SessionIssues!.Single().ThreadId == parent

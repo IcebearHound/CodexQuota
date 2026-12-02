@@ -31,7 +31,7 @@ public static class CodexDesktopRestart
                 try { return IsDesktopExecutable(process.MainModule?.FileName); }
                 catch (Exception error) when (error is Win32Exception or InvalidOperationException) { return false; }
             }).ToArray();
-            if (targets.Length != 0 && !await CloseAsync(targets, allowForce: false, cancellationToken)) return CodexExitOutcome.DesktopStillRunning;
+            if (targets.Length != 0 && !await CloseDesktopAsync(targets, allowForce: false, cancellationToken)) return CodexExitOutcome.DesktopStillRunning;
             return CodexProcessMonitor.Read().Found ? CodexExitOutcome.OtherSessionDetected : CodexExitOutcome.Stopped;
         }
         finally { foreach (var process in processes) process.Dispose(); }
@@ -63,24 +63,33 @@ public static class CodexDesktopRestart
             // directly bypasses packaged activation and can split taskbar grouping.
             var applicationId = FindApplicationId(executable);
             if (applicationId is null) return CodexRestartOutcome.Unavailable;
-            return await RestartPreparedAsync(captureSession, () => CloseAsync(targets, allowForce, cancellationToken),
+            return await RestartPreparedAsync(captureSession, () => CloseDesktopAsync(targets, allowForce, cancellationToken),
                 switchAuthentication, session => Launch(applicationId, session), cancellationToken);
         }
         finally { foreach (var process in processes) process.Dispose(); }
     }
 
-    internal static async Task<bool> CloseAsync(IReadOnlyList<Process> targets, bool allowForce, CancellationToken cancellationToken)
+    private static async Task<bool> CloseDesktopAsync(IReadOnlyList<Process> targets, bool allowForce, CancellationToken token)
     {
+        var servers = CodexProcessMonitor.DesktopServers(targets);
+        try { return await CloseAsync(targets, allowForce, token, servers); }
+        finally { foreach (var server in servers) server.Dispose(); }
+    }
+
+    internal static async Task<bool> CloseAsync(IReadOnlyList<Process> targets, bool allowForce, CancellationToken cancellationToken,
+        IReadOnlyList<Process>? servers = null)
+    {
+        var owners = servers is null ? targets : targets.Concat(servers).ToArray();
         foreach (var process in targets) { try { process.CloseMainWindow(); } catch (InvalidOperationException) { } }
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(8));
-        try { await Task.WhenAll(targets.Select(process => process.WaitForExitAsync(deadline.Token))); }
+        try { await Task.WhenAll(owners.Select(process => process.WaitForExitAsync(deadline.Token))); }
         catch (OperationCanceledException)
         {
             if (!allowForce || cancellationToken.IsCancellationRequested) return false;
-            foreach (var process in targets) { try { if (!process.HasExited) process.Kill(true); } catch (InvalidOperationException) { } }
+            foreach (var process in owners) { try { if (!process.HasExited) process.Kill(true); } catch (InvalidOperationException) { } }
             // Bound the forced shutdown too, without leaving a fully closed desktop unlaunched on cancellation.
             using var forcedDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(8));
-            try { await Task.WhenAll(targets.Select(process => process.WaitForExitAsync(forcedDeadline.Token))); }
+            try { await Task.WhenAll(owners.Select(process => process.WaitForExitAsync(forcedDeadline.Token))); }
             catch (OperationCanceledException) { return false; }
         }
         return true;
