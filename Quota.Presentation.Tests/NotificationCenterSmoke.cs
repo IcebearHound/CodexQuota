@@ -37,14 +37,20 @@ internal static class NotificationCenterSmoke
         Field("lastResetFeedSuccess").SetValue(main, DateTimeOffset.UtcNow);
         Call("UpdateFrenzyPresentation");
         Call("NotifyPromotionalReset", reset);
+        var notification = (AttentionNotificationWindow)Field("attentionNotification").GetValue(main)!;
+        var offer = Descendants<Button>(notification).Single(button => AutomationProperties.GetName(button) == "开启狂暴模式");
+        Check(offer.IsVisible, "The new global announcement offers Frenzy directly in its toast");
+        Click(offer);
+        Check(!notification.IsVisible && Field("frenzy").GetValue(main) is null
+            && Field("frenzyDialog").GetValue(main) is Window { IsVisible: true }, "The suggestion opens confirmation without enabling Frenzy");
+        ((Window)Field("frenzyDialog").GetValue(main)!).Close();
         Call("ShowAttentionNotification", "session/fixture/2", "会话发生错误", "有 1 个会话需要处理，可在异常会话列表中查看。", "activity",
             CodexStatusViewModel.ErrorColor, null, false);
         Call("ShowQuotaNotification", "low", false, "日常账号的每周额度剩余 4%。");
         Call("ShowQuotaNotification", "expiry", true, "团队账号：下一笔额度 3 天内到期。");
         Call("ShowResetNotice", "frenzy/turn/fixture", "狂暴模式 · 任务已完成", "返回 Codex 查看结果，或开始新的任务。", "flame",
-            CodexStatusViewModel.ErrorColor, null, true, false, null);
+            CodexStatusViewModel.ErrorColor, null, true, false, null, null);
         Call("ShowNotice", "本地项目分组已经同步。", false, true);
-        var notification = (AttentionNotificationWindow)Field("attentionNotification").GetValue(main)!;
         notification.Dismiss(); notification.Dismiss();
         await Settle();
         Check(main.Inbox.Entries.Count == 6 && main.Inbox.UnreadCount == 6 && Find<ItemsControl>("HistoryList").Items.Count == 6
@@ -78,6 +84,13 @@ internal static class NotificationCenterSmoke
         Check(source.TranslatePoint(new Point(), sourceRow).X > sourceRow.ActualWidth / 2
             && Math.Abs(source.TranslatePoint(new Point(), sourceRow).Y - detail.TranslatePoint(new Point(), sourceRow).Y) < 6,
             "The source link stays on the right of the details without adding a footer line");
+        Check(Descendants<Button>(sourceRow).Any(button => button.IsVisible && Equals(button.Content, "开启狂暴模式")),
+            "The current announcement keeps the suggested action in history");
+        main.FrenzyStatus.Update("测试");
+        await Settle();
+        Check(!Descendants<Button>(history).Any(button => button.IsVisible && Equals(button.Content, "开启狂暴模式")),
+            "History hides the enable suggestion when Frenzy is already on");
+        main.FrenzyStatus.Update("");
         scroll.ScrollToHome(); await Settle();
 
         Find<RadioButton>("ShowUnread").IsChecked = true;
@@ -100,6 +113,9 @@ internal static class NotificationCenterSmoke
         main.ResetStatus.Update(banked);
         Check(Find<TextBlock>("LiveTitle").Text == "等待输入" && Find<TextBlock>("ResetTitle").Text == "重置卡预告"
             && Find<ItemsControl>("HistoryList").Items.Count == 6, "Both live cards update while the history stays in place");
+        await Settle();
+        Check(!Descendants<Button>(history).Any(button => button.IsVisible && Equals(button.Content, "开启狂暴模式")),
+            "A previous global announcement no longer offers Frenzy after the live event changes");
         settings.Theme = "dark";
         Call("ApplySettings");
         main.CodexStatus.Update(waiting); main.ResetStatus.Update(banked);

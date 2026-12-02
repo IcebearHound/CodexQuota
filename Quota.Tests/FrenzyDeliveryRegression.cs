@@ -31,6 +31,10 @@ internal static class FrenzyDeliveryRegression
         var observed = PromotionalResetFeed.ParseState(completedForecast, Read(rollout), ResetAt.AddMinutes(5));
         Check(observed is { Notice: null, LatestGlobalReset.Id: "first" } && observed.LatestGlobalReset.At == ResetAt,
             "The completed rollout survives the forecast losing its official signal without resurfacing as a countdown");
+        Check(PromotionalResetFeed.ParseState(upcoming, Read(rollout), ResetAt.AddMinutes(5)) is { LatestGlobalReset.At: var arrival }
+            && arrival == ResetAt, "The observation does not rely on the forecast clock advancing");
+        Check(PromotionalResetFeed.ParseState(default, Read(rollout), ResetAt.AddMinutes(5))
+            is { ForecastAvailable: false, LatestGlobalReset.Id: "first" }, "A missing forecast does not discard positive arrival evidence");
         var next = Read("""
             {"last_reset_at":"2026-12-02T04:46:02Z","official_signal":{"tweet_id":"next","at":"2026-12-02T04:44:12Z",
              "url":"https://x.com/thsottiaux/status/43","signal_type":"dated_commitment","window":{"target_at":"2026-12-03T07:59:59.999Z"}}}
@@ -41,12 +45,15 @@ internal static class FrenzyDeliveryRegression
             "The next announcement and the completed rollout coexist");
         foreach (var invalid in new[] {
             rollout.Replace("reset_observed", "unknown"),
-            rollout.Replace("04:46:02", "04:46:03"),
+            rollout.Replace("reset_observed", "no_change_observed").Replace("\"preview\":false", "\"confirmed\":true"),
+            rollout.Replace("reset_observed", "unknown").Replace("pending", "verified"),
+            rollout.Replace("04:46:02", "05:00:00"),
+            rollout.Replace("observed_at", "announced_at"),
             rollout.Replace("false", "true"),
             rollout.Replace("\"type\":\"reset\"", "\"type\":\"reset\",\"reset_kind\":\"banked\"")
         })
             Check(PromotionalResetFeed.ParseState(completedForecast, Read(invalid), ResetAt.AddMinutes(5)).LatestGlobalReset is null,
-                "Dates alone, unmatched timestamps, previews and banked grants are not public delivery evidence");
+                "Claims, negative observations, future times, previews and banked grants are not arrival evidence");
         return Task.CompletedTask;
     }
 

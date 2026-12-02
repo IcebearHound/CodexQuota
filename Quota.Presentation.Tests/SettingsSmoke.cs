@@ -87,7 +87,7 @@ internal static class SettingsSmoke
             .Any(heading => Descendants<TextBlock>(heading).Any(text => text.Text == "账号重置信息")));
         Check(Descendants<TextBlock>(resetSection).Any(text => text.Text == forecast),
             "Account reset details include a single shared forecast");
-        var globalToggle = Toggle(dialog, "全局重置预告提醒");
+        var globalToggle = Toggle(dialog, "全局重置预告与到账提醒");
         var bankedToggle = Toggle(dialog, "重置卡发放提醒");
         var expiryToggle = Toggle(dialog, "重置卡到期提醒");
         Check(globalToggle.IsChecked == true && bankedToggle.IsChecked == true, "Existing settings keep both announcement types on by default");
@@ -110,8 +110,14 @@ internal static class SettingsSmoke
         Call(main, "NotifyPromotionalReset", global);
         Call(main, "NotifyPromotionalReset", banked with { Id = "another-banked" });
         Check(!notice.IsVisible && sounds == 0, "Muted banked announcements cannot pop up or play sound; old global notices are not replayed");
-        Call(main, "NotifyPromotionalReset", global with { Id = "another-global" });
+        Call(main, "ApplyResetFeed", global with { Id = "another-global" }, DateTimeOffset.UtcNow);
         Check(notice.IsVisible && sounds == 1 && Field("resetPopup").GetValue(main) is Window { IsVisible: true }, "A new enabled global announcement follows the delivery preference");
+        var popup = (Window)Field("resetPopup").GetValue(main)!;
+        var suggest = Descendants<Button>(popup).Single(button => AutomationProperties.GetName(button) == "开启狂暴模式");
+        Click(suggest);
+        Check(!popup.IsVisible && Field("frenzy").GetValue(main) is null
+            && Field("frenzyDialog").GetValue(main) is Window { IsVisible: true }, "The independent popup can open the Frenzy confirmation");
+        ((Window)Field("frenzyDialog").GetValue(main)!).Close();
         bankedToggle.IsChecked = true;
         Call(main, "NotifyPromotionalReset", banked with { Id = "queued-banked" });
         bankedToggle.IsChecked = false;
@@ -131,6 +137,12 @@ internal static class SettingsSmoke
         await (Task)Call(main, "ReadPromotionalResetAsync")!;
         await Settle(dialog);
         Check(!Descendants<TextBlock>(dialog).Any(text => text.Text == forecast), "Stale forecasts are removed from account reset details");
+        Call(main, "ShowSettingsPage", "额度监测");
+        await Settle(dialog);
+        Click(Descendants<Button>(dialog).Single(button => AutomationProperties.GetName(button) == "使用统计"));
+        var statistics = Application.Current.Windows.OfType<StatisticsWindow>().Single();
+        Check(statistics.IsVisible && dialog.IsVisible, "Settings open the existing usage statistics without closing preferences");
+        statistics.Close();
         dialog.Close();
         Console.WriteLine("PASS guide hand-off, independent announcement delivery and notification persistence");
 

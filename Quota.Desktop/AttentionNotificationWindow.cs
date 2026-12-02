@@ -19,6 +19,8 @@ public sealed class AttentionNotificationWindow : Window
     private readonly DispatcherTimer dismissTimer = new() { Interval = TimeSpan.FromSeconds(8) };
     private readonly Border body = new() { BorderThickness = new Thickness(1) };
     private readonly TextBlock sourceText = new() { FontSize = 11, Margin = new Thickness(0, 5, 0, 0), Visibility = Visibility.Collapsed };
+    private readonly Button frenzyAction;
+    private Action? openFrenzy;
     internal string NotificationKey { get; private set; } = "";
     internal event EventHandler? NotificationDismissed;
 
@@ -39,6 +41,10 @@ public sealed class AttentionNotificationWindow : Window
         row.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         row.Children.Add(icon);
         var text = new StackPanel(); text.Children.Add(heading); text.Children.Add(message); text.Children.Add(sourceText);
+        frenzyAction = SettingsControls.Action(MainWindow.EnableFrenzyLabel, "flame", () => { var open = openFrenzy; open?.Invoke(); Dismiss(); });
+        frenzyAction.Margin = new Thickness(0, 7, 0, 0);
+        frenzyAction.HorizontalAlignment = HorizontalAlignment.Left;
+        text.Children.Add(frenzyAction);
         Grid.SetColumn(text, 1); row.Children.Add(text);
         var close = new Button
         {
@@ -63,7 +69,7 @@ public sealed class AttentionNotificationWindow : Window
     }
 
     internal void Present(string key, string title, string detail, string glyph, string color, Window anchor, bool atTaskbar,
-        string? source = null, bool redBorder = false)
+        string? source = null, bool redBorder = false, Action? openFrenzy = null)
     {
         NotificationKey = key; Title = title; heading.Text = title; message.Text = detail;
         icon.Kind = glyph; icon.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString(color));
@@ -72,6 +78,10 @@ public sealed class AttentionNotificationWindow : Window
         sourceText.Inlines.Clear();
         sourceText.Visibility = source == Quota.Core.PromotionalResetFeed.Source ? Visibility.Visible : Visibility.Collapsed;
         if (sourceText.Visibility == Visibility.Visible) sourceText.Inlines.Add(ResetStatusViewModel.SourceLink());
+        this.openFrenzy = openFrenzy;
+        frenzyAction.Content = SettingsControls.Label(MainWindow.EnableFrenzyLabel, "flame", 12);
+        AutomationProperties.SetName(frenzyAction, MainWindow.EnableFrenzyLabel);
+        frenzyAction.Visibility = openFrenzy is null ? Visibility.Collapsed : Visibility.Visible;
         AutomationProperties.SetName(this, title + Environment.NewLine + detail);
         var anchorHandle = new WindowInteropHelper(anchor).Handle;
         var screen = System.Windows.Forms.Screen.FromHandle(anchorHandle);
@@ -101,6 +111,7 @@ public sealed class AttentionNotificationWindow : Window
     internal void Dismiss()
     {
         dismissTimer.Stop();
+        openFrenzy = null;
         if (!IsVisible) return;
         Hide();
         NotificationDismissed?.Invoke(this, EventArgs.Empty);

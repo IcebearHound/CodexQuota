@@ -78,7 +78,8 @@ public partial class MainWindow
         if (!settings.MonitorApiCredits || demo || exiting || apiBatchRunning || appUpdateState.Phase == "installing") return;
         nextApiRefresh = DateTimeOffset.UtcNow.AddMinutes(Math.Max(5, settings.RefreshMinutes));
         var targets = accounts.Where(account => account.Record.IsApi).ToArray();
-        apiBatchRunning = true;
+        if (targets.Length == 0) return;
+        apiBatchRunning = true; UpdateRefreshStatus();
         try
         {
             foreach (var account in targets)
@@ -87,7 +88,7 @@ public partial class MainWindow
                 await RefreshApiAccountAsync(account);
             }
         }
-        finally { apiBatchRunning = false; }
+        finally { apiBatchRunning = false; UpdateRefreshStatus(); }
     }
 
     private async Task RefreshApiAccountAsync(AccountViewModel account)

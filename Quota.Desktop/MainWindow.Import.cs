@@ -50,6 +50,7 @@ public partial class MainWindow
             var description = names + Environment.NewLine + Environment.NewLine + L.T("同步会更新认证和原始名称，手动编辑的名称会保留。");
             if (details.Length > 0) description += Environment.NewLine + Environment.NewLine + details;
             if (!DialogLayout.Confirm(AccountDialogOwner, L.T("同步 CC Switch"), description, "同步账号")) return new(AccountConnectionOutcome.Canceled, Notices: notices);
+            syncingCcSwitch = true; UpdateRefreshStatus();
             var records = CcSwitchImport.Synchronize(store, accounts.Select(source => source.Record), scan.Accounts);
             foreach (var account in accounts.Where(source => source.Managed).ToArray()) accounts.Remove(account);
             foreach (var record in records.Where(record => !record.IsApi))
@@ -69,7 +70,7 @@ public partial class MainWindow
             DialogLayout.Alert(AccountDialogOwner, L.T("同步 CC Switch"), L.T(message));
             return new(AccountConnectionOutcome.Failed, message);
         }
-        finally { loggingIn = false; UpdateSummary(); }
+        finally { syncingCcSwitch = false; loggingIn = false; UpdateSummary(); }
     }
     private async void BrowseCcSwitch()
     {

@@ -18,8 +18,8 @@ public partial class MainWindow
             existing.Activate();
             return;
         }
-        var center = new NotificationCenterWindow(Inbox, CodexStatus, ResetStatus,
-            () => ShowSettingsPage("通知"), ShowSessionIssues, () => ShowSettingsPage("通用")) { Topmost = Topmost };
+        var center = new NotificationCenterWindow(Inbox, CodexStatus, ResetStatus, FrenzyStatus,
+            () => ShowSettingsPage("通知"), ShowSessionIssues, () => ShowSettingsPage("通用"), OpenSuggestedFrenzy) { Topmost = Topmost };
         notificationCenter = center;
         center.Closed += (_, _) => notificationCenter = null;
         center.Show();

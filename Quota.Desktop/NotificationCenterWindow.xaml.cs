@@ -14,14 +14,17 @@ public partial class NotificationCenterWindow : Window
     private readonly NotificationInbox inbox;
     private readonly CodexStatusViewModel status;
     private readonly ResetStatusViewModel resetStatus;
+    private readonly FrenzyStatusViewModel frenzyStatus;
     private readonly Action openSettings, openIssues, openUpdates;
+    private readonly Action<string> openFrenzy;
     private readonly ObservableCollection<InboxRow> rows = [];
 
     internal NotificationCenterWindow(NotificationInbox inbox, CodexStatusViewModel status, ResetStatusViewModel resetStatus,
-        Action openSettings, Action openIssues, Action openUpdates)
+        FrenzyStatusViewModel frenzyStatus, Action openSettings, Action openIssues, Action openUpdates, Action<string> openFrenzy)
     {
         this.inbox = inbox; this.status = status; this.resetStatus = resetStatus;
         this.openSettings = openSettings; this.openIssues = openIssues; this.openUpdates = openUpdates;
+        this.frenzyStatus = frenzyStatus; this.openFrenzy = openFrenzy;
         InitializeComponent();
         DialogLayout.Configure(this, null, L.T("通知中心"), 570);
         FontFamily = new FontFamily("Segoe UI, Microsoft YaHei UI");
@@ -41,11 +44,12 @@ public partial class NotificationCenterWindow : Window
         inbox.PropertyChanged += InboxChanged;
         status.PropertyChanged += StatusChanged;
         resetStatus.PropertyChanged += StatusChanged;
+        frenzyStatus.PropertyChanged += StatusChanged;
         L.LanguageChanged += LanguageChanged;
         Closed += (_, _) =>
         {
             LiveLamp.Status = null; inbox.PropertyChanged -= InboxChanged; status.PropertyChanged -= StatusChanged;
-            resetStatus.PropertyChanged -= StatusChanged; L.LanguageChanged -= LanguageChanged;
+            resetStatus.PropertyChanged -= StatusChanged; frenzyStatus.PropertyChanged -= StatusChanged; L.LanguageChanged -= LanguageChanged;
         };
         RefreshLiveStatus();
         RefreshResetOverview();
@@ -55,7 +59,8 @@ public partial class NotificationCenterWindow : Window
     private void InboxChanged(object? sender, PropertyChangedEventArgs args) => RefreshHistory();
     private void StatusChanged(object? sender, PropertyChangedEventArgs args)
     {
-        if (sender == resetStatus) RefreshResetOverview();
+        if (sender == resetStatus) { RefreshResetOverview(); RefreshHistory(); }
+        else if (sender == frenzyStatus) RefreshHistory();
         else if (args.PropertyName == nameof(CodexStatusViewModel.Message)) RefreshLiveStatus();
     }
     private void LanguageChanged(object? sender, EventArgs args)
@@ -126,8 +131,10 @@ public partial class NotificationCenterWindow : Window
         for (var i = 0; i < entries.Length; i++)
         {
             var entry = entries[i];
-            if (i == rows.Count || rows[i].Entry.Id != entry.Id) rows.Insert(i, new InboxRow(entry));
-            else if (refreshLabels || rows[i].Entry != entry) rows[i] = new InboxRow(entry);
+            var offerFrenzy = !frenzyStatus.Visible && entry.Destination == NotificationDestination.Frenzy
+                && resetStatus.Current is { Kind: PromotionalResetKind.Global } current && current.Id == entry.Occurrence;
+            if (i == rows.Count || rows[i].Entry.Id != entry.Id) rows.Insert(i, new InboxRow(entry, offerFrenzy));
+            else if (refreshLabels || rows[i].Entry != entry || rows[i].OfferFrenzy != offerFrenzy) rows[i] = new InboxRow(entry, offerFrenzy);
         }
         EmptyState.Visibility = entries.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         EmptyHeading.Text = unreadOnly ? L.F("没有未读通知", "You're caught up") : L.F("暂无通知记录", "No notifications yet");
@@ -160,18 +167,25 @@ public partial class NotificationCenterWindow : Window
         inbox.MarkRead(row.Entry.Id);
         if (row.Entry.Destination == NotificationDestination.SessionIssues) openIssues();
         else if (row.Entry.Destination == NotificationDestination.Updates) openUpdates();
+        else if (row.OfferFrenzy && row.Entry.Occurrence is { } id) openFrenzy(id);
     }
     private void SourceClick(object sender, RoutedEventArgs args) => ResetStatusViewModel.OpenSource();
 
-    private sealed class InboxRow(NotificationEntry entry)
+    private sealed class InboxRow(NotificationEntry entry, bool offerFrenzy)
     {
         public NotificationEntry Entry => entry;
         public string Title => entry.Title;
         public string Detail => entry.Detail;
         public bool ResetSource => entry.ResetSource;
         public bool IsUnread => !entry.IsRead;
-        public bool HasDestination => entry.Destination != NotificationDestination.None;
-        public string DestinationLabel => entry.Destination == NotificationDestination.SessionIssues ? L.T("异常会话") : L.F("版本与更新", "Version and updates");
+        public bool OfferFrenzy => offerFrenzy;
+        public bool HasDestination => OfferFrenzy || entry.Destination is NotificationDestination.SessionIssues or NotificationDestination.Updates;
+        public string DestinationLabel => entry.Destination switch
+        {
+            NotificationDestination.SessionIssues => L.T("异常会话"),
+            NotificationDestination.Frenzy => MainWindow.EnableFrenzyLabel,
+            _ => L.F("版本与更新", "Version and updates")
+        };
         public string Metadata => (entry.Category switch
         {
             NotificationCategory.Session => L.F("会话", "Chat"),

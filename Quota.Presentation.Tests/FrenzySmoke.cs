@@ -30,11 +30,18 @@ internal static class FrenzySmoke
         Field("lastResetFeedSuccess").SetValue(main, now);
         Call("UpdateFrenzyPresentation");
         await Settle(main);
+        var mainTitle = (Button)main.FindName("MainTitleButton");
         Check(main.FindName("NotificationButton") is Button { IsVisible: true } full && HasIcon(full, "bell") && full.ActualWidth > 50
-            && main.FindName("FrenzyBadge") is Button { IsVisible: false }
+            && Descendants<BrandIcon>(mainTitle).Single().IsVisible
             && main.ResetStatus.Tooltip.Contains("codex-reset.com") && main.ResetStatus.Label.Contains(primary.ExpectedAt!.Value.ToLocalTime().ToString("HH:mm")),
             "An announcement appears in the bell independently of frenzy");
         Capture(main, "frenzy-main");
+        Check(TitleHit(main, Descendants<BrandIcon>(mainTitle).Single(), mainTitle)
+            && TitleHit(main, Descendants<TextBlock>(mainTitle).Single(), mainTitle), "The main icon and wordmark share the Frenzy hit target");
+        Click(mainTitle);
+        Check(Field("frenzy").GetValue(main) is null && Field("frenzyDialog").GetValue(main) is Window { IsVisible: true },
+            "The main title opens the confirmation even while Frenzy is off");
+        ((Window)Field("frenzyDialog").GetValue(main)!).Close();
         Click((Button)main.FindName("NotificationButton"));
         var center = Application.Current.Windows.OfType<NotificationCenterWindow>().Single();
         await Settle(center);
@@ -110,14 +117,32 @@ internal static class FrenzySmoke
             {
                 flyout.Show(); await Settle(flyout);
                 var flyoutBell = (Button)flyout.FindName("FlyoutNotificationButton");
-                var title = (TextBlock)flyout.FindName("FlyoutTitle");
-                var brand = (BrandIcon)flyout.FindName("FlyoutBrandMark");
                 var titleButton = (Button)flyout.FindName("FlyoutTitleButton");
+                var title = Descendants<TextBlock>(titleButton).Single();
+                var brand = Descendants<BrandIcon>(titleButton).Single();
                 Check(title.Text == "Codex Quota" && brand.IsVisible && title.Foreground == Application.Current.Resources["Text"]
-                    && !((FrenzyEmbers)flyout.FindName("FlyoutEmbers")).IsAnimating, "Inactive flyout keeps its normal wordmark without embers");
+                    && !Descendants<FrenzyEmbers>(titleButton).Single().IsAnimating, "Inactive flyout keeps its normal wordmark without embers");
                 Check(TitleHit(flyout, title, titleButton) && TitleHit(flyout, brand, titleButton), "The normal icon and title are both clickable");
-                main.Hide(); Click(titleButton);
-                Check(main.IsVisible && Field("frenzyDialog").GetValue(main) is null, "Inactive wordmark opens the dashboard");
+                var heartbeat = (Button)flyout.FindName("FlyoutHeartbeat");
+                var mainHeartbeat = (Button)main.FindName("SessionIssuesButton");
+                Check(heartbeat.Style == mainHeartbeat.Style && Equals(heartbeat.Content, mainHeartbeat.Content)
+                    && HasIcon(heartbeat, "activity"), "Both heartbeats use the same glyph, count and styling");
+                var refresh = (Button)main.FindName("RefreshButton");
+                var flyoutRefresh = (Button)flyout.FindName("FlyoutRefreshButton");
+                var refreshingAccount = ((ObservableCollection<AccountViewModel>)Field("accounts").GetValue(main)!).First();
+                refreshingAccount.IsRefreshing = true;
+                await Settle(flyout);
+                Check(refresh.IsEnabled && flyoutRefresh.IsEnabled && HasIcon(refresh, "loader-circle") && HasIcon(flyoutRefresh, "loader-circle"),
+                    "A background account sync uses the same busy glyph in both panels without greying either button");
+                if (SystemParameters.ClientAreaAnimation)
+                    Check(((RotateTransform)Descendants<AppIcon>(refresh).Single().RenderTransform).HasAnimatedProperties,
+                        "The busy refresh glyph rotates when animation is enabled");
+                refreshingAccount.IsRefreshing = false;
+                await Settle(flyout);
+                Check(HasIcon(refresh, "refresh-cw") && HasIcon(flyoutRefresh, "refresh-cw"), "Completing sync restores both refresh icons");
+                Click(titleButton);
+                Check(Field("frenzyDialog").GetValue(main) is Window { IsVisible: true }, "Inactive flyout wordmark opens Frenzy, not the dashboard");
+                ((Window)Field("frenzyDialog").GetValue(main)!).Close();
                 Check(flyoutBell.IsVisible && HasIcon(flyoutBell, "bell"), "Taskbar flyout has a dedicated bell");
                 Capture(flyout, "notifications-flyout");
                 Click(flyoutBell);
@@ -153,21 +178,20 @@ internal static class FrenzySmoke
         Field("frenzy").SetValue(main, watch);
         Call("FollowFrenzyTurn", thread);
         await Settle(main);
-        Check(main.FindName("FrenzyBadge") is Button { IsVisible: true } frenzyBadge && HasIcon(frenzyBadge, "flame")
+        Check(Descendants<AppIcon>(mainTitle).Single() is { IsVisible: true, Kind: "flame" }
+            && Descendants<TextBlock>(mainTitle).Single().Foreground == Application.Current.Resources["FrenzyInk"]
+            && Descendants<FrenzyEmbers>(mainTitle).Single().IsAnimating == (SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast)
             && !main.ResetStatus.Visible && !main.ResetStatus.Tooltip.Contains("狂暴模式"),
             "Active frenzy shows its own flame without changing notifications");
         main.ResetStatus.Update(primary);
         await Settle(main);
-        var primaryButton = (Button)main.FindName("FrenzyBadge");
         var notificationButton = (Button)main.FindName("NotificationButton");
         var statisticsButton = (Button)main.FindName("StatisticsButton");
-        var flameRight = primaryButton.TranslatePoint(new Point(primaryButton.ActualWidth, primaryButton.ActualHeight / 2), main);
         var bellLeft = notificationButton.TranslatePoint(new Point(0, notificationButton.ActualHeight / 2), main);
         var bellRight = bellLeft.X + notificationButton.ActualWidth;
         Check(notificationButton.IsVisible && notificationButton.ActualWidth > 50
-            && flameRight.X <= bellLeft.X && Math.Abs(flameRight.Y - bellLeft.Y) <= 2
             && bellRight <= statisticsButton.TranslatePoint(new Point(), main).X,
-            "The main panel fits the flame before the bell and its announcement without overlapping the other tools");
+            "The main wordmark leaves room for the reset announcement and other toolbar actions");
         Capture(main, "frenzy-active");
         var activeWidget = new TaskbarWidget(main, groups, null);
         try
@@ -192,11 +216,11 @@ internal static class FrenzySmoke
             try
             {
                 flyout.Show(); await Settle(flyout);
-                var brand = (BrandIcon)flyout.FindName("FlyoutBrandMark");
-                var flyoutFlame = (AppIcon)flyout.FindName("FlyoutFlame");
-                var title = (TextBlock)flyout.FindName("FlyoutTitle");
                 var button = (Button)flyout.FindName("FlyoutTitleButton");
-                var embers = (FrenzyEmbers)flyout.FindName("FlyoutEmbers");
+                var brand = Descendants<BrandIcon>(button).Single();
+                var flyoutFlame = Descendants<AppIcon>(button).Single();
+                var title = Descendants<TextBlock>(button).Single();
+                var embers = Descendants<FrenzyEmbers>(button).Single();
                 var animate = SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast;
                 Check(!brand.IsVisible && flyoutFlame is { IsVisible: true, Kind: "flame" }
                     && title.Foreground == Application.Current.Resources["FrenzyInk"] && embers.IsAnimating == animate,
@@ -234,8 +258,8 @@ internal static class FrenzySmoke
         finally { activeWidget.Close(); }
         Call("SetSimplifiedMode", true);
         await Settle(main);
-        Check(main.FindName("CompactFrenzyBadge") is Button { IsVisible: true } compactFrenzyBadge && HasIcon(compactFrenzyBadge, "flame"),
-            "Compact frenzy uses the same flame");
+        Check(main.FindName("CompactTitleButton") is Button { IsVisible: true } compactTitle
+            && Descendants<AppIcon>(compactTitle).Single() is { IsVisible: true, Kind: "flame" }, "Compact frenzy uses the same wordmark");
         Capture(main, "frenzy-active-compact");
         Call("SetSimplifiedMode", false);
         var other = thread with { ThreadId = "97816c7e-a4f3-460e-978d-3e48fe600018", StartedAt = now.AddSeconds(-1) };
@@ -351,6 +375,17 @@ internal static class FrenzySmoke
             Check(exits == beforeDelayedExit + 1 && Field("frenzy").GetValue(main) is null,
                 "The last verified account triggers one desktop exit, even when the reset announcement was missed");
         }
+        Check(main.Inbox.Entries.Count(entry => entry is { Occurrence: "global-arrival/observed", ResetSource: true, Tone: NotificationTone.Success }) == 1,
+            "Repeated observations produce a single sourced global arrival notification");
+        settings.NotifyGlobalReset = false;
+        var muted = new GlobalResetObservation("muted", now);
+        await (Task)Call("ApplyGlobalResetObservationAsync", muted)!;
+        settings.NotifyGlobalReset = true;
+        await (Task)Call("ApplyGlobalResetObservationAsync", muted)!;
+        await (Task)Call("ApplyGlobalResetObservationAsync", new GlobalResetObservation("history", now.AddDays(-2)))!;
+        Check(settings.LastGlobalResetArrivalNotice == muted
+            && main.Inbox.Entries.Count(entry => entry.Occurrence?.StartsWith("global-arrival/") == true) == 1,
+            "Muted or historical arrivals do not replay");
         Console.WriteLine("PASS separate notification entry points, frenzy shortcut and status, hidden continuation prompt, alert behavior and all-account actions");
 
         object? Call(string name, params object?[] values) => typeof(MainWindow).GetMethod(name, BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(main, values);
@@ -375,7 +410,7 @@ internal static class FrenzySmoke
         {
             var content = request.RequestUri?.AbsolutePath switch
             {
-                "/api/forecast" => JsonSerializer.Serialize(new { official_signal = (object?)null, last_reset_at = at }),
+                "/api/forecast" => JsonSerializer.Serialize(new { official_signal = (object?)null, last_reset_at = at.AddDays(-1) }),
                 "/api/feed" => JsonSerializer.Serialize(new
                 {
                     events = new[] { new { id = "observed", scope = "global", type = "reset", observation_result = "reset_observed", observed_at = at } }
@@ -387,13 +422,13 @@ internal static class FrenzySmoke
     }
     private static FieldInfo Field(string name) => typeof(MainWindow).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!;
     private static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-    private static bool TitleHit(TaskbarFlyout flyout, FrameworkElement content, Button button)
+    private static bool TitleHit(Window window, FrameworkElement content, Button button)
     {
-        var point = content.TranslatePoint(new Point(content.ActualWidth / 2, content.ActualHeight / 2), flyout);
-        return flyout.InputHitTest(point) is Visual hit && (hit == button || button.IsAncestorOf(hit));
+        var point = content.TranslatePoint(new Point(content.ActualWidth / 2, content.ActualHeight / 2), window);
+        return window.InputHitTest(point) is Visual hit && (hit == button || button.IsAncestorOf(hit));
     }
-    private static bool HasIcon(ContentControl control, string kind) => control.Content is AppIcon icon ? icon.Kind == kind
-        : control.Content is DependencyObject content && Descendants<AppIcon>(content).Any(icon => icon.Kind == kind);
+    private static bool HasIcon(ContentControl control, string kind) => Descendants<AppIcon>(control).Any(icon => icon.Kind == kind)
+        || control.Content is DependencyObject content && Descendants<AppIcon>(content).Any(icon => icon.Kind == kind);
     private static void Check(bool result, string message) { if (!result) throw new Exception(message); }
     private static async Task Settle(Window window) { await Dispatcher.Yield(DispatcherPriority.ApplicationIdle); window.UpdateLayout(); }
     private static IEnumerable<T> Descendants<T>(DependencyObject root) where T : DependencyObject

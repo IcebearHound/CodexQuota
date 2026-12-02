@@ -137,6 +137,7 @@ public sealed class WidgetSettings
     public bool AutoSwitchOnExhaustion { get; set; }
     public string[] FrenzyProfiles { get; set; } = [];
     public string? LastPromotionalResetNotice { get; set; }
+    public GlobalResetObservation? LastGlobalResetArrivalNotice { get; set; }
     public string? LastBankedResetNotice { get; set; }
     public bool FrenzyStopOnReset { get; set; } = true;
     public bool FrenzyPauseOnReset { get; set; } = true;

@@ -26,6 +26,7 @@ public partial class TaskbarFlyout : Window
     public CodexStatusViewModel CodexStatus => main.CodexStatus;
     public ResetStatusViewModel ResetStatus => main.ResetStatus;
     public FrenzyStatusViewModel FrenzyStatus => main.FrenzyStatus;
+    public RefreshStatusViewModel RefreshStatus => main.RefreshStatus;
     internal Border Body => FlyoutBody;
 
     public TaskbarFlyout(TaskbarWidget strip, MainWindow main, ObservableCollection<AccountGroupViewModel> accounts)
@@ -149,7 +150,7 @@ public partial class TaskbarFlyout : Window
     {
         if (sender is Button { Tag: AccountGroupViewModel account }) { strip.CloseAccounts(); main.ShowTaskbarIssues(account); }
     }
-    private async void RefreshAccounts(object sender, RoutedEventArgs args) => await main.RefreshFromWidgetAsync();
+    private async void RefreshAccounts(object sender, RoutedEventArgs args) => await main.RefreshFromPanelAsync();
     private void ClosePanel(object sender, RoutedEventArgs args) => strip.CloseAccounts();
     private void OpenSessionIssues(object sender, RoutedEventArgs args) { strip.CloseAccounts(); main.ShowSessionIssues(); }
     private void OpenSettings(object sender, RoutedEventArgs args) { strip.CloseAccounts(); main.OpenTaskbarSettings(); }
@@ -158,7 +159,6 @@ public partial class TaskbarFlyout : Window
     private void OpenTitle(object sender, RoutedEventArgs args)
     {
         strip.CloseAccounts();
-        if (FrenzyStatus.Visible) main.ShowFrenzyOptions();
-        else main.ShowFromTray();
+        main.ShowFrenzyOptions();
     }
 }

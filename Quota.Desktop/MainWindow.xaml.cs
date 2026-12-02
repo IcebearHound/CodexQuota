@@ -35,7 +35,8 @@ public partial class MainWindow : Window
     private readonly Forms.NotifyIcon tray;
     private readonly bool demo;
     private bool deferredStartupGuide;
-    private bool refreshing, exiting, loggingIn, noticeIsCli;
+    private bool refreshing, syncingCcSwitch, exiting, loggingIn, noticeIsCli;
+    public RefreshStatusViewModel RefreshStatus { get; } = new();
     private bool nativeWindowLost, visibleBeforeNativeLoss;
     private bool closedHandled;
     internal bool IsExiting => exiting;
@@ -210,16 +211,17 @@ public partial class MainWindow : Window
         if (targets.Length == 0) return;
         var cli = GetCli(); if (cli is null) { foreach (var account in targets) account.SetError("未找到 Codex，请在设置中选择 codex.exe。"); UpdateSummary(); return; }
         var watch = frenzy;
-        refreshing = true; RefreshButton.IsEnabled = false;
+        refreshing = true; UpdateRefreshStatus();
         try { await Task.WhenAll(targets.Select(account => RefreshAccountAsync(cli, account))); }
         finally
         {
             refreshing = false;
-            if (!exiting) { RefreshButton.IsEnabled = true; UpdateSummary(); CheckNotifications(); }
+            if (!exiting) { UpdateSummary(); CheckNotifications(); }
         }
         if (ReferenceEquals(watch, frenzy)) await TryAutomaticSwitchAsync(cli);
     }
-    internal async Task RefreshFromWidgetAsync() { await RefreshAllAsync(); }
+    internal Task RefreshFromWidgetAsync() => RefreshAllAsync();
+    internal Task RefreshFromPanelAsync() => RefreshStatus.IsBusy ? Task.CompletedTask : RefreshAllAsync();
     private async Task RefreshAccountAsync(string cli, AccountViewModel account)
     {
         if (switching || appUpdateState.Phase == "installing") return;
@@ -273,6 +275,7 @@ public partial class MainWindow : Window
     }
     private void UpdateSummary()
     {
+        UpdateRefreshStatus();
         UpdateCodexStatus();
         UpdateActiveQuotaPace();
         var shown = mainAccounts.OfType<AccountGroupViewModel>().ToArray();
@@ -310,11 +313,13 @@ public partial class MainWindow : Window
     }
     private void AccountSourceChanged(object? sender, PropertyChangedEventArgs args)
     {
+        if (args.PropertyName == nameof(AccountViewModel.IsRefreshing)) UpdateRefreshStatus();
         if (args.PropertyName != nameof(AccountViewModel.Identity) || sender is not AccountViewModel source || source.Record.IsApi) return;
         var group = visibleAccounts.FirstOrDefault(group => group.Sources.Contains(source));
         if (group?.Key != AccountGroupViewModel.KeyFor(source)) RebuildAccountGroups();
     }
-    private async void RefreshClick(object sender, RoutedEventArgs e) => await RefreshAllAsync();
+    private void UpdateRefreshStatus() => RefreshStatus.Update(refreshing || syncingCcSwitch || apiBatchRunning || accounts.Any(account => account.IsRefreshing));
+    private async void RefreshClick(object sender, RoutedEventArgs e) => await RefreshFromPanelAsync();
     private void TogglePin(object sender, RoutedEventArgs e) { settings.DesktopOnly = false; settings.Topmost = !settings.Topmost; ApplySettings(); SaveSettings(); }
     private void PanelDrag(object sender, MouseButtonEventArgs args)
     {

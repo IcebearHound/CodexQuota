@@ -1,4 +1,4 @@
-<Window x:Class="Quota.Desktop.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:Quota.Desktop" xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework" Title="Codex Quota" Icon="Assets/app.ico" Width="400" Height="464" MinWidth="360" MinHeight="280" WindowStyle="None" ResizeMode="CanResize" Background="{DynamicResource Background}" Foreground="{DynamicResource Text}" FontFamily="Segoe UI, Microsoft YaHei UI" WindowStartupLocation="CenterScreen" UseLayoutRounding="True" SnapsToDevicePixels="True" MouseLeftButtonDown="PanelDrag" PreviewMouseLeftButtonDown="PanelPointerDown">
+<Window x:Class="Quota.Desktop.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:Quota.Desktop" xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework" Title="Codex Quota" Icon="Assets/app.ico" Width="400" Height="464" MinWidth="360" MinHeight="280" WindowStyle="None" ResizeMode="CanResize" Background="{DynamicResource Background}" Foreground="{DynamicResource Text}" FontFamily="{StaticResource PanelFont}" WindowStartupLocation="CenterScreen" UseLayoutRounding="True" SnapsToDevicePixels="True" MouseLeftButtonDown="PanelDrag" PreviewMouseLeftButtonDown="PanelPointerDown">
  <shell:WindowChrome.WindowChrome><shell:WindowChrome CaptionHeight="0" ResizeBorderThickness="6" GlassFrameThickness="0" CornerRadius="16" UseAeroCaptionButtons="False"/></shell:WindowChrome.WindowChrome>
  <Window.Resources>
   <DataTemplate x:Key="SimplifiedRingAccount">
@@ -13,23 +13,23 @@
     <Grid.RowDefinitions><RowDefinition Height="24"/><RowDefinition Height="14"/></Grid.RowDefinitions>
     <Grid><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
      <TextBlock Text="{Binding DisplayName}" FontSize="12" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
-     <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,10,0" ToolTip="{Binding ResetTimeTooltip}"><local:AppIcon Kind="rotate-cw" Width="12" Height="12" Foreground="{DynamicResource Muted}"/><TextBlock x:Name="InlineReset" Text="{Binding LabeledWidgetResetText,FallbackValue=—,TargetNullValue=—}" FontSize="11" Foreground="{DynamicResource Muted}" Margin="4,0,0,0" VerticalAlignment="Center"/></StackPanel>
+     <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,10,0" ToolTip="{Binding ResetTimeTooltip}"><local:AppIcon Kind="rotate-cw" Width="12" Height="12" Foreground="{DynamicResource Muted}"/><TextBlock x:Name="InlineReset" Text="{Binding LabeledWidgetResetText,FallbackValue=—,TargetNullValue=—}" Style="{StaticResource PanelCaption}" Margin="4,0,0,0" VerticalAlignment="Center"/></StackPanel>
      <TextBlock x:Name="InlinePercent" Grid.Column="2" Text="{Binding FocusWindow.Percent,FallbackValue=—,TargetNullValue=—}" FontSize="13" VerticalAlignment="Center"/>
     </Grid>
     <ProgressBar Grid.Row="1" Value="{Binding FocusWindow.Value,Mode=OneWay}" Foreground="{Binding FocusWindow.Color}" Height="4"/>
    </Grid>
   </DataTemplate>
   <DataTemplate x:Key="CompactAccount">
-   <Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="16" Margin="4" Padding="10" MinHeight="176">
+   <Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="12" Margin="4" Padding="10" MinHeight="176">
     <Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
      <Grid><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="22"/></Grid.ColumnDefinitions><local:AccountName/><Button Grid.Column="1" Width="22" Click="SwitchAccountClick" Tag="{Binding}" IsEnabled="{Binding CanSwitch}" Visibility="{Binding ShowCodexSwitch,Converter={StaticResource Visible}}" Style="{StaticResource IconButton}" ToolTip="{local:Loc 切换账号}"><local:AppIcon Kind="arrow-right-left" Width="14" Height="14"/></Button><Button Grid.Column="2" Click="AccountMenu" Tag="{Binding}" Style="{StaticResource IconButton}" ToolTip="{local:Loc 账号操作}"><local:AppIcon Kind="ellipsis" Width="14" Height="14"/></Button></Grid>
-     <Grid x:Name="CompactMetric" Grid.Row="1" Margin="0,3,0,4" ToolTip="{Binding FocusWindow.ApiCycleTooltip}"><Grid Width="90" Height="90" HorizontalAlignment="Center" VerticalAlignment="Center"><local:QuotaRing Value="{Binding FocusWindow.Value,Mode=OneWay}" Foreground="{Binding FocusWindow.Color}" Track="{DynamicResource Track}"/><StackPanel VerticalAlignment="Center" HorizontalAlignment="Center"><TextBlock Text="{Binding FocusWindow.Percent,TargetNullValue=—,FallbackValue=—}" HorizontalAlignment="Center" FontWeight="SemiBold"><TextBlock.Style><Style TargetType="TextBlock"><Setter Property="FontSize" Value="24"/><Style.Triggers><DataTrigger Binding="{Binding IsApi}" Value="True"><Setter Property="FontSize" Value="16"/></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock><TextBlock Text="{Binding FocusWindow.RingCaption}" HorizontalAlignment="Center" FontSize="9" Foreground="{DynamicResource Muted}"/><TextBlock x:Name="CompactWindowLabel" Text="{Binding FocusWindow.Label}" HorizontalAlignment="Center" FontSize="9" Foreground="{DynamicResource Muted}" MaxWidth="57" TextTrimming="CharacterEllipsis"/></StackPanel></Grid></Grid>
-     <TextBlock x:Name="CompactReset" Grid.Row="2" Text="{Binding FocusWindow.ResetText}" FontSize="10" Foreground="{DynamicResource Muted}" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="{Binding ResetTimeTooltip}"/>
+     <Grid x:Name="CompactMetric" Grid.Row="1" Margin="0,3,0,4" ToolTip="{Binding FocusWindow.ApiCycleTooltip}"><Grid Width="90" Height="90" HorizontalAlignment="Center" VerticalAlignment="Center"><local:QuotaRing Value="{Binding FocusWindow.Value,Mode=OneWay}" Foreground="{Binding FocusWindow.Color}" Track="{DynamicResource Track}"/><StackPanel VerticalAlignment="Center" HorizontalAlignment="Center"><TextBlock Text="{Binding FocusWindow.Percent,TargetNullValue=—,FallbackValue=—}" HorizontalAlignment="Center" FontWeight="SemiBold"><TextBlock.Style><Style TargetType="TextBlock"><Setter Property="FontSize" Value="24"/><Style.Triggers><DataTrigger Binding="{Binding IsApi}" Value="True"><Setter Property="FontSize" Value="16"/></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock><TextBlock Text="{Binding FocusWindow.RingCaption}" HorizontalAlignment="Center" Style="{StaticResource PanelCaption}"/><TextBlock x:Name="CompactWindowLabel" Text="{Binding FocusWindow.Label}" HorizontalAlignment="Center" Style="{StaticResource PanelCaption}" MaxWidth="57" TextTrimming="CharacterEllipsis"/></StackPanel></Grid></Grid>
+     <TextBlock x:Name="CompactReset" Grid.Row="2" Text="{Binding FocusWindow.ResetText}" Style="{StaticResource PanelCaption}" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="{Binding ResetTimeTooltip}"/>
      <Grid Grid.Row="3" Margin="0,5,0,0">
       <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-      <TextBlock x:Name="CompactPlan" Text="{Binding Plan}" FontSize="10" Foreground="{DynamicResource Muted}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0,0,4,0"/>
+      <TextBlock x:Name="CompactPlan" Text="{Binding Plan}" Style="{StaticResource PanelCaption}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0,0,4,0"/>
       <Button x:Name="CompactStatus" Grid.Column="1" Click="AccountIssuesClick" Tag="{Binding}" Style="{StaticResource QuietButton}" Padding="3,1" ToolTip="{Binding ActionHint}">
-       <TextBlock Text="{Binding Status}" FontSize="10" Foreground="{Binding StatusColor}" TextTrimming="CharacterEllipsis" MaxWidth="76"/>
+       <TextBlock Text="{Binding Status}" FontSize="11" Foreground="{Binding StatusColor}" TextTrimming="CharacterEllipsis" MaxWidth="76"/>
       </Button>
      </Grid>
     </Grid>
@@ -40,7 +40,7 @@
     <Grid><Grid.RowDefinitions><RowDefinition Height="24"/><RowDefinition Height="10"/><RowDefinition/></Grid.RowDefinitions>
      <Grid><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><Grid><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="22"/></Grid.ColumnDefinitions><local:AccountName/><Button Grid.Column="1" Width="22" Click="SwitchAccountClick" Tag="{Binding}" IsEnabled="{Binding CanSwitch}" Visibility="{Binding ShowCodexSwitch,Converter={StaticResource Visible}}" Style="{StaticResource IconButton}" ToolTip="{local:Loc 切换账号}"><local:AppIcon Kind="arrow-right-left" Width="14" Height="14"/></Button><Button Grid.Column="2" Click="AccountMenu" Tag="{Binding}" Style="{StaticResource IconButton}" ToolTip="{local:Loc 账号操作}"><local:AppIcon Kind="ellipsis" Width="14" Height="14"/></Button></Grid><TextBlock Grid.Column="1" Text="{Binding FocusWindow.Percent,TargetNullValue=—,FallbackValue=—}" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" Margin="5,0,0,0"/></Grid>
      <ProgressBar Grid.Row="1" Value="{Binding FocusWindow.Value,Mode=OneWay}" Foreground="{Binding FocusWindow.Color}" Height="4"/>
-     <Grid Grid.Row="2"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock Text="{Binding FocusWindow.ResetText}" FontSize="9" Foreground="{DynamicResource Muted}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" ToolTip="{Binding ResetTimeTooltip}"/><Grid Grid.Column="1"><Button Content="{Binding Status}" Click="AccountIssuesClick" Tag="{Binding}" Style="{StaticResource QuietButton}" Padding="0" FontSize="9" Foreground="{Binding StatusColor}" HorizontalAlignment="Right" ToolTip="{Binding ActionHint}"/></Grid></Grid>
+     <Grid Grid.Row="2"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock Text="{Binding FocusWindow.ResetText}" Style="{StaticResource PanelCaption}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" ToolTip="{Binding ResetTimeTooltip}"/><Grid Grid.Column="1"><Button Content="{Binding Status}" Click="AccountIssuesClick" Tag="{Binding}" Style="{StaticResource QuietButton}" Padding="0" FontSize="11" Foreground="{Binding StatusColor}" HorizontalAlignment="Right" ToolTip="{Binding ActionHint}"/></Grid></Grid>
     </Grid>
    </Border>
   </DataTemplate>
@@ -49,23 +49,20 @@
   <Grid Background="Transparent">
   <Grid x:Name="FullLayout" Margin="10,4,10,10"><Grid.RowDefinitions><RowDefinition Height="35"/><RowDefinition Height="35"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
    <DockPanel Background="Transparent" MouseLeftButtonDown="TitleDrag">
-    <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center"><Button x:Name="PinButton" Click="TogglePin" Style="{StaticResource IconButton}" Width="27" Height="29" ToolTip="{local:Loc 切换置顶}"><local:AppIcon Kind="pin"/></Button><Button x:Name="SettingsButton" Click="SettingsClick" Style="{StaticResource IconButton}" Width="27" Height="29" ToolTip="{local:Loc 设置}"><local:AppIcon Kind="settings-2"/></Button><Button  Click="MinimizeWindow" Style="{StaticResource IconButton}" Width="27" Height="29" ToolTip="{local:Loc 收起到托盘}"><local:AppIcon Kind="minus"/></Button><Button  Click="CloseWindow" Style="{StaticResource IconButton}" Width="27" Height="29" ToolTip="{local:Loc 关闭窗口}"><local:AppIcon Kind="x"/></Button></StackPanel>
+    <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center"><Button x:Name="PinButton" Click="TogglePin" Style="{StaticResource IconButton}" Width="28" Height="28" ToolTip="{local:Loc 切换置顶}"><local:AppIcon Kind="pin" Width="14" Height="14"/></Button><Button x:Name="SettingsButton" Click="SettingsClick" Style="{StaticResource IconButton}" Width="28" Height="28" ToolTip="{local:Loc 设置}"><local:AppIcon Kind="settings-2" Width="14" Height="14"/></Button><Button  Click="MinimizeWindow" Style="{StaticResource IconButton}" Width="28" Height="28" ToolTip="{local:Loc 收起到托盘}"><local:AppIcon Kind="minus" Width="14" Height="14"/></Button><Button  Click="CloseWindow" Style="{StaticResource IconButton}" Width="28" Height="28" ToolTip="{local:Loc 关闭窗口}"><local:AppIcon Kind="x" Width="14" Height="14"/></Button></StackPanel>
     <Grid HorizontalAlignment="Left" VerticalAlignment="Center">
-     <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-     <local:BrandIcon Width="22" Height="22" Margin="0,0,5,0"/>
-     <TextBlock Grid.Column="1" Text="Codex Quota" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-     <StackPanel Grid.Column="2" Orientation="Horizontal"><local:StatusLamp x:Name="RuntimeLamp" Margin="8,0,0,0" VerticalAlignment="Center"/><Button x:Name="SessionIssuesButton" AutomationProperties.Name="{local:Loc 异常会话}" Click="SessionIssuesClick" Style="{StaticResource QuietButton}" Padding="5,2" Margin="5,0,0,0" ToolTip="{local:Loc 异常会话}"><StackPanel Orientation="Horizontal"><local:AppIcon Kind="activity" Width="13" Height="13"/><TextBlock Text="{Binding CodexStatus.UnreadSessionCount,RelativeSource={RelativeSource AncestorType=local:MainWindow}}" FontSize="10" Margin="4,0,0,0" VerticalAlignment="Center"/></StackPanel></Button></StackPanel>
-     <ContentControl Grid.Column="3" x:Name="FullHeaderRates" Style="{StaticResource HeaderRates}" Content="{Binding HeaderMetrics,RelativeSource={RelativeSource AncestorType=local:MainWindow}}"/>
+     <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+     <Button x:Name="MainTitleButton" Margin="-4,0,0,0" Style="{StaticResource FrenzyWordmark}" Click="FrenzyOptionsClick" Content="{Binding FrenzyStatus,RelativeSource={RelativeSource AncestorType=local:MainWindow}}"/>
+     <StackPanel Grid.Column="1" Orientation="Horizontal">
+      <local:StatusLamp x:Name="RuntimeLamp" Width="8" Height="8" Margin="4,0,0,0" VerticalAlignment="Center"/>
+      <Button x:Name="SessionIssuesButton" Margin="2,0,0,0" Click="SessionIssuesClick" Style="{StaticResource HeartbeatButton}" Content="{Binding CodexStatus.UnreadSessionCount,RelativeSource={RelativeSource AncestorType=local:MainWindow}}"/>
+     </StackPanel>
+     <ContentControl Grid.Column="2" x:Name="FullHeaderRates" Style="{StaticResource HeaderRates}" Content="{Binding HeaderMetrics,RelativeSource={RelativeSource AncestorType=local:MainWindow}}"/>
     </Grid>
    </DockPanel>
    <Grid Grid.Row="1" Margin="5,0"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-    <Button Click="SummaryIssuesClick" Style="{StaticResource QuietButton}" HorizontalAlignment="Left" Padding="0" ToolTip="{local:Loc 查看处理详情}"><TextBlock x:Name="Summary" Text="{local:Loc 正在准备}" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Muted}" FontSize="10"/></Button>
+    <Button Click="SummaryIssuesClick" Style="{StaticResource QuietButton}" HorizontalAlignment="Left" Padding="0" ToolTip="{local:Loc 查看处理详情}"><TextBlock x:Name="Summary" Text="{local:Loc 正在准备}" TextTrimming="CharacterEllipsis" Style="{StaticResource PanelCaption}"/></Button>
     <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-     <Button x:Name="FrenzyBadge" Click="FrenzyOptionsClick" Style="{StaticResource IconButton}" Width="29" Height="29"
-             ToolTip="{Binding FrenzyStatus.Tooltip,RelativeSource={RelativeSource AncestorType=local:MainWindow}}" AutomationProperties.Name="{local:Loc 狂暴模式}"
-             Visibility="{Binding FrenzyStatus.Visible,RelativeSource={RelativeSource AncestorType=local:MainWindow},Converter={StaticResource Visible}}">
-      <local:AppIcon Kind="flame" Width="14" Height="14" Foreground="{DynamicResource Accent}"/>
-     </Button>
      <Button x:Name="NotificationButton" Click="NotificationsClick" Style="{StaticResource QuietButton}" Padding="7,5" Margin="2,0" VerticalAlignment="Center"
              ToolTip="{Binding ResetStatus.Tooltip,RelativeSource={RelativeSource AncestorType=local:MainWindow}}"
              AutomationProperties.Name="{local:Loc 通知中心}">
@@ -75,28 +72,28 @@
         <Ellipse Width="5" Height="5" Fill="{DynamicResource Accent}" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-2,-2,0"
                  Visibility="{Binding Inbox.HasUnread,RelativeSource={RelativeSource AncestorType=local:MainWindow},Converter={StaticResource Visible}}"/>
        </Grid>
-       <TextBlock Text="{Binding ResetStatus.Label,RelativeSource={RelativeSource AncestorType=local:MainWindow}}" FontSize="10" Margin="4,0,0,0" VerticalAlignment="Center"
+       <TextBlock Text="{Binding ResetStatus.Label,RelativeSource={RelativeSource AncestorType=local:MainWindow}}" FontSize="11" Margin="4,0,0,0" VerticalAlignment="Center"
                   Visibility="{Binding ResetStatus.Visible,RelativeSource={RelativeSource AncestorType=local:MainWindow},Converter={StaticResource Visible}}"/>
       </StackPanel>
      </Button>
-     <Button x:Name="StatisticsButton" Click="StatisticsClick" Style="{StaticResource IconButton}" Width="29" Height="29" ToolTip="{local:Loc 使用统计}" AutomationProperties.Name="{local:Loc 使用统计}"><local:AppIcon Kind="chart-column"/></Button>
-     <Border x:Name="DemoBadge" Visibility="Collapsed" CornerRadius="4" Padding="5,3" Margin="0,0,4,0" Background="{DynamicResource ButtonFill}"><TextBlock Text="{local:Loc 演示}" FontSize="9" Foreground="{DynamicResource Muted}"/></Border><Button x:Name="SimplifiedModeButton" Click="SimplifiedModeClick" Style="{StaticResource IconButton}" Width="29" Height="29" ToolTip="{local:Loc 精简模式}" AutomationProperties.Name="{local:Loc 精简模式}"><local:AppIcon Kind="minimize-2"/></Button><Button x:Name="RefreshButton" Click="RefreshClick" Style="{StaticResource IconButton}" Width="29" Height="29" ToolTip="{local:Loc 刷新额度}"><local:AppIcon Kind="refresh-cw"/></Button><Button  Click="AddMenuClick" Style="{StaticResource IconButton}" Width="29" Height="29" ToolTip="{local:Loc 添加或导入账号}"><local:AppIcon Kind="plus"/></Button>
+     <Button x:Name="StatisticsButton" Click="StatisticsClick" Style="{StaticResource IconButton}" Width="28" Height="28" ToolTip="{local:Loc 使用统计}" AutomationProperties.Name="{local:Loc 使用统计}"><local:AppIcon Kind="chart-column" Width="14" Height="14"/></Button>
+     <Border x:Name="DemoBadge" Visibility="Collapsed" CornerRadius="4" Padding="5,3" Margin="0,0,4,0" Background="{DynamicResource ButtonFill}"><TextBlock Text="{local:Loc 演示}" Style="{StaticResource PanelCaption}"/></Border><Button x:Name="SimplifiedModeButton" Click="SimplifiedModeClick" Style="{StaticResource IconButton}" Width="28" Height="28" ToolTip="{local:Loc 精简模式}" AutomationProperties.Name="{local:Loc 精简模式}"><local:AppIcon Kind="minimize-2" Width="14" Height="14"/></Button><Button x:Name="RefreshButton" Click="RefreshClick" Style="{StaticResource QuotaRefreshButton}" Width="28" Height="28" Content="{Binding RefreshStatus,RelativeSource={RelativeSource AncestorType=local:MainWindow}}"/><Button  Click="AddMenuClick" Style="{StaticResource IconButton}" Width="28" Height="28" ToolTip="{local:Loc 添加或导入账号}"><local:AppIcon Kind="plus" Width="14" Height="14"/></Button>
     </StackPanel>
    </Grid>
    <StackPanel Grid.Row="2">
-    <Border x:Name="NoticeBorder" Background="{DynamicResource ButtonFill}" CornerRadius="8" Margin="4,0,4,6" Padding="9" Visibility="Collapsed"><Grid><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="24"/></Grid.ColumnDefinitions><TextBlock x:Name="Notice" TextWrapping="Wrap" FontSize="10"/><Button Grid.Column="1" Style="{StaticResource IconButton}" Click="DismissNotice" ToolTip="{local:Loc 收起提示}"><local:AppIcon Kind="x" Width="13" Height="13"/></Button></Grid></Border>
+    <Border x:Name="NoticeBorder" Background="{DynamicResource ButtonFill}" CornerRadius="8" Margin="4,0,4,6" Padding="9" Visibility="Collapsed"><Grid><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="24"/></Grid.ColumnDefinitions><TextBlock x:Name="Notice" TextWrapping="Wrap" FontSize="11"/><Button Grid.Column="1" Style="{StaticResource IconButton}" Click="DismissNotice" ToolTip="{local:Loc 收起提示}"><local:AppIcon Kind="x" Width="13" Height="13"/></Button></Grid></Border>
    </StackPanel>
    <Grid Grid.Row="3">
     <ScrollViewer x:Name="CompactPanel" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" CanContentScroll="False"><ItemsControl x:Name="AccountList" ItemTemplate="{StaticResource CompactAccount}"><ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Columns="2"/></ItemsPanelTemplate></ItemsControl.ItemsPanel></ItemsControl></ScrollViewer>
     <Grid x:Name="NormalPanel" Visibility="Collapsed" Margin="3,0" SizeChanged="ResizeFocusCard"><Grid.ColumnDefinitions><ColumnDefinition Width="170"/><ColumnDefinition Width="12"/><ColumnDefinition/></Grid.ColumnDefinitions>
      <ContentControl x:Name="FocusAccount" VerticalAlignment="Top" Height="216">
       <ContentControl.ContentTemplate><DataTemplate>
-       <Border x:Name="FocusCard" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="14" Padding="12" Margin="0,4">
+       <Border x:Name="FocusCard" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="12" Padding="12" Margin="0,4">
         <Grid>
          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
          <StackPanel>
           <local:AccountName/>
-          <TextBlock x:Name="FocusPlan" Text="{Binding Plan}" FontSize="10" Foreground="{DynamicResource Muted}" Margin="0,2,0,0"
+          <TextBlock x:Name="FocusPlan" Text="{Binding Plan}" Style="{StaticResource PanelCaption}" Margin="0,2,0,0"
                      TextTrimming="CharacterEllipsis" ToolTip="{Binding Plan}"/>
          </StackPanel>
          <Viewbox Grid.Row="1" Margin="0,5" HorizontalAlignment="Center" StretchDirection="DownOnly">
@@ -104,11 +101,11 @@
            <local:QuotaRing Value="{Binding FocusWindow.Value,Mode=OneWay}" Foreground="{Binding FocusWindow.Color}" Track="{DynamicResource Track}"/>
            <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
             <TextBlock Text="{Binding FocusWindow.Percent,TargetNullValue=—,FallbackValue=—}" FontSize="28" FontWeight="SemiBold" HorizontalAlignment="Center"/>
-            <TextBlock Text="{Binding FocusCaption}" FontSize="9" Foreground="{DynamicResource Muted}" Margin="0,2,0,0" HorizontalAlignment="Center"/>
+            <TextBlock Text="{Binding FocusCaption}" Style="{StaticResource PanelCaption}" Margin="0,2,0,0" HorizontalAlignment="Center"/>
            </StackPanel>
           </Grid>
          </Viewbox>
-         <TextBlock Grid.Row="2" Text="{Binding FocusWindow.ResetText}" HorizontalAlignment="Center" FontSize="9" Foreground="{DynamicResource Muted}"
+         <TextBlock Grid.Row="2" Text="{Binding FocusWindow.ResetText}" HorizontalAlignment="Center" Style="{StaticResource PanelCaption}"
                     TextTrimming="CharacterEllipsis" ToolTip="{Binding ResetTimeTooltip}"/>
         </Grid>
        </Border>
@@ -120,20 +117,12 @@
   </Grid>
   <Grid Margin="12,8" Visibility="{Binding Visibility,ElementName=SimplifiedPanel}" Background="Transparent">
    <Grid.RowDefinitions><RowDefinition Height="24"/><RowDefinition/></Grid.RowDefinitions>
-   <Grid Background="Transparent" Margin="2,0,2,3">
-    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-    <local:BrandIcon Width="17" Height="17" Margin="0,0,6,0">
-     <local:BrandIcon.Style><Style TargetType="local:BrandIcon"><Style.Triggers><DataTrigger Binding="{Binding FrenzyStatus.Visible,RelativeSource={RelativeSource AncestorType=local:MainWindow}}" Value="True"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger></Style.Triggers></Style></local:BrandIcon.Style>
-    </local:BrandIcon>
-    <Button x:Name="CompactFrenzyBadge" Width="17" Height="18" Margin="0,0,6,0" Click="FrenzyOptionsClick" Style="{StaticResource IconButton}"
-            ToolTip="{Binding FrenzyStatus.Tooltip,RelativeSource={RelativeSource AncestorType=local:MainWindow}}" AutomationProperties.Name="{local:Loc 狂暴模式}"
-            Visibility="{Binding FrenzyStatus.Visible,RelativeSource={RelativeSource AncestorType=local:MainWindow},Converter={StaticResource Visible}}">
-     <local:AppIcon Kind="flame" Width="13" Height="13" Foreground="{DynamicResource Accent}"/>
-    </Button>
-    <TextBlock Grid.Column="1" Text="Codex Quota" Foreground="{DynamicResource Muted}" FontSize="10" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-    <local:StatusLamp x:Name="SimplifiedRuntimeLamp" Grid.Column="2" Width="9" Height="9" Margin="8,0,2,0" VerticalAlignment="Center" Status="{Binding CodexStatus,RelativeSource={RelativeSource AncestorType=local:MainWindow}}"/>
-    <ContentControl Grid.Column="3" x:Name="CompactHeaderRates" Style="{StaticResource HeaderRates}" Content="{Binding HeaderMetrics,RelativeSource={RelativeSource AncestorType=local:MainWindow}}"/>
-    <Button x:Name="CompactNotificationButton" Grid.Column="4" Click="NotificationsClick" Style="{StaticResource IconButton}" Width="22" Height="21" Margin="4,0,0,0"
+   <Grid Background="Transparent" Margin="-2,0,-2,3">
+    <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+    <Button x:Name="CompactTitleButton" Margin="-4,0,0,0" Height="22" FontSize="11" HorizontalAlignment="Left" Style="{StaticResource FrenzyWordmark}" Click="FrenzyOptionsClick" Content="{Binding FrenzyStatus,RelativeSource={RelativeSource AncestorType=local:MainWindow}}"/>
+    <local:StatusLamp x:Name="SimplifiedRuntimeLamp" Grid.Column="1" Width="9" Height="9" Margin="4,0,2,0" VerticalAlignment="Center" Status="{Binding CodexStatus,RelativeSource={RelativeSource AncestorType=local:MainWindow}}"/>
+    <ContentControl Grid.Column="2" x:Name="CompactHeaderRates" Style="{StaticResource HeaderRates}" Content="{Binding HeaderMetrics,RelativeSource={RelativeSource AncestorType=local:MainWindow}}"/>
+    <Button x:Name="CompactNotificationButton" Grid.Column="3" Click="NotificationsClick" Style="{StaticResource IconButton}" Width="22" Height="21" Margin="2,0,0,0"
             ToolTip="{Binding ResetStatus.Tooltip,RelativeSource={RelativeSource AncestorType=local:MainWindow}}" AutomationProperties.Name="{local:Loc 通知中心}">
      <Grid Width="13" Height="13">
       <local:AppIcon Kind="bell" Width="13" Height="13"/>

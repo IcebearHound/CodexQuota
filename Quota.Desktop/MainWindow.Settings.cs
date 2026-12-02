@@ -151,6 +151,9 @@ public partial class MainWindow
                 issues.Children.Add(SettingsControls.Action(L.F("异常会话", "Session issues"), "info", ShowSessionIssues));
                 break;
             case "额度监测":
+                var statistics = SettingsControls.Section(body, L.F("本机用量记录", "Local usage history"), "chart-column",
+                    L.F("查看运行时长、输出速率和各账号的额度走势。", "Review active time, output speed and quota trends by account."));
+                statistics.Children.Add(SettingsControls.Action("使用统计", "chart-column", ShowStatistics));
                 BuildMonitoringOptions(body);
                 BuildApiCreditOptions(body, dialog);
                 body.Children.Add(new QuotaPreviewPanel(settings.ShowUsed));
@@ -282,9 +285,9 @@ public partial class MainWindow
     {
         var reset = RecentPromotion(DateTimeOffset.UtcNow);
         var announcements = SettingsControls.Section(body, L.F("活动重置预告", "Reset announcements"), "bell");
-        SettingsControls.Toggle(announcements, L.F("全局重置预告提醒", "Global reset announcements"), "globe", settings.NotifyGlobalReset,
+        SettingsControls.Toggle(announcements, L.F("全局重置预告与到账提醒", "Global reset announcements and arrivals"), "globe", settings.NotifyGlobalReset,
             on => { settings.NotifyGlobalReset = on; SaveSettings(); },
-            L.F("公开预告发布时提醒。额度可能分批到账。", "Notify when a global reset is announced. Quota may arrive in batches."));
+            L.F("公开预告发布和监测账号确认到账时提醒。你的账号可能分批到账。", "Notify when a reset is announced and when monitors observe it. Your accounts may reset in batches."));
         SettingsControls.Toggle(announcements, L.F("重置卡发放提醒", "Banked reset announcements"), "ticket", settings.NotifyBankedReset,
             on => { settings.NotifyBankedReset = on; SaveSettings(); },
             L.F("公开预告发放重置卡时提醒。卡需在 Codex 中手动使用。", "Notify when a banked reset is announced. Redeem the card manually in Codex."));

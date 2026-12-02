@@ -16,7 +16,8 @@ public partial class MainWindow
     private Window? resetPopup;
     private Action<bool> playResetSound = warning =>
         (warning ? System.Media.SystemSounds.Exclamation : System.Media.SystemSounds.Asterisk).Play();
-    private sealed record ResetNotice(string Key, string Title, string Detail, string Glyph, string Color, string? Source, bool RedBorder, PromotionalResetKind? Promotion);
+    private sealed record ResetNotice(string Key, string Title, string Detail, string Glyph, string Color, string? Source, bool RedBorder,
+        PromotionalResetKind? Promotion, string? FrenzyAnnouncement);
     private readonly Queue<ResetNotice> resetNotices = new();
     private void ShowAttentionNotification(string key, string title, string detail, string glyph, string color, string? source = null, bool redBorder = false)
     {
@@ -38,7 +39,8 @@ public partial class MainWindow
             _ => NotificationTone.Neutral
         }, destination, source == PromotionalResetFeed.Source, occurrence);
 
-    private void PresentAttentionNotification(string key, string title, string detail, string glyph, string color, string? source = null, bool redBorder = false)
+    private void PresentAttentionNotification(string key, string title, string detail, string glyph, string color, string? source = null,
+        bool redBorder = false, Action? openFrenzy = null)
     {
         if (exiting || !IsLoaded) return;
         if (attentionNotification is null)
@@ -50,17 +52,19 @@ public partial class MainWindow
             && !key.StartsWith("reset-notice/", StringComparison.Ordinal)) return;
         var anchor = taskbarWidget is { DockVisible: true } widget ? (Window)widget : this;
         attentionNotification.Present(key, title, detail, glyph, color, anchor,
-            anchor is TaskbarWidget && !key.StartsWith("reset-notice/", StringComparison.Ordinal), source, redBorder);
+            anchor is TaskbarWidget && !key.StartsWith("reset-notice/", StringComparison.Ordinal), source, redBorder, openFrenzy);
     }
 
     private void ShowResetNotice(string key, string title, string detail, string glyph, string color,
-        string? source = null, bool redBorder = false, bool urgent = false, PromotionalResetKind? promotion = null)
+        string? source = null, bool redBorder = false, bool urgent = false, PromotionalResetKind? promotion = null, string? frenzyAnnouncement = null)
     {
         if (exiting) return;
-        var alert = new ResetNotice("reset-notice/" + key, title, detail, glyph, color, source, redBorder, promotion);
+        var alert = new ResetNotice("reset-notice/" + key, title, detail, glyph, color, source, redBorder, promotion, frenzyAnnouncement);
         RecordAttention(title, detail, color,
             key.StartsWith("frenzy/", StringComparison.Ordinal) && !key.StartsWith("frenzy/landed/", StringComparison.Ordinal)
-                ? NotificationCategory.Frenzy : NotificationCategory.Reset, source: source);
+                ? NotificationCategory.Frenzy : NotificationCategory.Reset,
+            frenzyAnnouncement is not null ? NotificationDestination.Frenzy : NotificationDestination.None,
+            source, occurrence: frenzyAnnouncement ?? (key.StartsWith("global-arrival/", StringComparison.Ordinal) ? key : null));
         if (!IsLoaded) return;
         if (urgent)
         {
@@ -97,13 +101,38 @@ public partial class MainWindow
         if (!PromotionalNoticeEnabled(reset.Kind)) return;
         ShowResetNotice("promotion/" + reset.Id, ResetStatusViewModel.TitleOf(reset),
             ResetStatusViewModel.Describe(reset), ResetStatusViewModel.IconOf(reset), CodexStatusViewModel.WarningColor,
-            PromotionalResetFeed.Source, promotion: reset.Kind);
+            PromotionalResetFeed.Source, promotion: reset.Kind,
+            frenzyAnnouncement: reset is { Kind: PromotionalResetKind.Global, IsAnnouncement: true } ? reset.Id : null);
+    }
+
+    private void NotifyGlobalResetArrival(GlobalResetObservation reset, DateTimeOffset now)
+    {
+        if (reset.At > now || now - reset.At > TimeSpan.FromHours(24)
+            || settings.LastGlobalResetArrivalNotice is { } last && (last.Id == reset.Id || last.At >= reset.At)) return;
+        settings.LastGlobalResetArrivalNotice = reset;
+        SaveSettings();
+        if (!settings.NotifyGlobalReset) return;
+        ShowResetNotice("global-arrival/" + reset.Id, L.F("Codex 全局重置已观测到账", "Codex global reset observed"),
+            L.F("监测账号于当地时间 {0:M/d HH:mm}（UTC{0:zzz}）观测到额度恢复。你的账号可能分批到账，请以本机额度读数为准。",
+                "Monitor accounts detected quota recovery at {0:M/d HH:mm} local (UTC{0:zzz}). Accounts may reset in batches; check your own quota readings.",
+                reset.At.ToLocalTime()), "globe", CodexStatusViewModel.SuccessColor, PromotionalResetFeed.Source,
+            promotion: PromotionalResetKind.Global);
+    }
+
+    internal static string EnableFrenzyLabel => L.T("开启狂暴模式");
+    private bool CanSuggestFrenzy(string id) => !exiting && frenzy is null
+        && RecentPromotion(DateTimeOffset.UtcNow) is { Kind: PromotionalResetKind.Global } current && current.Id == id;
+    private void OpenSuggestedFrenzy(string id)
+    {
+        if (CanSuggestFrenzy(id)) ShowFrenzyOptions();
     }
 
     private void PresentResetNotice(ResetNotice notice)
     {
         if (notice.Promotion is { } kind && !PromotionalNoticeEnabled(kind)) return;
-        PresentAttentionNotification(notice.Key, notice.Title, notice.Detail, notice.Glyph, notice.Color, notice.Source, notice.RedBorder);
+        var suggest = notice.FrenzyAnnouncement is { } id && CanSuggestFrenzy(id);
+        Action? openFrenzy = suggest ? () => { resetPopup?.Close(); OpenSuggestedFrenzy(notice.FrenzyAnnouncement!); } : null;
+        PresentAttentionNotification(notice.Key, notice.Title, notice.Detail, notice.Glyph, notice.Color, notice.Source, notice.RedBorder, openFrenzy);
         if (!settings.PromotionalPopups) return;
         resetPopup?.Close();
         var popup = DialogLayout.Create(AccountDialogOwner, notice.Title, 390);
@@ -116,8 +145,14 @@ public partial class MainWindow
             source.Inlines.Add(ResetStatusViewModel.SourceLink());
             panel.Children.Add(source);
         }
-        var close = new System.Windows.Controls.Button { Content = L.T("关闭"), HorizontalAlignment = HorizontalAlignment.Right };
-        close.Click += (_, _) => popup.Close(); panel.Children.Add(close);
+        var actions = new System.Windows.Controls.DockPanel { LastChildFill = false, Margin = new Thickness(0, 7, 0, 0) };
+        var close = new System.Windows.Controls.Button { Content = L.T("关闭") };
+        close.Click += (_, _) => popup.Close();
+        System.Windows.Controls.DockPanel.SetDock(close, System.Windows.Controls.Dock.Right);
+        actions.Children.Add(close);
+        if (openFrenzy is not null)
+            actions.Children.Add(SettingsControls.Action(EnableFrenzyLabel, "flame", openFrenzy, primary: true));
+        panel.Children.Add(actions);
         DialogLayout.Frame(popup, panel);
         popup.Closed += (_, _) => { if (ReferenceEquals(resetPopup, popup)) resetPopup = null; };
         resetPopup = popup;

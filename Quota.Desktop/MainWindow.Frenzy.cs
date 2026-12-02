@@ -55,7 +55,9 @@ public partial class MainWindow
             if (exiting) return;
             // Resolve the rollout we just witnessed before processing a forecast for the next one.
             var completion = feed.LatestGlobalReset is { } reset ? ApplyGlobalResetObservationAsync(reset) : Task.CompletedTask;
-            ApplyResetFeed(feed.Notice, now);
+            if (feed.ForecastAvailable) ApplyResetFeed(feed.Notice, now);
+            else if (feed.LatestGlobalReset is { } observed && promotionalReset?.Id == observed.Id)
+                promotionalReset = null;
             await completion;
         }
         catch (PromotionalResetThrottledException error) when (error.RetryAt > nextResetFeedRead)
@@ -74,11 +76,13 @@ public partial class MainWindow
         lastResetFeedSuccess = now;
         promotionalReset = notice is { IsAnnouncement: true } ? notice : null;
         if (promotionalReset is { Kind: PromotionalResetKind.Global } global) frenzy?.AttachAnnouncement(global);
+        UpdateResetPresentation(now);
         if (notice is not null) NotifyPromotionalReset(notice);
     }
 
     private async Task ApplyGlobalResetObservationAsync(GlobalResetObservation reset)
     {
+        NotifyGlobalResetArrival(reset, DateTimeOffset.UtcNow);
         if (appUpdateState.Phase == "installing" || frenzy is not { } watch) return;
         var landed = watch.ConfirmGlobalReset(reset);
         foreach (var id in landed)

@@ -8,8 +8,8 @@ namespace Quota.Desktop;
 
 public sealed class AccountName : Grid
 {
-    private readonly TextBlock label = new() { FontSize = 11, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
-    private readonly TextBox editor = new() { FontSize = 11, Padding = new Thickness(3, 1, 3, 1), MaxLength = 40, Visibility = Visibility.Collapsed };
+    private readonly TextBlock label = new() { FontSize = 12, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+    private readonly TextBox editor = new() { FontSize = 12, Padding = new Thickness(3, 1, 3, 1), MaxLength = 40, Visibility = Visibility.Collapsed };
     private readonly Button edit;
     private AccountGroupViewModel? editingGroup;
     public AccountName()
