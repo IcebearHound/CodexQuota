@@ -75,6 +75,9 @@ var testRoot = Path.Combine(Path.GetTempPath(), "CodexQuotaTests-" + Guid.NewGui
 Directory.CreateDirectory(testRoot);
 await Test("promotional feed recognizes dated global, banked, and non-announcements", FrenzyRegression.Announcements);
 await Test("a late observation of the previous global reset preserves the next announcement", FrenzyRegression.OverlappingAnnouncements);
+await Test("the feed exposes a missed global rollout separately from the next forecast", FrenzyDeliveryRegression.ForecastAndObservation);
+await Test("frenzy replays live samples when the rollout report arrives late", FrenzyDeliveryRegression.DelayedConfirmation);
+await Test("frenzy never pauses on a public reset without per-account evidence", FrenzyDeliveryRegression.NoUnverifiedPause);
 await Test("frenzy distinguishes natural renewal, banked redemption and staggered delivery", FrenzyRegression.StaggeredRollout);
 await Test("frenzy resumes an exact local chat and never approves server requests automatically", FrenzyRegression.Continuation);
 

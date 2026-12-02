@@ -13,6 +13,9 @@ public sealed record PromotionalReset(string Id, PromotionalResetKind Kind, Date
     public DateTimeOffset WatchUntil => (WindowEnd ?? ExpectedAt ?? AnnouncedAt).AddHours(24);
 }
 
+public sealed record GlobalResetObservation(string Id, DateTimeOffset At);
+public sealed record PromotionalResetFeedState(PromotionalReset? Notice, GlobalResetObservation? LatestGlobalReset);
+
 public sealed class PromotionalResetThrottledException(DateTimeOffset retryAt) : HttpRequestException
 {
     public DateTimeOffset RetryAt { get; } = retryAt;
@@ -23,11 +26,14 @@ public sealed class PromotionalResetFeed(HttpClient http)
     public const string Source = "https://codex-reset.com/";
 
     public async Task<PromotionalReset?> ReadAsync(DateTimeOffset now, CancellationToken token)
+        => (await ReadStateAsync(now, token).ConfigureAwait(false)).Notice;
+
+    public async Task<PromotionalResetFeedState> ReadStateAsync(DateTimeOffset now, CancellationToken token)
     {
         var forecast = ReadDocumentAsync("forecast", token);
         var feed = ReadDocumentAsync("feed", token);
         await Task.WhenAll(forecast, feed).ConfigureAwait(false);
-        return Parse(await forecast.ConfigureAwait(false), await feed.ConfigureAwait(false), now);
+        return ParseState(await forecast.ConfigureAwait(false), await feed.ConfigureAwait(false), now);
     }
 
     private async Task<JsonElement> ReadDocumentAsync(string endpoint, CancellationToken token)
@@ -43,6 +49,9 @@ public sealed class PromotionalResetFeed(HttpClient http)
     }
 
     internal static PromotionalReset? Parse(JsonElement forecast, JsonElement feed, DateTimeOffset now)
+        => ParseState(forecast, feed, now).Notice;
+
+    internal static PromotionalResetFeedState ParseState(JsonElement forecast, JsonElement feed, DateTimeOffset now)
     {
         if (forecast.ValueKind != JsonValueKind.Object || !forecast.TryGetProperty("official_signal", out var signal)
             || feed.ValueKind != JsonValueKind.Object || !feed.TryGetProperty("events", out var events) || events.ValueKind != JsonValueKind.Array)
@@ -70,25 +79,32 @@ public sealed class PromotionalResetFeed(HttpClient http)
 
         var id = signal.Str("tweet_id");
         var rows = events.EnumerateArray().Where(evt => evt.ValueKind == JsonValueKind.Object).ToArray();
+        var lastResetAt = At(forecast, "last_reset_at");
+        GlobalResetObservation? observed = null;
+        if (lastResetAt is { } last && last <= now)
+        {
+            var lastId = rows.FirstOrDefault(evt => evt.Str("id") is { Length: > 0 } && GlobalReset(evt) && Completed(evt)
+                && (At(evt, "observed_at") == last || At(evt, "effective_at") == last)).Str("id");
+            if (lastId is not null) observed = new(lastId, last);
+        }
         var matching = rows.FirstOrDefault(evt => evt.Str("id") == id && id is not null);
+        var signalType = signal.Str("signal_type");
         if (id is { Length: > 0 } && At(signal, "at") is { } announced && announced <= now && SourcePost(signal)
-            && signal.Str("signal_type") is "dated_commitment" or "undated_commitment" or "future_commitment")
+            && (signalType is "dated_commitment" or "undated_commitment" or "future_commitment"
+                || signalType == "promise" && GlobalReset(matching)))
         {
             var (target, end) = Timing(signal, "window");
             var banked = Banked(signal) || Banked(matching);
             // A previous rollout can be recorded after the next one is announced.
             var global = !banked && GlobalReset(matching) && !Completed(matching)
-                && (At(forecast, "last_reset_at") is not { } last || last < announced
-                    || rows.Any(evt => evt.Str("id") is { Length: > 0 } otherId && otherId != id
-                        && GlobalReset(evt) && Completed(evt)
-                        && (At(evt, "observed_at") == last || At(evt, "effective_at") == last)));
+                && (!(lastResetAt >= announced) || observed is { } prior && prior.Id != id);
             var notice = new PromotionalReset(id, banked ? PromotionalResetKind.Banked : PromotionalResetKind.Global, announced, target, end,
                 banked && matching.Str("banked_state") == "available");
-            if ((global || banked) && matching.Bool("preview") != true && now <= notice.WatchUntil) return notice;
+            if ((global || banked) && matching.Bool("preview") != true && now <= notice.WatchUntil) return new(notice, observed);
         }
 
         // A historical grant can trigger a notification, but cannot stand in for a current forecast.
-        return rows.Where(Banked).Where(evt => evt.Str("banked_state") is "announced" or "available"
+        var bankedHistory = rows.Where(Banked).Where(evt => evt.Str("banked_state") is "announced" or "available"
                 || evt.Bool("banked_grant") == true || evt.Str("kind") == "banked_announcement")
             .Where(evt => evt.Bool("preview") != true && (SourcePost(evt)
                 || evt.Str("source") == "observed" && evt.Str("banked_state") == "available"))
@@ -99,5 +115,6 @@ public sealed class PromotionalResetFeed(HttpClient http)
                 return new PromotionalReset(evt.Str("id") ?? "", PromotionalResetKind.Banked, At(evt, "announced_at")!.Value,
                     target, end, evt.Str("banked_state") == "available") { IsAnnouncement = false };
             }).Where(evt => evt.Id.Length != 0).MaxBy(evt => evt.AnnouncedAt);
+        return new(bankedHistory, observed);
     }
 }

@@ -51,9 +51,12 @@ public partial class MainWindow
         {
             resetHttp ??= new(new HttpClientHandler { UseCookies = false, AllowAutoRedirect = false })
             { Timeout = TimeSpan.FromSeconds(12), MaxResponseContentBufferSize = 2_000_000 };
-            var notice = await new PromotionalResetFeed(resetHttp).ReadAsync(now, lifetime.Token);
+            var feed = await new PromotionalResetFeed(resetHttp).ReadStateAsync(now, lifetime.Token);
             if (exiting) return;
-            ApplyResetFeed(notice, now);
+            // Resolve the rollout we just witnessed before processing a forecast for the next one.
+            var completion = feed.LatestGlobalReset is { } reset ? ApplyGlobalResetObservationAsync(reset) : Task.CompletedTask;
+            ApplyResetFeed(feed.Notice, now);
+            await completion;
         }
         catch (PromotionalResetThrottledException error) when (error.RetryAt > nextResetFeedRead)
         {
@@ -74,6 +77,17 @@ public partial class MainWindow
         if (notice is not null) NotifyPromotionalReset(notice);
     }
 
+    private async Task ApplyGlobalResetObservationAsync(GlobalResetObservation reset)
+    {
+        if (appUpdateState.Phase == "installing" || frenzy is not { } watch) return;
+        var landed = watch.ConfirmGlobalReset(reset);
+        foreach (var id in landed)
+            NotifyFrenzyLanding(id, accounts.FirstOrDefault(source => source.Snapshot?.AccountId == id));
+        if (landed.Count == 0) return;
+        UpdateFrenzyPresentation();
+        if (!switching) await CheckFrenzyCompletionAsync(watch);
+    }
+
     private PromotionalReset? RecentPromotion(DateTimeOffset now)
         => now - lastResetFeedSuccess <= TimeSpan.FromMinutes(15) && promotionalReset is { } reset
             && now <= reset.WatchUntil
@@ -92,15 +106,21 @@ public partial class MainWindow
         if (appUpdateState.Phase == "installing" || frenzy is not { } watch || !watch.Contains(reading.AccountId)
             || source.Record.IsCurrent && reading.AccountId != frenzyExpectedCurrent) return;
         if (!watch.Observe(reading)) return;
-        if (reading.AccountId == frenzyExpectedCurrent) nextAutomaticRestart = default;
-        var name = visibleAccounts.FirstOrDefault(group => group.Sources.Contains(source))?.DisplayName ?? source.Name;
-        ShowResetNotice("frenzy/landed/" + reading.AccountId, L.F("{0} · 本机观察到活动重置", "{0} · Local reset observed", name),
-            L.F("额度在自然重置之前恢复。此账号退出本轮轮换。", "Quota recovered before its scheduled refresh. This account leaves the rotation."),
-            "flame", CodexStatusViewModel.SuccessColor);
+        NotifyFrenzyLanding(reading.AccountId!, source);
         UpdateFrenzyPresentation();
         // A final live reading takes priority over unrelated refreshes and continuation.
         // If a restart is in flight, its finally block completes the pause after it returns.
         if (watch.AllAccountsLanded && !switching) _ = CheckFrenzyCompletionAsync(watch);
+    }
+
+    private void NotifyFrenzyLanding(string id, AccountViewModel? source)
+    {
+        if (id == frenzyExpectedCurrent) nextAutomaticRestart = default;
+        var name = source is null ? L.F("参与账号", "Participating account")
+            : visibleAccounts.FirstOrDefault(group => group.Sources.Contains(source))?.DisplayName ?? source.Name;
+        ShowResetNotice("frenzy/landed/" + id, L.F("{0} · 已核实活动重置额度", "{0} · Reset quota verified", name),
+            L.F("额度已恢复或本来就未使用。此账号退出本轮轮换。", "Quota recovered or was already unused. This account leaves the rotation."),
+            "flame", CodexStatusViewModel.SuccessColor);
     }
 
     private void ObserveFrenzyActivity(CodexActivitySnapshot observed)

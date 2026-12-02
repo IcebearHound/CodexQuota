@@ -1,6 +1,9 @@
 using System.Collections;
 using System.Collections.ObjectModel;
+using System.Net;
+using System.Net.Http;
 using System.Reflection;
+using System.Text.Json;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -315,6 +318,39 @@ internal static class FrenzySmoke
             await (Task<bool>)Call("CheckFrenzyCompletionAsync", cohort)!;
             Check(exits == beforeExit + (pause ? 1 : 0), "A confirmed reset requests pause at most once, independent of auto-off");
         }
+        var observationAt = now.AddMinutes(-1);
+        var source = new AccountViewModel(new() { Id = "saved", Name = "fixture" });
+        void Quota(UsageSnapshot reading) => Call("ObserveFrenzyQuota", source, reading);
+        var beforeReset = observationAt.AddSeconds(-15);
+        var afterReset = observationAt.AddSeconds(15);
+        Field("resetHttp").SetValue(main, new HttpClient(new ObservedResetFeed(observationAt)));
+        async Task PollFeed()
+        {
+            Field("nextResetFeedRead").SetValue(main, default(DateTimeOffset));
+            await (Task)Call("ReadPromotionalResetAsync")!;
+        }
+        foreach (var lastReadingBeforeFeed in new[] { false, true })
+        {
+            var delayed = new FrenzyWatch(null, now.AddMinutes(-5), ["a", "b", "c"]);
+            Field("frenzy").SetValue(main, delayed);
+            Field("frenzyAllLanded").SetValue(main, false);
+            Quota(Usage("a", beforeReset, now.AddHours(3), 3));
+            Quota(Usage("a", afterReset, afterReset.AddHours(5), 1));
+            Quota(Usage("b", beforeReset, beforeReset.AddHours(5), 0));
+            Quota(Usage("b", afterReset, afterReset.AddHours(5), 0));
+            Quota(Usage("c", beforeReset, now.AddHours(3), 50));
+            var beforeDelayedExit = exits;
+            var lastReading = Usage("c", afterReset, afterReset.AddHours(5), 0);
+            if (lastReadingBeforeFeed) Quota(lastReading);
+            await PollFeed();
+            Check(delayed.HasLanded("a") && delayed.HasLanded("b") && delayed.AllAccountsLanded == lastReadingBeforeFeed
+                && exits == beforeDelayedExit + (lastReadingBeforeFeed ? 1 : 0),
+                "The public observation replays quota and exits immediately only if every participant is verified");
+            if (!lastReadingBeforeFeed) Quota(lastReading);
+            await PollFeed();
+            Check(exits == beforeDelayedExit + 1 && Field("frenzy").GetValue(main) is null,
+                "The last verified account triggers one desktop exit, even when the reset announcement was missed");
+        }
         Console.WriteLine("PASS separate notification entry points, frenzy shortcut and status, hidden continuation prompt, alert behavior and all-account actions");
 
         object? Call(string name, params object?[] values) => typeof(MainWindow).GetMethod(name, BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(main, values);
@@ -332,6 +368,23 @@ internal static class FrenzySmoke
         AccountId = id, FetchedAt = at,
         Buckets = [new() { LimitId = "codex", Windows = [new() { Kind = "primary", DurationMinutes = 300, UsedPercent = used, ResetsAt = reset.ToUnixTimeSeconds() }] }]
     };
+
+    private sealed class ObservedResetFeed(DateTimeOffset at) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var content = request.RequestUri?.AbsolutePath switch
+            {
+                "/api/forecast" => JsonSerializer.Serialize(new { official_signal = (object?)null, last_reset_at = at }),
+                "/api/feed" => JsonSerializer.Serialize(new
+                {
+                    events = new[] { new { id = "observed", scope = "global", type = "reset", observation_result = "reset_observed", observed_at = at } }
+                }),
+                _ => throw new InvalidOperationException("Unexpected reset feed URL")
+            };
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(content) });
+        }
+    }
     private static FieldInfo Field(string name) => typeof(MainWindow).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!;
     private static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
     private static bool TitleHit(TaskbarFlyout flyout, FrameworkElement content, Button button)
