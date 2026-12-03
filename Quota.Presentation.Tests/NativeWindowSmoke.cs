@@ -322,10 +322,10 @@ internal static class NativeWindowSmoke
         dismiss.Invoke(main, [main, new RoutedEventArgs()]);
         update.Invoke(main, [false, "Fixture placement issue", previous]);
         Check(border.Visibility == Visibility.Collapsed, "dismissed placement errors stay dismissed while retrying");
-        show.Invoke(main, ["Fixture quota issue", false]);
+        show.Invoke(main, ["Fixture quota issue", false, false]);
         update.Invoke(main, [true, "", previous]);
         Check(border.Visibility == Visibility.Visible && notice.Text == "Fixture quota issue", "placement recovery preserves unrelated account guidance");
-        show.Invoke(main, [previous, false]); update.Invoke(main, [true, "", previous]);
+        show.Invoke(main, [previous, false, false]); update.Invoke(main, [true, "", previous]);
         Check(border.Visibility == Visibility.Collapsed, "placement recovery clears its own notice");
         Console.WriteLine("PASS placement notices clear on recovery and preserve dismissals and unrelated guidance");
     }

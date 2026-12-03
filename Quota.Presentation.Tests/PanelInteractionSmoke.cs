@@ -26,9 +26,13 @@ internal static class PanelInteractionSmoke
             L.Apply(language);
             var menu = (ContextMenu)menuFactory.Invoke(main, null)!;
             var entries = menu.Items.OfType<MenuItem>().ToArray();
-            Check(entries.All(entry => entry.Header is Grid header && header.Children.OfType<AppIcon>().Any()), "taskbar and tray menu entries share icons and labels");
-            Check(entries.Any(entry => AutomationProperties.GetName(entry) == L.T("通知")) &&
-                entries.Any(entry => AutomationProperties.GetName(entry) == L.F("开启狂暴模式", "Enable frenzy mode")), "both menus expose independent notification and frenzy actions");
+            var notifications = entries.Single(entry => AutomationProperties.GetName(entry) == L.T("通知中心"));
+            Check(notifications.Header is Grid notificationHeader && notificationHeader.Children.OfType<NotificationGlyph>().Any(),
+                "the shared notification center action uses the unread glyph");
+            Check(entries.Where(entry => entry != notifications).All(entry => entry.Header is Grid header && header.Children.OfType<AppIcon>().Any()),
+                "other shared menu entries use standard icons");
+            Check(entries.Any(entry => AutomationProperties.GetName(entry) == L.F("开启狂暴模式", "Enable frenzy mode")),
+                "both menus expose a separate frenzy action");
             Check(entries.Any(entry => AutomationProperties.GetName(entry) == L.F("异常会话", "Session issues")), "both menus expose the localized issue list");
             menu.PlacementTarget = main; menu.IsOpen = true;
             await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);

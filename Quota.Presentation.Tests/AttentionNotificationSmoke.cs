@@ -4,6 +4,7 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
@@ -44,7 +45,8 @@ internal static class AttentionNotificationSmoke
             Check(SendMessage(new WindowInteropHelper(notification).Handle, 0x0021, 0, 0) == 3, "notification mouse interaction uses MA_NOACTIVATE");
             Capture("notification-input-light");
 
-            Descendants<Button>(notification).Single().RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Descendants<Button>(notification).Single(button => button.IsVisible && AutomationProperties.GetName(button) == L.T("关闭"))
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Update(new(CodexActivityKind.NeedsInput, Waiting: 1, AttentionToken: "first"));
             Check(!notification.IsVisible, "dismissed input notifications stay dismissed during polling");
             Update(new(CodexActivityKind.NeedsInput, Waiting: 1, AttentionToken: "second"));
