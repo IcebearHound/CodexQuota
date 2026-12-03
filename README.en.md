@@ -4,7 +4,7 @@
 
 Monitor Codex account quotas, reset timers and session issues from one Windows app. Connect accounts with **one-click CC Switch import** or **native Codex sign-in**.
 
-**[Download 4.7.0](https://github.com/IcebearHound/CodexQuota/releases/tag/v4.7.0)** · [Quick start](#quick-start) · [Changelog](CHANGELOG.md)
+**[Download 4.8.0](https://github.com/IcebearHound/CodexQuota/releases/tag/v4.8.0)** · [Quick start](#quick-start) · [Changelog](CHANGELOG.md)
 
 ## Recent highlights
 
