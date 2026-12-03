@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using Quota.Core;
 
 namespace Quota.Desktop;
 
@@ -10,36 +11,28 @@ public partial class MainWindow
     private void ShowCodexHealth()
     {
         if (codexHealthWindow is { } open) { open.Activate(); return; }
-        var window = new CodexHealthWindow(AccountDialogOwner, demo, settings.CodexProxyMode,
-            settings.CodexProxyAddress, () => settings.CodexPath, SaveProxy, SaveExecutable, lifetime.Token) { Topmost = Topmost };
+        var window = new CodexHealthWindow(AccountDialogOwner, demo, ConnectionPreferences, SaveConnectionPreferences,
+            lifetime.Token) { Topmost = Topmost };
         codexHealthWindow = window;
         window.Closed += (_, _) => codexHealthWindow = null;
         window.Show();
     }
 
-    private string? SaveProxy(string mode, string? address)
-    {
-        var previous = (settings.CodexProxyMode, settings.CodexProxyAddress);
-        return ChangeConnectionSettings(
-            () => (settings.CodexProxyMode, settings.CodexProxyAddress) = (mode, address),
-            () => (settings.CodexProxyMode, settings.CodexProxyAddress) = previous);
-    }
+    private CodexConnectionPreferences ConnectionPreferences() => new(settings.CodexProxyMode, settings.CodexProxyAddress, settings.CodexPath);
 
-    private string? SaveExecutable(string path)
-    {
-        var previous = settings.CodexPath;
-        return ChangeConnectionSettings(() => settings.CodexPath = path, () => settings.CodexPath = previous);
-    }
-
-    private string? ChangeConnectionSettings(Action apply, Action restore)
+    private string? SaveConnectionPreferences(CodexConnectionPreferences expected, CodexConnectionPreferences desired)
     {
         if (switching || loggingIn || appUpdateState.Phase == "installing")
             return L.F("请等当前登录、切换或安装结束后再保存。", "Finish the current sign-in, switch, or installation before saving.");
-        apply();
+        if (ConnectionPreferences() != expected)
+            return L.F("连接设置已在别处修改。请重新扫描后再修复。", "Connection settings changed elsewhere. Scan again before repairing.");
+        void Set(CodexConnectionPreferences value) => (settings.CodexProxyMode, settings.CodexProxyAddress, settings.CodexPath)
+            = (value.Mode, value.Address, value.Executable);
+        Set(desired);
         try { store.SaveSettings(settings); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            restore();
+            Set(expected);
             return L.F("未能保存。请检查 CodexQuota 数据目录的写入权限。", "Could not save. Check write access to the CodexQuota data folder.");
         }
         connectionRetryPending = true;

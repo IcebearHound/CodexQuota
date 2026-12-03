@@ -41,7 +41,7 @@ public static class CodexSidebarGroupSync
         }
     }
 
-    private static bool DesktopIsRunning()
+    internal static bool DesktopIsRunning()
     {
         // The current Windows desktop (including its helper processes) is ChatGPT.exe.
         // Its global-state store is cached in memory. Never write while it is open.

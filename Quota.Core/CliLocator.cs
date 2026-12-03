@@ -6,9 +6,13 @@ namespace Quota.Core;
 
 public static class CliLocator
 {
-    public static string? Find(string? preferred = null)
+    public static string? Find(string? preferred = null) => Find(preferred, null);
+    internal static string? FindAlternative(string? current) => Find(null, current);
+
+    private static string? Find(string? preferred, string? exclude)
     {
-        var explicitPath = ValidPath(preferred) ?? ValidPath(Environment.GetEnvironmentVariable("CODEX_CLI_PATH"));
+        string? Candidate(string? value) => ValidPath(value) is { } path && !string.Equals(path, exclude, StringComparison.OrdinalIgnoreCase) ? path : null;
+        var explicitPath = Candidate(preferred) ?? Candidate(Environment.GetEnvironmentVariable("CODEX_CLI_PATH"));
         if (explicitPath is not null) return explicitPath;
 
         // A running desktop app has the current package version even if this process inherited an old PATH.
@@ -24,7 +28,7 @@ public static class CliLocator
                         var directory = Path.GetDirectoryName(executable);
                         if (directory is null) continue;
                         var candidate = processName == "codex" ? executable : Path.Combine(directory, "resources", "codex.exe");
-                        if (ValidPath(candidate) is { } found) return found;
+                        if (Candidate(candidate) is { } found) return found;
                     }
                     catch (Exception error) when (error is System.ComponentModel.Win32Exception or InvalidOperationException) { }
                 }
@@ -34,7 +38,7 @@ public static class CliLocator
         if (OperatingSystem.IsWindows())
         {
             foreach (var package in InstalledPackagePaths())
-                if (ValidPath(Path.Combine(package, "app", "resources", "codex.exe")) is { } found) return found;
+                if (Candidate(Path.Combine(package, "app", "resources", "codex.exe")) is { } found) return found;
         }
 
         var paths = new List<string?> { Environment.GetEnvironmentVariable("PATH") };
@@ -45,7 +49,7 @@ public static class CliLocator
         }
         foreach (var directory in paths.SelectMany(path => (path ?? "").Split(Path.PathSeparator)).Where(path => !string.IsNullOrWhiteSpace(path)).Distinct(StringComparer.OrdinalIgnoreCase))
         {
-            try { if (ValidPath(Path.Combine(Environment.ExpandEnvironmentVariables(directory.Trim().Trim('"')), "codex.exe")) is { } found) return found; }
+            try { if (Candidate(Path.Combine(Environment.ExpandEnvironmentVariables(directory.Trim().Trim('"')), "codex.exe")) is { } found) return found; }
             catch (ArgumentException) { }
         }
         return null;

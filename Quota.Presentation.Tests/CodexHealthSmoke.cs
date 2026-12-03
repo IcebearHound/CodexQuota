@@ -1,6 +1,4 @@
 using System.IO;
-using System.Net;
-using System.Net.Sockets;
 using System.Reflection;
 using System.Windows;
 using System.Windows.Automation;
@@ -9,6 +7,7 @@ using System.Windows.Media;
 using System.Windows.Threading;
 using Quota.Core;
 using Quota.Desktop;
+using static Quota.Core.CodexDiagnosticCode;
 
 internal static class CodexHealthSmoke
 {
@@ -21,89 +20,108 @@ internal static class CodexHealthSmoke
         var preferences = Application.Current.Windows.OfType<Window>().Single(window => window.Title == "Settings");
         Click(Button(preferences, "Proxy & workspace"));
         var demoWindow = Application.Current.Windows.OfType<CodexHealthWindow>().Single();
-        Check(!Button(demoWindow, "Run checks").IsEnabled, "Settings open the diagnostics, which do not probe in demo mode.");
-        demoWindow.Close();
-        preferences.Close();
+        Check(!Button(demoWindow, "Start scan").IsEnabled, "Demo does not probe a real account.");
+        demoWindow.Close(); preferences.Close();
 
-        var fixtureIndex = Array.IndexOf(args, "--fake-cli");
-        var fake = args[fixtureIndex + 1];
         var previewIndex = Array.IndexOf(args, "--preview-dir");
         var output = previewIndex >= 0 ? args[previewIndex + 1] : null;
         if (output is not null) Directory.CreateDirectory(output);
         var home = Directory.CreateDirectory(Path.Combine(store.Root, "diagnostic-home")).FullName;
-        var workspace = Directory.CreateDirectory(Path.Combine(home, "Moved project")).FullName;
+        var missing = Path.Combine(home, "Moved project");
+        var fake = Path.Combine(home, "verified-codex.exe");
         var previousHome = Environment.GetEnvironmentVariable("CODEX_HOME");
-        var previousCli = Environment.GetEnvironmentVariable("CODEX_CLI_PATH");
-        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(35));
-        using var proxy = new TcpListener(IPAddress.Loopback, 0);
-        proxy.Start();
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(42));
+        var initial = new CodexConnectionPreferences("manual", "http://127.0.0.1:7890", Path.Combine(home, "old-codex.exe"));
+        var settings = initial;
+        var network = 0;
+        var automatic = 0;
+        var writes = 0;
+        var intermittent = true;
         try
         {
             Environment.SetEnvironmentVariable("CODEX_HOME", home);
-            Environment.SetEnvironmentVariable("CODEX_CLI_PATH", fake);
-            File.WriteAllText(Path.Combine(home, ".quota-test-scenario"), "workspace-routing-error");
-            var missingCli = Path.Combine(home, "missing.exe");
-            var preferencesModel = store.LoadSettings();
-            preferencesModel.CodexPath = missingCli;
-            var window = new CodexHealthWindow(main, false, "automatic", null, () => preferencesModel.CodexPath,
-                (mode, address) => { preferencesModel.CodexProxyMode = mode; preferencesModel.CodexProxyAddress = address; store.SaveSettings(preferencesModel); return null; },
-                path => { preferencesModel.CodexPath = path; store.SaveSettings(preferencesModel); return null; }, deadline.Token,
-                () => new(new(false, false, true, false), false, NetworkFileState.Read, null, [new("auth.openai.com", "127.0.0.1", 3)],
+            var workflow = new CodexHealthWorkflow(async (route, token) =>
+                {
+                    await Task.Delay(250, token);
+                    Interlocked.Increment(ref network);
+                    var isAuto = route.Mode == CodexProxyMode.Automatic;
+                    var passes = isAuto && (Interlocked.Increment(ref automatic) % 2 != 0 || !intermittent);
+                    return [new("auth.openai.com", passes ? Ok : ProxyAuthentication, passes ? 200 : 407),
+                        new("chatgpt.com", passes ? Ok : ProxyAuthentication, passes ? 401 : 407)];
+                },
+                (cli, _, _, route, _) => Task.FromResult(new CodexServerCheck(cli, Ok, Ok,
+                    route.Mode == CodexProxyMode.Automatic ? Ok : WorkspaceRouting, NotChecked)
+                    { NativeProjects = [new(missing, PathMissing)] }),
+                _ => fake, _ => null,
+                _ => new(new(false, false, true, false), true, NetworkFileState.Read, null, [new("auth.openai.com", "127.0.0.1", 3)],
                     true, [new("HTTPS_PROXY", true, true, false, true)], NetworkFileState.Read, ["SSL_CERT_FILE"]));
+            CodexHealthWindow Open() => new(main, false, () => settings, (expected, replacement) =>
+            {
+                Check(settings == expected, "A repair must not overwrite a different settings snapshot.");
+                settings = replacement;
+                var saved = store.LoadSettings();
+                (saved.CodexProxyMode, saved.CodexProxyAddress, saved.CodexPath) = (settings.Mode, settings.Address, settings.Executable);
+                store.SaveSettings(saved);
+                writes++;
+                return null;
+            }, deadline.Token, workflow);
+
+            var window = Open();
             window.Show();
-            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
-            Find<RadioButton>(window, "Manual proxy").IsChecked = true;
+            await Settle(window);
+            Check(!Button(window, "Repair automatically").IsEnabled, "No repair is available before scanning.");
+            await Capture(window, "health-ready-en");
+            Click(Button(window, "Scan settings"));
             var input = Find<TextBox>(window, "Proxy address");
             input.Text = "http://user:password@127.0.0.1:7890";
-            Check(!Button(window, "Save proxy").IsEnabled && !Button(window, "Run checks").IsEnabled, "Credential-bearing proxy addresses cannot be used or saved.");
-            Check(Button(window, "Inspect local network settings").IsEnabled, "Invalid input does not prevent a read-only network audit.");
-            Click(Button(window, "Inspect local network settings"));
-            await WaitFor(() => HasText(window, "Network environment variables") && HasText(window, "auth.openai.com → 127.0.0.1")
-                && HasText(window, "process differs from saved Windows settings") && HasText(window, "SSL_CERT_FILE"), deadline.Token);
-            Check(!proxy.Pending(), "The offline audit does not send any network probes.");
-            if (output is not null) ProductScreenshotSmoke.Capture(window, output, "codex-health-system-audit.png");
-
-            input.Text = $"http://127.0.0.1:{((IPEndPoint)proxy.LocalEndpoint).Port}";
-            window.SelectFolder(workspace);
-            Descendants<ScrollViewer>(window).First().ScrollToTop();
-            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
-            if (output is not null) ProductScreenshotSmoke.Capture(window, output, "codex-health-setup.png");
-            var server = Task.WhenAll(RejectAsync(proxy, deadline.Token), RejectAsync(proxy, deadline.Token));
-            Click(Button(window, "Run checks"));
-            await server;
-            await WaitFor(() => HasText(window, "requires authentication") && HasText(window, "Could not load the selected ChatGPT workspace")
-                && HasText(window, "Selected folder's Codex configuration") && HasText(window, "Windows system proxy"), deadline.Token);
-            Check(store.LoadSettings().ReadCodexProxy() == CodexProxy.Automatic, "Testing a draft does not save it.");
-            if (output is not null) ProductScreenshotSmoke.Capture(window, output, "codex-health-results.png");
-            Click(Button(window, "Use verified Codex executable"));
-            Check(store.LoadSettings().CodexPath == fake, "The verified executable replaces the stale selection.");
-            Click(Button(window, "Save proxy"));
-            Check(store.LoadSettings().ReadCodexProxy()?.Mode == CodexProxyMode.Manual, "Saving persists the route only on explicit action.");
-            Check(Button(window, "Copy verified folder to re-add").IsEnabled, "A readable project is available to re-add without rewriting the index.");
+            Check(!Button(window, "Save proxy").IsEnabled, "Credentials are not accepted in the proxy address.");
+            Click(Button(window, "Local checks only"));
+            await WaitFor(() => HasText(window, "auth.openai.com → 127.0.0.1") && HasText(window, "process differs from saved Windows settings"));
+            Check(network == 0 && !Button(window, "Repair automatically").IsEnabled, "Local-only scan sends no probes and cannot apply changes.");
+            input.Text = initial.Address;
+            Click(Button(window, "Scan settings"));
+            Click(Button(window, "Start scan"));
+            await WaitFor(() => HasText(window, "HTTP 407") && HasText(window, "workspace or sign-in") && Button(window, "Repair automatically").IsEnabled);
+            Check(Button(window, "Relink folder").IsEnabled && writes == 0, "Found issues include a workspace location action; scan made no changes.");
+            await Capture(window, "health-issues-en");
+            Click(Button(window, "Repair automatically"));
+            await WaitFor(() => HasText(window, "candidate failed verification"));
+            Check(settings == initial && writes == 0, "An intermittent replacement is not saved.");
+            intermittent = false;
+            Click(Button(window, "Repair automatically"));
+            await WaitFor(() => HasText(window, "Repaired and verified") && Button(window, "Undo").IsEnabled);
+            Check(settings.Mode == "automatic" && settings.Executable == fake && writes == 1, "One click persistently repaired both settings.");
+            Check(!HasText(window, "HTTP 407") && !Button(window, "Repair automatically").IsEnabled
+                && Button(window, "Relink folder").IsEnabled, "The new scan clears fixed issues and leaves the unresolved folder.");
+            await Capture(window, "health-repaired-en");
+            Click(Button(window, "Undo"));
+            await WaitFor(() => HasText(window, "Restored the CodexQuota settings"));
+            Check(settings == initial && writes == 2 && store.LoadSettings().CodexPath == initial.Executable, "Undo restores the prior settings.");
             window.Close();
-            Console.WriteLine("PASS proxy editor, read-only audit, proxy 407, workspace routing error, selected folder config, and verified executable repair");
+
+            L.Apply("zh-CN"); ThemeService.ApplyAppearance("light", "ocean", "solid");
+            var localized = Open(); localized.Show(); await Settle(localized);
+            Click(Button(localized, "开始扫描"));
+            await WaitFor(() => HasText(localized, "连接未通过检查") && Button(localized, "一键修复").IsEnabled);
+            await Capture(localized, "health-issues-zh");
+            localized.Close();
+            Console.WriteLine("PASS diagnostics UI: offline audit, scan, issue list, failed verification, one-click repair and undo");
         }
-        finally
+        finally { Environment.SetEnvironmentVariable("CODEX_HOME", previousHome); }
+
+        async Task WaitFor(Func<bool> test)
         {
-            Environment.SetEnvironmentVariable("CODEX_HOME", previousHome);
-            Environment.SetEnvironmentVariable("CODEX_CLI_PATH", previousCli);
+            while (!test()) await Task.Delay(25, deadline.Token);
+        }
+        async Task Capture(Window window, string file)
+        {
+            if (output is null) return;
+            await Task.Delay(220, deadline.Token); await Settle(window);
+            ProductScreenshotSmoke.Capture(window, output, file + ".png");
         }
     }
 
-    private static async Task RejectAsync(TcpListener listener, CancellationToken token)
-    {
-        using var socket = await listener.AcceptTcpClientAsync(token);
-        using var stream = socket.GetStream();
-        using var reader = new StreamReader(stream, leaveOpen: true);
-        while (await reader.ReadLineAsync(token) is { Length: > 0 }) { }
-        await stream.WriteAsync("HTTP/1.1 407 Proxy Authentication Required\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"u8.ToArray(), token);
-    }
-
-    private static async Task WaitFor(Func<bool> test, CancellationToken token)
-    {
-        while (!test()) await Task.Delay(25, token);
-    }
-
+    private static async Task Settle(Window window) { await Dispatcher.Yield(DispatcherPriority.ApplicationIdle); window.UpdateLayout(); }
     private static bool HasText(Window root, string text) => Descendants<TextBlock>(root).Any(block => block.Text.Contains(text, StringComparison.Ordinal));
     private static Button Button(Window root, string label) => Find<Button>(root, label);
     private static T Find<T>(Window root, string label) where T : DependencyObject

@@ -17,7 +17,11 @@ public sealed record CodexFolderCheck(string Path, CodexDiagnosticCode Code);
 public sealed record CodexLocalCheck(CodexDiagnosticCode Home, CodexDiagnosticCode Catalog, CodexFolderCheck? Selected,
     IReadOnlyList<CodexFolderCheck> Projects, bool MoreProjects = false);
 public sealed record CodexServerCheck(string? Executable, CodexDiagnosticCode Startup, CodexDiagnosticCode Config,
-    CodexDiagnosticCode Account, CodexDiagnosticCode ProjectConfig);
+    CodexDiagnosticCode Account, CodexDiagnosticCode ProjectConfig)
+{
+    public IReadOnlyList<CodexFolderCheck>? NativeProjects { get; init; }
+    public bool MoreNativeProjects { get; init; }
+}
 
 public static class CodexHealth
 {
@@ -178,12 +182,13 @@ public static class CodexHealth
         try
         {
             await using var client = new CodexClient(cli, null, null, false, proxy, diagnoseStartup: true, codexHome: home);
-            return await ReadServerAsync(client, result, project, token).ConfigureAwait(false);
+            return await ReadServerAsync(client, result, project, token, readProjects: true).ConfigureAwait(false);
         }
         catch (CodexException e) { return result with { Startup = e.Diagnostic }; }
     }
 
-    internal static async Task<CodexServerCheck> ReadServerAsync(CodexClient client, CodexServerCheck result, string? project, CancellationToken token)
+    internal static async Task<CodexServerCheck> ReadServerAsync(CodexClient client, CodexServerCheck result, string? project, CancellationToken token,
+        bool readProjects = false)
     {
         var startup = await CheckStepAsync(async ct => { await client.InitializeAsync(ct, experimentalApi: true).ConfigureAwait(false); return CodexDiagnosticCode.Ok; }, token).ConfigureAwait(false);
         if (startup != CodexDiagnosticCode.Ok) return result with { Startup = startup };
@@ -195,6 +200,7 @@ public static class CodexHealth
                     ? CodexDiagnosticCode.Ok : CodexDiagnosticCode.Unclassified;
             }, token).ConfigureAwait(false);
         var config = ReadConfig(null);
+        var native = readProjects ? ReadNativeProjectsAsync(client, token) : Task.FromResult<(CodexFolderCheck[]?, bool)>((null, false));
         // These are read-only RPCs: no turn, token refresh request, trust change, or workspace write.
         var account = CheckStepAsync(async ct =>
         {
@@ -212,7 +218,35 @@ public static class CodexHealth
         var configResult = await config.ConfigureAwait(false);
         var projectResult = configResult == CodexDiagnosticCode.Ok && project is not null
             ? await ReadConfig(project).ConfigureAwait(false) : CodexDiagnosticCode.NotChecked;
-        return result with { Startup = startup, Config = configResult, Account = await account.ConfigureAwait(false), ProjectConfig = projectResult };
+        var (folders, more) = await native.ConfigureAwait(false);
+        return result with { Startup = startup, Config = configResult, Account = await account.ConfigureAwait(false), ProjectConfig = projectResult,
+            NativeProjects = folders, MoreNativeProjects = more };
+    }
+
+    private static async Task<(CodexFolderCheck[]?, bool)> ReadNativeProjectsAsync(CodexClient client, CancellationToken token)
+    {
+        JsonElement data;
+        try { data = await client.RequestAsync("project/list", new { limit = ProjectLimit }, token, Deadline).ConfigureAwait(false); }
+        catch (CodexException) { return (null, false); } // Older and desktop-only registries are still checked by the local scan.
+        if (data.ValueKind != JsonValueKind.Object || !data.TryGetProperty("data", out var projects) || projects.ValueKind != JsonValueKind.Array)
+            return (null, false);
+        var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var entry in projects.EnumerateArray())
+        {
+            if (!CodexProjectRepair.TryReadRoots(entry, out var roots)) return (null, false);
+            foreach (var root in roots) paths.Add(root);
+            if (paths.Count > ProjectLimit) break;
+        }
+        return await WithFileDeadlineAsync(ct =>
+        {
+            var checkedPaths = new List<CodexFolderCheck>();
+            foreach (var root in paths.Take(ProjectLimit))
+            {
+                ct.ThrowIfCancellationRequested();
+                checkedPaths.Add(new(root, CheckFolder(root)));
+            }
+            return (checkedPaths.ToArray(), paths.Count > ProjectLimit || data.Str("nextCursor") is not null);
+        }, ((CodexFolderCheck[]?)null, false), token).ConfigureAwait(false);
     }
 
     private static async Task<CodexDiagnosticCode> CheckStepAsync(Func<CancellationToken, Task<CodexDiagnosticCode>> run, CancellationToken token)

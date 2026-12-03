@@ -122,9 +122,10 @@ After a network or Windows system proxy change, accounts that are not synced ret
 
 If Codex cannot connect or a workspace will not open, choose **Proxy & workspace** from the tray menu or **Settings → General**:
 
-- **Proxy**: Automatic preserves Codex's existing behavior. You can also choose Direct or enter an HTTP, HTTPS, or SOCKS5 proxy, such as `http://127.0.0.1:7890`. Test the draft before saving. This setting applies to the checks and to new Codex processes started by CodexQuota, not to Windows or running Codex sessions.
-- **Inspect local network settings**: Read Windows manual proxy, PAC, auto-detect and static WinHTTP settings offline. See relevant hosts mappings and the names of network variables in the process, user, system and `CODEX_HOME/.env` scopes. If `.env` may override an explicit route, review the file or use Automatic.
-- **Run checks**: Check official HTTPS endpoints, Codex startup, the current ChatGPT workspace, and registered local folders separately. For a moved project, verify and copy the new folder path, then re-add it in Codex. If a different executable passes startup, you can save that path. The checks do not edit the hosts file, system proxy, environment, or Codex project index.
+- **Start scan**: Check official HTTPS endpoints, Codex startup, the current ChatGPT workspace, and local projects. Issues eligible for repair appear first; open **Full scan report** for individual results.
+- **Repair automatically**: Retry transient failures, test an automatic route when an explicit proxy setting fails, or find a working executable when the saved one is stale. Changes must pass verification before they are saved and can be undone in the same window. Windows proxy, hosts, and environment settings are not edited.
+- **Relink folder**: Choose the new location of a moved project. If Codex App Server exposes one matching single-folder project and the new folder passes the configuration check, CodexQuota updates the registration and reads it back. Save your work and quit Codex Desktop first. If there is no match, add the new folder in Codex. This does not move files or change existing chats' working directories.
+- **Local checks only**: Inspect manual proxy, PAC, auto-detect, WinHTTP, hosts mappings, and the names of network variables in the process, user, system and `CODEX_HOME/.env` scopes without going online. To test a draft Direct, HTTP, HTTPS, or SOCKS5 route, open **Scan settings**.
 
 Two rates appear beside the status heartbeat by default. Turn either off in the guide’s **Quota monitoring** chapter or **Settings → Quota monitoring**:
 

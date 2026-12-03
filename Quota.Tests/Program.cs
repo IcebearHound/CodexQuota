@@ -78,6 +78,9 @@ await Test("probes distinguish proxy authentication, DNS, TLS, timeout, and endp
 await Test("network audit distinguishes saved env, live env, and hosts aliases without exposing secrets", CodexHealthRegression.Audit);
 await Test("local projects identify moved folders and invalid catalogs without writing the index", () => CodexHealthRegression.Projects(testRoot));
 await Test("workspace checks distinguish project config and account routing", () => CodexHealthRegression.Server(testRoot));
+await Test("one-click repair verifies the replacement route and executable before recommending settings", () => CodexRepairRegression.Connection(testRoot));
+await Test("repair never changes proxy on blocked or unverified connections", () => CodexRepairRegression.RefuseUnsafeRoute(testRoot));
+await Test("project relink changes only the verified single-root registration and reads back the result", () => CodexRepairRegression.Project(testRoot));
 await Test("promotional feed recognizes dated global, banked, and non-announcements", FrenzyRegression.Announcements);
 await Test("a late observation of the previous global reset preserves the next announcement", FrenzyRegression.OverlappingAnnouncements);
 await Test("the feed exposes a missed global rollout separately from the next forecast", FrenzyDeliveryRegression.ForecastAndObservation);
