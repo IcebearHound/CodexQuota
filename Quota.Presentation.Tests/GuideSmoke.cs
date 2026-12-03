@@ -50,7 +50,8 @@ internal static class GuideSmoke
                 StatisticsSmoke.PrepareBackups(store, currentHome);
             }
         }
-        if (args.Contains("--reconnect-smoke"))
+        var weatherWidgets = args.Contains("--weather-widgets-smoke");
+        if (args.Contains("--reconnect-smoke") || weatherWidgets && !demo)
         {
             if (demo) throw new ArgumentException("Reconnect checks require the fake CLI.");
             var currentHome = Path.Combine(dataDirectory, "current-home");
@@ -64,7 +65,7 @@ internal static class GuideSmoke
             Language = args.Contains("--screenshots") || args.Contains("--account-hover") ? "zh-CN" : "en", Theme = "dark",
             DesktopWidgetEnabled = false, TaskbarWidgetEnabled = false, Topmost = args.Contains("--visibility-smoke"),
             Material = args.Contains("--visibility-smoke") ? "glass" : "solid",
-            AutoCheckUpdates = !weeklyCycle && !args.Contains("--update-prompt") && !args.Contains("--installed-guide") && !args.Contains("--reconnect-smoke") && !args.Contains("--switching") && !args.Contains("--settings-smoke") && !args.Contains("--statistics-smoke"),
+            AutoCheckUpdates = !weeklyCycle && !weatherWidgets && !args.Contains("--update-prompt") && !args.Contains("--installed-guide") && !args.Contains("--reconnect-smoke") && !args.Contains("--switching") && !args.Contains("--settings-smoke") && !args.Contains("--statistics-smoke"),
             NotifyLowQuota = false, NotifyExhausted = false, NotifyReset = false, NotifyCardExpiry = false,
             CodexPath = demo ? null : Path.GetFullPath(args[fakeIndex + 1])
         });
@@ -99,6 +100,7 @@ internal static class GuideSmoke
                     else if (args.Contains("--appearance-smoke")) await AppearanceSmoke.Run((MainWindow)app.MainWindow, args);
                     else if (args.Contains("--account-hover") && demo) { guide.Dismiss(); await AccountHoverSmoke.Run((MainWindow)app.MainWindow, args); }
                     else if (args.Contains("--taskbar-quota-smoke") && demo) { guide.Dismiss(); await TaskbarQuotaSmoke.Run((MainWindow)app.MainWindow); }
+                    else if (weatherWidgets) await WeatherWidgetsSmoke.Run(guide, (MainWindow)app.MainWindow, args);
                     else if (args.Contains("--settings-smoke") && demo) await SettingsSmoke.Run(guide, (MainWindow)app.MainWindow, store, args);
                     else if (args.Contains("--ui-polish")) await UiPolishSmoke.Run((MainWindow)app.MainWindow);
                     else if (args.Contains("--taskbar-colors")) NativeWindowSmoke.CheckTaskbarPolling((MainWindow)app.MainWindow);

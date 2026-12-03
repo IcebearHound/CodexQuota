@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Text.Json;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Threading;
 
@@ -17,8 +18,32 @@ public partial class MainWindow
     private bool taskbarFailureShown;
     private DateTime? taskbarHiddenSince;
     private string? lastTaskbarState;
+    internal event Action? WindowsWidgetsChanged;
+    internal bool PreviewWindowsWidgets { get; private set; }
+    internal bool ChangingWindowsWidgets { get; private set; }
+    internal (bool Visible, WindowsTaskbarSettings.ChangeResult Result)? LastWindowsWidgetsChange { get; private set; }
     internal void OpenTaskbarSettings() => ShowSettingsPage("小组件");
     internal void ShowWidgetAccounts() => taskbarWidget?.ShowAccounts();
+    internal async Task SetWindowsWidgetsVisibleAsync(bool visible)
+    {
+        if (demo)
+        {
+            PreviewWindowsWidgets = visible;
+            WindowsWidgetsChanged?.Invoke();
+            return;
+        }
+        if (ChangingWindowsWidgets) return;
+        ChangingWindowsWidgets = true;
+        WindowsWidgetsChanged?.Invoke();
+        try { LastWindowsWidgetsChange = (visible, await WindowsTaskbarSettings.SetWidgetsVisibleAsync(visible)); }
+        finally
+        {
+            ChangingWindowsWidgets = false;
+            taskbarWidget?.RefreshPlacement();
+            WindowsWidgetsChanged?.Invoke();
+        }
+    }
+
     internal void SetTaskbarLayout(bool statusBar)
     {
         settings.DetailedTaskbar = statusBar;
