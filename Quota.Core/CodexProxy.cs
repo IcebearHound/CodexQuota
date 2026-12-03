@@ -27,10 +27,19 @@ public sealed record CodexProxy(CodexProxyMode Mode, Uri? Address)
         return new(CodexProxyMode.Manual, uri);
     }
 
-    // Do not modify the parent environment, user proxy, Codex desktop, or the OAuth browser.
+    // App-server options are scoped to the process CodexQuota starts.
     internal void Apply(ProcessStartInfo start, string? home = null)
     {
         if (Mode == CodexProxyMode.Automatic) return;
+        ApplyEnvironment(start, home);
+        // In newer Codex versions platform/PAC settings otherwise take precedence over the environment.
+        start.ArgumentList.Add("-c");
+        start.ArgumentList.Add("features.respect_system_proxy=false");
+    }
+
+    // Also used by the explicit desktop launcher; Electron does not accept Codex CLI flags.
+    internal void ApplyEnvironment(ProcessStartInfo start, string? home)
+    {
         (NetworkFileState state, IReadOnlyList<string> names) inspection;
         try { inspection = CodexNetworkAudit.InspectDotEnv(home ?? AccountSwitcher.CurrentHome); }
         catch (Exception error) when (error is ArgumentException or NotSupportedException or IOException)
@@ -44,9 +53,6 @@ public sealed record CodexProxy(CodexProxyMode Mode, Uri? Address)
             start.Environment.Remove(key);
             start.Environment.Remove(key.ToLowerInvariant());
         }
-        // In newer Codex versions platform/PAC settings otherwise take precedence over the environment.
-        start.ArgumentList.Add("-c");
-        start.ArgumentList.Add("features.respect_system_proxy=false");
         start.Environment["NO_PROXY"] = Mode == CodexProxyMode.Direct ? "*" : "localhost,127.0.0.1,::1";
         if (Mode == CodexProxyMode.Manual)
             foreach (var key in CodexNetworkAudit.ProxyVariables.Where(key => key != "NO_PROXY"))

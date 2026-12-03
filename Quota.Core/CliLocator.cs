@@ -9,6 +9,11 @@ public static class CliLocator
     public static string? Find(string? preferred = null) => Find(preferred, null);
     internal static string? FindAlternative(string? current) => Find(null, current);
 
+    public static string? FindInstalledDesktop() => OperatingSystem.IsWindows()
+        ? InstalledPackagePaths().SelectMany(package => new[] { "ChatGPT.exe", "Codex.exe" }
+            .Select(name => Path.Combine(package, "app", name))).FirstOrDefault(File.Exists)
+        : null;
+
     private static string? Find(string? preferred, string? exclude)
     {
         string? Candidate(string? value) => ValidPath(value) is { } path && !string.Equals(path, exclude, StringComparison.OrdinalIgnoreCase) ? path : null;

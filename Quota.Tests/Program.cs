@@ -74,6 +74,8 @@ CodexClient Client(string mode = "normal", string? profile = null) => new(Enviro
 var testRoot = Path.Combine(Path.GetTempPath(), "CodexQuotaTests-" + Guid.NewGuid().ToString("N"));
 Directory.CreateDirectory(testRoot);
 await Test("proxy launch options are isolated and an overriding Codex .env is detected", () => CodexHealthRegression.Proxy(testRoot));
+await Test("WebSocket probes distinguish a real upgrade, service rejection and failed CONNECT", CodexWebSocketRegression.Handshake);
+await Test("desktop proxy launch and TUN rules cover app processes without changing their original settings", () => CodexWebSocketRegression.Settings(testRoot));
 await Test("probes distinguish proxy authentication, DNS, TLS, timeout, and endpoint status", CodexHealthRegression.Network);
 await Test("network audit distinguishes saved env, live env, and hosts aliases without exposing secrets", CodexHealthRegression.Audit);
 await Test("local projects identify moved folders and invalid catalogs without writing the index", () => CodexHealthRegression.Projects(testRoot));
