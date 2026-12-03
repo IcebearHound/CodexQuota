@@ -13,7 +13,7 @@ namespace Quota.Desktop;
 internal sealed partial class CodexHealthWindow
 {
     private sealed record Issue(string Key, string Title, string Reason, string Icon, string? Evidence = null,
-        bool Automatic = false, string? MissingFolder = null);
+        bool Automatic = false, string? MissingFolder = null, CodexIpv6ProxyIssue? Ipv6 = null);
 
     private static string ScanCompleteText(CodexScanReport scan) => scan.Offline
         ? L.F("本机检查完成 · 未发出联网探测", "Local checks complete · no network probes sent")
@@ -70,10 +70,21 @@ internal sealed partial class CodexHealthWindow
         var issues = new List<Issue>();
         var options = CodexHealthWorkflow.Options(scan);
         var route = scan.Preferences.Proxy;
+        foreach (var ipv6 in scan.Ipv6Issues)
+        {
+            var reason = ipv6.Adapter is not null
+                ? L.F("代理仅有 IPv6 地址，但对应网卡还没有可用地址。可尝试重新获取 DHCPv6 租约。",
+                    "The proxy is IPv6-only, but the adapter has no usable IPv6 address. Try refreshing its DHCPv6 lease.")
+                : L.F("代理仅有 IPv6 地址，本机没有可用地址，且无法确认要刷新的 DHCPv6 网卡。请检查路由器是否分配 IPv6，或改用支持 IPv4 的代理。",
+                    "The proxy is IPv6-only and no usable IPv6 address was found. A DHCPv6 adapter could not be identified. Check IPv6 on the router or use an IPv4-capable proxy.");
+            var evidence = ipv6.Adapter is { } adapter ? $"{ipv6.ProxyHost}  ·  {adapter.Name}" : ipv6.ProxyHost;
+            issues.Add(new("ipv6:" + ipv6.ProxyHost, L.F("IPv6 代理缺少本机地址", "No local address for IPv6-only proxy"), reason, "globe", evidence, Ipv6: ipv6));
+        }
         if (!scan.Offline && route is null)
             issues.Add(new("proxy", L.F("代理地址或模式无效", "Invalid proxy settings"), Describe(CodexDiagnosticCode.InvalidProxy), "globe",
                 Automatic: options.HasFlag(CodexRepairOptions.Proxy)));
-        var connectivity = scan.Network.Where(endpoint => endpoint.Code != CodexDiagnosticCode.Ok).ToArray();
+        var connectivity = scan.Network.Where(endpoint => endpoint.Code != CodexDiagnosticCode.Ok &&
+            !scan.Ipv6Issues.Any(issue => issue.Endpoints.Contains(endpoint.Host))).ToArray();
         var proxyStartup = scan.Server?.Startup is CodexDiagnosticCode.DotEnvProxyConflict or CodexDiagnosticCode.InvalidProxy;
         if (connectivity.Length > 0 || proxyStartup && route is not null)
         {
@@ -158,6 +169,7 @@ internal sealed partial class CodexHealthWindow
         var title = Copy(issue.Title, 14, bold: true); title.Margin = new Thickness(0, 0, 9, 4);
         titles.Children.Add(title);
         var pill = new Border { Child = Copy(issue.Automatic ? L.F("可尝试修复", "Repair available")
+                : issue.Ipv6?.Adapter is not null ? L.F("需确认", "Confirm first")
                 : issue.MissingFolder is not null ? L.F("选择新位置", "Choose location") : L.F("需查看", "Review"),
                 10, color: issue.Automatic ? "DataBlue" : "Warning", bold: true), Padding = new Thickness(7, 3, 7, 3),
             CornerRadius = new CornerRadius(8), Margin = new Thickness(0, 0, 0, 4) };
@@ -175,6 +187,11 @@ internal sealed partial class CodexHealthWindow
         if (issue.MissingFolder is { } missing)
         {
             var button = ActionButton(L.F("重新关联目录", "Relink folder"), "folder-search", async () => await RelinkAsync(scan, missing));
+            button.Margin = new Thickness(0, 8, 0, 0); texts.Children.Add(button);
+        }
+        if (issue.Ipv6 is { Adapter: not null } ipv6)
+        {
+            var button = ActionButton(L.F("刷新 IPv6 地址", "Refresh IPv6 address"), "refresh-cw", async () => await RefreshIpv6Async(scan, ipv6));
             button.Margin = new Thickness(0, 8, 0, 0); texts.Children.Add(button);
         }
         Grid.SetColumn(texts, 1); row.Children.Add(texts);

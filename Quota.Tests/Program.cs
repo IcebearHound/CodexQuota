@@ -82,6 +82,8 @@ await Test("network audit distinguishes saved env, live env, and hosts aliases w
 await Test("local projects identify moved folders and invalid catalogs without writing the index", () => CodexHealthRegression.Projects(testRoot));
 await Test("workspace checks distinguish project config and account routing", () => CodexHealthRegression.Server(testRoot));
 await Test("one-click repair verifies the replacement route and executable before recommending settings", () => CodexRepairRegression.Connection(testRoot));
+await Test("IPv6-only proxy detection excludes dual-stack, local and already reachable routes", CodexIpv6Regression.Detector);
+await Test("DHCPv6 refresh is scoped, revalidated and releases before renewing", () => CodexIpv6Regression.Repair(testRoot));
 await Test("repair never changes proxy on blocked or unverified connections", () => CodexRepairRegression.RefuseUnsafeRoute(testRoot));
 await Test("project relink changes only the verified single-root registration and reads back the result", () => CodexRepairRegression.Project(testRoot));
 await Test("promotional feed recognizes dated global, banked, and non-announcements", FrenzyRegression.Announcements);

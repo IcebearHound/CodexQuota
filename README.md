@@ -130,6 +130,7 @@ CodexQuota 发起重启后会打开最近运行的会话。普通自动切换也
   - 要覆盖不读取代理设置的连接，选择 **启动独立 TUN**，指定可信的 [sing-box](https://sing-box.sagernet.org/installation/)（1.13 或更新）。CodexQuota 检查配置后请求管理员授权，启动独立网卡，再把匹配 Codex、ChatGPT 进程和 OpenAI 域名的 TCP 流量转给你选定的 HTTP、HTTPS 或 SOCKS5 代理。其余流量直出，回环保持直连。由于加密连接无法只按 WebSocket 匹配，同一进程的其他 TCP 请求也可能走代理。
   - 先停用其他 TUN/VPN，保留代理客户端的标准监听端口；只提供私有接口的代理无法作为上游。独立 TUN 不改系统代理设置。启动后测试会话、云端任务和远程控制，在 sing-box 窗口确认命中 `codex-quota-proxy`。在该窗口按 **Ctrl+C** 停止并恢复路由。
 - **一键修复**：重试暂时性故障；如果自定义代理失效，尝试验证自动代理；如果 Codex 程序路径失效，重新查找并验证可用程序。设置通过复查才保存，可在当前窗口撤销。只改 CodexQuota 的设置，不修改 Windows 系统代理、hosts 或环境变量。
+- **刷新 IPv6 地址**：代理仅解析到 IPv6、本机缺少可用源地址时单独提示。可确定唯一的 DHCPv6 网卡时，确认后只对该网卡执行 `ipconfig /release6` 和 `ipconfig /renew6`（可能短暂断网，需要管理员权限）。工具会复查代理连接，并显示 `ipconfig /all` 中含 `IPv6` 的行。路由器若不分配 IPv6，续租不能修复；可检查路由器或换用支持 IPv4 的代理。
 - **重新关联目录**：项目移动后，选择新位置。匹配到唯一的单目录项目且新配置通过验证时，工具会调用 Codex App Server 更新目录并读回复查。请先保存任务并退出 Codex 桌面端；旧版未提供匹配项目时需在 Codex 中手动添加。不会移动项目文件或改写旧聊天的工作目录。
 - **仅检查本机**：无需联网，查看 Windows 手动代理、PAC、自动检测、WinHTTP、hosts 映射和进程、用户、系统及 `CODEX_HOME/.env` 中的变量名称。也可在「扫描设置」里测试未保存的直连或 HTTP、HTTPS、SOCKS5 代理。
 

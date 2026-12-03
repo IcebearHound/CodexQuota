@@ -109,6 +109,7 @@ internal static class CodexHealthSmoke
             await WaitFor(() => HasText(localized, "连接未通过检查") && Button(localized, "一键修复").IsEnabled);
             await Capture(localized, "health-issues-zh");
             localized.Close();
+            await CheckIpv6();
             Console.WriteLine("PASS diagnostics UI: offline audit, scan, issue list, failed verification, one-click repair and undo");
         }
         finally { Environment.SetEnvironmentVariable("CODEX_HOME", previousHome); }
@@ -159,6 +160,58 @@ internal static class CodexHealthSmoke
             Check(checkedRoute?.Mode == CodexProxyMode.Direct, "TUN recheck disables the application proxy.");
             tool.Close();
             Console.WriteLine("PASS WebSocket UI: proxy probe, distinct results, and adapter-gated TUN recheck");
+        }
+
+        async Task CheckIpv6()
+        {
+            L.Apply("en");
+            var current = new CodexConnectionPreferences("manual", "http://[2001:db8::20]:8080", null);
+            var issue = new CodexIpv6ProxyIssue("2001:db8::20", ["chatgpt.com"], new("fixture-id", "Wi-Fi 2"));
+            var renewed = false;
+            var attempts = 0;
+            var simulated = new CodexHealthWorkflow(
+                (_, _) => Task.FromResult(new[] { new CodexNetworkCheck("chatgpt.com", renewed ? Ok : Network) }),
+                (cli, _, _, _, _) => Task.FromResult(new CodexServerCheck(cli, Ok, Ok, renewed ? Ok : CodexDiagnosticCode.Timeout, NotChecked)),
+                _ => fake, _ => null, _ => new(new(false, false, false, false), false, NetworkFileState.Read, null, [], true, [], NetworkFileState.Missing, []),
+                (_, _, _) => Task.FromResult(renewed ? [] : new[] { issue }),
+                adapter =>
+                {
+                    Check(adapter == issue.Adapter, "Only the matched adapter may be refreshed.");
+                    renewed = true; attempts++;
+                    return Task.FromResult(new Ipv6RefreshResult(Ipv6RefreshOutcome.Completed, true, ["IPv6 Address . . . : 2001:db8::42"]));
+                });
+            var window = new CodexHealthWindow(main, false, () => current, (_, _) => throw new Exception("IPv6 refresh must not change proxy preferences."),
+                deadline.Token, simulated);
+            window.Show(); await Settle(window);
+            Click(Button(window, "Start scan"));
+            await WaitFor(() => HasText(window, "No local address for IPv6-only proxy") && Button(window, "Refresh IPv6 address").IsEnabled);
+            Check(attempts == 0 && !Button(window, "Repair automatically").IsEnabled, "A DHCPv6 refresh needs explicit confirmation.");
+            await Capture(window, "health-ipv6-found");
+            var canceled = RespondToRefresh(confirm: false);
+            Click(Button(window, "Refresh IPv6 address"));
+            await canceled;
+            Check(attempts == 0, "Cancel leaves the adapter untouched.");
+            var approved = RespondToRefresh(confirm: true);
+            Click(Button(window, "Refresh IPv6 address"));
+            await approved;
+            await WaitFor(() => HasText(window, "affected proxy connections passed the rescan"));
+            Check(attempts == 1 && !HasText(window, "No local address for IPv6-only proxy"), "A successful rescan removes the IPv6 issue.");
+            var output = Descendants<Expander>(window).Single(item => Equals(item.Header, "View IPv6 output from ipconfig"));
+            output.IsExpanded = true;
+            await Settle(window);
+            Check(HasText(window, "2001:db8::42"), "Filtered ipconfig output is available after a refresh.");
+            await Capture(window, "health-ipv6-rechecked");
+            window.Close();
+            Console.WriteLine("PASS IPv6 issue requires confirmation, scopes renewal to one adapter, and verifies address output and connectivity");
+        }
+
+        async Task RespondToRefresh(bool confirm)
+        {
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+            var dialog = Application.Current.Windows.OfType<Window>().Single(window => window.Title == "Refresh the DHCPv6 lease?");
+            Check(HasText(dialog, "Wi-Fi 2"), "Confirmation names the adapter that will briefly lose connectivity.");
+            var action = Descendants<Button>(dialog).Single(button => confirm ? button.IsDefault : button.IsCancel);
+            Click(action);
         }
     }
 

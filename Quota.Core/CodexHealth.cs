@@ -27,13 +27,16 @@ public static class CodexHealth
 {
     private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(8);
     private const int ProjectLimit = 40;
+    private static readonly Uri LoginProbe = new("https://auth.openai.com/.well-known/openid-configuration");
+    private static readonly Uri QuotaProbe = new("https://chatgpt.com/backend-api/wham/usage");
+    internal static Uri ProbeUri(string host) => host == LoginProbe.Host ? LoginProbe : QuotaProbe;
 
     public static async Task<CodexNetworkCheck[]> CheckNetworkAsync(CodexProxy proxy, CancellationToken token)
     {
         using var client = new HttpClient(proxy.CreateProbeHandler());
         return await Task.WhenAll(
-            ProbeAsync(client, new("https://auth.openai.com/.well-known/openid-configuration"), proxy.Mode, false, Deadline, token),
-            ProbeAsync(client, new("https://chatgpt.com/backend-api/wham/usage"), proxy.Mode, true, Deadline, token)).ConfigureAwait(false);
+            ProbeAsync(client, LoginProbe, proxy.Mode, false, Deadline, token),
+            ProbeAsync(client, QuotaProbe, proxy.Mode, true, Deadline, token)).ConfigureAwait(false);
     }
 
     internal static async Task<CodexNetworkCheck> ProbeAsync(HttpClient client, Uri endpoint, CodexProxyMode mode, bool expectsAuth, TimeSpan timeout, CancellationToken token)
