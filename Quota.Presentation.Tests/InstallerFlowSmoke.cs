@@ -1,5 +1,7 @@
 using System.IO;
 using System.Reflection;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Threading;
@@ -8,7 +10,7 @@ using Quota.Desktop;
 
 internal static class InstallerFlowSmoke
 {
-    public static int Run(string? handoff)
+    public static int Run()
     {
         var fixture = Path.GetFullPath(Environment.GetEnvironmentVariable("QUOTA_SETUP_TEST_ROOT") ?? throw new ArgumentException("Set an isolated setup fixture path."));
         var output = Path.GetFullPath(Environment.GetEnvironmentVariable("QUOTA_SETUP_TEST_PREVIEW") ?? throw new ArgumentException("Set a screenshot output folder."));
@@ -48,25 +50,45 @@ internal static class InstallerFlowSmoke
                     Click("ContinueButton");
                     await WaitFor(() => Find<TextBlock>("Feedback").IsVisible && Find<TextBlock>("Feedback").Text.Contains("非空"));
                     Check(File.ReadAllText(untouched) == "keep", "blocked install preserves existing files");
+                    Check(Equals(Find<Button>("ContinueButton").Content, "安装"), "unrelated failures do not offer elevation");
+
+                    var protectedParent = Directory.CreateDirectory(Path.Combine(fixture, "无写入权限"));
+                    using var identity = WindowsIdentity.GetCurrent();
+                    var acl = protectedParent.GetAccessControl();
+                    var denyCreation = new FileSystemAccessRule(identity.User!, FileSystemRights.CreateDirectories | FileSystemRights.CreateFiles, AccessControlType.Deny);
+                    acl.AddAccessRule(denyCreation);
+                    protectedParent.SetAccessControl(acl);
+                    try
+                    {
+                        var protectedDestination = Path.Combine(protectedParent.FullName, InstallLocation.FolderName);
+                        parent.Text = protectedParent.FullName;
+                        Click("ContinueButton");
+                        await WaitFor(() => Find<TextBlock>("Feedback").IsVisible && Find<TextBlock>("Feedback").Text.Contains("无法写入"),
+                            () => Find<TextBlock>("Feedback").Text);
+                        Check(Equals(Find<Button>("ContinueButton").Content, "以管理员身份重试"), "a Windows access denial offers elevation");
+                        Check(!Directory.Exists(protectedDestination), "the failed preflight leaves no partial installation");
+                        ProductScreenshotSmoke.Capture(window, output, "setup-permission-light.png");
+                    }
+                    finally
+                    {
+                        acl.RemoveAccessRuleSpecific(denyCreation);
+                        protectedParent.SetAccessControl(acl);
+                    }
 
                     var chosen = Path.Combine(fixture, "自定义 安装路径", InstallLocation.FolderName);
                     parent.Text = chosen;
                     Check(path.Text == chosen, "an existing CodexQuota suffix is not duplicated");
+                    Check(Equals(Find<Button>("ContinueButton").Content, "安装"), "changing the destination resets the elevation action");
                     Click("ContinueButton");
                     await WaitFor(() => Find<Border>("ReadyCard").IsVisible, () => Find<TextBlock>("Feedback").Text);
                     Check(File.Exists(Path.Combine(chosen, "install-files.json")) && File.Exists(Path.Combine(chosen, "CodexQuota.exe")), "custom UI installed the selected path via the silent backend");
                     Check(Find<CheckBox>("OpenGuide").IsChecked == true, "finish defaults to opening the guide");
                     ProductScreenshotSmoke.Capture(window, output, "setup-finish-light.png");
-                    if (handoff is not null)
-                        Check(File.ReadAllLines(handoff).SequenceEqual(new[] { "installed", chosen }), "installation is recorded before the guide is requested");
-                    else
-                        Find<CheckBox>("OpenGuide").IsChecked = false;
+                    Find<CheckBox>("OpenGuide").IsChecked = false;
                     Click("ContinueButton");
                     Check(!window.IsVisible, "finishing closes the installer");
-                    if (handoff is not null)
-                        Check(File.ReadAllLines(handoff).SequenceEqual(new[] { "guide", chosen }), "the outer setup receives the request to open the guide as the original user");
                     result = 0;
-                    Console.WriteLine("PASS branded custom path preview, safe retry, real backend install, and finish defaults");
+                    Console.WriteLine("PASS permission-only administrator retry, safe path change, real unelevated install, and finish defaults");
                 }
                 catch (Exception error) { Console.Error.WriteLine(error); }
                 finally { if (!app.Dispatcher.HasShutdownStarted) app.Shutdown(result); }

@@ -15,15 +15,14 @@ internal partial class InstallerWindow : Window
     private enum Stage { Location, Installing, Ready }
     private readonly string engine;
     private readonly string? registeredLocation;
-    private readonly string? handoff;
     private Stage stage;
+    private bool needsElevation;
     private string? destination, failure, log;
 
-    internal InstallerWindow(string engine, string? registeredLocation, string? handoff)
+    internal InstallerWindow(string engine, string? registeredLocation)
     {
         this.engine = engine;
         this.registeredLocation = registeredLocation;
-        this.handoff = handoff;
         InitializeComponent();
         MaxWidth = Math.Max(1, SystemParameters.WorkArea.Width - 24);
         MaxHeight = Math.Max(1, SystemParameters.WorkArea.Height - 24);
@@ -77,7 +76,9 @@ internal partial class InstallerWindow : Window
         CloseButton.IsEnabled = CancelButton.IsEnabled = stage != Stage.Installing;
         ContinueButton.Content = stage switch
         {
-            Stage.Ready => L.F("完成", "Finish"), Stage.Installing => L.F("正在安装…", "Installing…"), _ => L.F("安装", "Install")
+            Stage.Ready => L.F("完成", "Finish"),
+            Stage.Installing => L.F("正在安装…", "Installing…"),
+            _ => needsElevation ? L.F("以管理员身份重试", "Retry as administrator") : L.F("安装", "Install")
         };
         FooterNote.Text = L.F("账号和设置单独保存，不会被覆盖。", "Accounts and preferences are kept separately.");
         UpdateDestination();
@@ -103,7 +104,7 @@ internal partial class InstallerWindow : Window
     private void ParentChanged(object sender, System.Windows.Controls.TextChangedEventArgs args)
     {
         if (!IsInitialized) return;
-        failure = null; log = null; UpdateDestination();
+        failure = null; log = null; needsElevation = false; Render();
     }
 
     private void Browse(object sender, RoutedEventArgs args)
@@ -121,58 +122,76 @@ internal partial class InstallerWindow : Window
             if (OpenGuide.IsChecked != true) { Close(); return; }
             try
             {
-                if (handoff is not null) RecordInstall(path, openGuide: true);
-                else
-                {
-                    var launch = new ProcessStartInfo(Path.Combine(path, "CodexQuota.exe")) { UseShellExecute = false, WorkingDirectory = path };
-                    launch.ArgumentList.Add("--guide");
-                    Process.Start(launch)?.Dispose();
-                }
+                var launch = new ProcessStartInfo(Path.Combine(path, "CodexQuota.exe")) { UseShellExecute = false, WorkingDirectory = path };
+                launch.ArgumentList.Add("--guide");
+                Process.Start(launch)?.Dispose();
                 Close();
             }
-            catch (Exception error) when (error is Win32Exception or InvalidOperationException or IOException or UnauthorizedAccessException)
+            catch (Exception error) when (error is Win32Exception or InvalidOperationException)
             { failure = "launch"; UpdateDestination(); }
             return;
         }
-        DirectoryInfo? job = null;
+        var elevatedRetry = needsElevation;
         failure = null; log = null;
         stage = Stage.Installing; Render();
         try
         {
-            job = Directory.CreateTempSubdirectory("CodexQuotaSetup-");
-            log = Path.Combine(job.FullName, "setup.log");
-            var outcome = Path.Combine(job.FullName, "result.txt");
-            var start = new ProcessStartInfo(engine) { UseShellExecute = false, CreateNoWindow = true };
-            foreach (var arg in new[] { "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", L.IsEnglish ? "/LANG=en" : "/LANG=zh", $"/DIR={path}", $"/LOG={log}", $"/CQRESULT={outcome}" })
+            var start = new ProcessStartInfo(engine) { UseShellExecute = elevatedRetry, CreateNoWindow = !elevatedRetry };
+            foreach (var arg in new[] { "/VERYSILENT", "/NORESTART", L.IsEnglish ? "/LANG=en" : "/LANG=zh", $"/DIR={path}", "/CQINTERACTIVE=yes" })
                 start.ArgumentList.Add(arg);
-            if (handoff is not null) start.ArgumentList.Add("/CQINTERACTIVE=yes");
+            DirectoryInfo? job = null;
+            string? outcome = null;
+            if (elevatedRetry)
+            {
+                start.Verb = "runas";
+                start.ArgumentList.Add("/ALLUSERS");
+                // Let the elevated engine choose its own log location and show its own errors.
+                start.ArgumentList.Add("/LOG");
+            }
+            else
+            {
+                job = Directory.CreateTempSubdirectory("CodexQuotaSetup-");
+                log = Path.Combine(job.FullName, "setup.log");
+                outcome = Path.Combine(job.FullName, "result.txt");
+                start.ArgumentList.Add("/SUPPRESSMSGBOXES");
+                start.ArgumentList.Add($"/LOG={log}");
+                start.ArgumentList.Add($"/CQRESULT={outcome}");
+            }
             using var process = Process.Start(start) ?? throw new InvalidOperationException();
             await process.WaitForExitAsync();
-            if (process.ExitCode == 0 && File.Exists(Path.Combine(path, "CodexQuota.exe")))
+            var executable = Path.Combine(path, "CodexQuota.exe");
+            if (process.ExitCode == 0 && File.Exists(executable))
             {
                 stage = Stage.Ready;
-                if (handoff is not null) RecordInstall(path, openGuide: false);
-                try { File.Delete(log); File.Delete(outcome); job.Delete(); }
+                try { new StartupRegistration(executable).RefreshRegisteredPath(installedCopyOnly: true); }
+                catch (Exception error) when (StartupRegistration.IsAccessFailure(error)) { }
+                try { if (job is not null) { File.Delete(log!); File.Delete(outcome!); job.Delete(); } }
                 catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
                 log = null;
             }
-            else failure = File.Exists(outcome) ? (await File.ReadAllTextAsync(outcome)).Trim() : "failed";
+            else
+            {
+                failure = outcome is not null && File.Exists(outcome) ? (await File.ReadAllTextAsync(outcome)).Trim() : "failed";
+                if (failure == "permission") needsElevation = true;
+            }
         }
+        catch (Win32Exception error) when (elevatedRetry && error.NativeErrorCode == 1223)
+        { failure = "uac-canceled"; }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or Win32Exception or InvalidOperationException)
-        { failure = stage == Stage.Ready ? "launch" : "failed"; }
+        { failure = "failed"; }
         finally { if (stage == Stage.Installing) stage = Stage.Location; Render(); }
     }
 
-    // The installer consumes this after the window closes and launches as the original user.
-    private void RecordInstall(string path, bool openGuide) =>
-        File.WriteAllLines(handoff!, [openGuide ? "guide" : "installed", path], new System.Text.UTF8Encoding(true));
-
-    private static string FailureText(string error) => error switch
+    private string FailureText(string error) => error switch
     {
         "running" => L.F("Codex Quota 正在运行。请从托盘菜单退出后重试。", "Codex Quota is running. Quit it from the tray, then try again."),
         "occupied" => L.F("目标目录非空。请选择新目录或空目录。", "The destination is not empty. Choose a new or empty folder."),
         "location" => L.F("已有安装位于其他目录。请关闭并重新打开安装程序。", "An installation already exists elsewhere. Close and reopen Setup."),
         "newer" => L.F("已安装更新版本，不会覆盖。", "A newer version is installed. Setup did not replace it."),
+        "permission" => registeredLocation is null
+            ? L.F("当前权限无法写入此目录。请以管理员身份重试，或选择可写目录。", "This folder is not writable with your current permissions. Retry as administrator or choose a writable folder.")
+            : L.F("更新此安装需要管理员权限。", "Administrator rights are needed to update this installation."),
+        "uac-canceled" => L.F("已取消管理员授权，安装未继续。", "Administrator approval was canceled. Setup did not continue."),
         "launch" => L.F("程序已安装，但无法自动打开。请从开始菜单启动 Codex Quota。", "Installed successfully, but could not open the app. Launch Codex Quota from Start."),
         _ => L.F("安装未完成。请检查目标目录的写入权限、剩余磁盘空间，或查看日志。", "Installation did not finish. Check write access and free space, or review the setup log.")
     };

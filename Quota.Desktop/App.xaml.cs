@@ -58,13 +58,19 @@ public partial class App : System.Windows.Application
     }
     protected override async void OnStartup(StartupEventArgs e)
     {
-        if (e.Args is ["--setup-ui", var engine, var existing, ..] && e.Args.Length is 3 or 4)
+        if (e.Args is ["--setup-ui", var engine, var existing])
         {
+            // The bundle is already loaded; child processes should use the caller's normal cache.
+            const string bundleMarker = "CODEXQUOTA_SETUP_ORIGINAL_BUNDLE_DIR";
+            if (Environment.GetEnvironmentVariable(bundleMarker) is { Length: > 0 } previous && previous[0] == '=')
+            {
+                Environment.SetEnvironmentVariable("DOTNET_BUNDLE_EXTRACT_BASE_DIR", previous.Length == 1 ? null : previous[1..]);
+                Environment.SetEnvironmentVariable(bundleMarker, null);
+            }
             base.OnStartup(e);
             L.Apply(System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "zh" ? "zh-CN" : "en");
             ThemeService.ApplyAppearance("system", "monochrome", "solid");
-            var installer = new InstallerWindow(engine, string.IsNullOrWhiteSpace(existing) ? null : existing,
-                e.Args.Length == 4 ? e.Args[3] : null);
+            var installer = new InstallerWindow(engine, string.IsNullOrWhiteSpace(existing) ? null : existing);
             MainWindow = installer;
             installer.Closed += (_, _) => Shutdown();
             installer.Show();

@@ -28,7 +28,8 @@ DisableWelcomePage=yes
 DisableStartupPrompt=yes
 ShowLanguageDialog=no
 UsePreviousAppDir=yes
-PrivilegesRequired=admin
+PrivilegesRequired=lowest
+PrivilegesRequiredOverridesAllowed=commandline
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0
@@ -51,8 +52,8 @@ en.AppRunning=Quit Codex Quota from its tray menu, then try again.
 zh.AppRunning=请从托盘菜单退出 Codex Quota 后重试。
 en.StartFailed=Could not open the Codex Quota installer.
 zh.StartFailed=未能打开 Codex Quota 安装界面。
-en.GuideFailed=Codex Quota is installed, but Setup could not open the guide. Launch Codex Quota from Start.
-zh.GuideFailed=Codex Quota 已安装，但未能打开使用导览。请从开始菜单启动 Codex Quota。
+en.AdminNeeded=The current account cannot write the installation files or update the system-wide installation. Retry with administrator rights or choose a writable folder.
+zh.AdminNeeded=当前账号无法写入安装文件或更新系统级安装。请以管理员身份重试，或选择可写目录。
 en.FolderOccupied=Choose a new or empty folder. Setup will not overwrite an unrelated or portable installation.
 zh.FolderOccupied=请选择新建目录或空目录。安装程序不会覆盖其他文件或已有的便携版。
 en.InstallLocationLocked=To change the location of an existing installed copy, uninstall it first. Your accounts and settings will be kept.
@@ -66,7 +67,7 @@ Source: "{#PayloadDir}\CodexQuota.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#PayloadDir}\*"; DestDir: "{app}"; Excludes: "CodexQuota.exe"; Flags: ignoreversion recursesubdirs
 
 [Icons]
-Name: "{commonprograms}\Codex Quota"; Filename: "{app}\CodexQuota.exe"; WorkingDir: "{app}"
+Name: "{autoprograms}\Codex Quota"; Filename: "{app}\CodexQuota.exe"; WorkingDir: "{app}"
 
 [Run]
 Filename: "{app}\CodexQuota.exe"; Parameters: "--refresh-installed-startup"; Flags: runhidden runasoriginaluser; Check: not InteractiveBackend
@@ -78,8 +79,31 @@ const
   NotificationProtocol = 'Software\Classes\codexquota-notifications';
   NotificationIdentity = 'Software\Classes\AppUserModelId\IcebearHound.CodexQuota.Notifications';
 
-function SetEnvironmentVariable(Name, Value: String): Boolean;
+  ErrorAccessDenied = 5;
+  ErrorPrivilegeNotHeld = 1314;
+  FileAddFile = 2;
+  FileAddSubdirectory = 4;
+  FileWriteData = 2;
+  FileDelete = $00010000;
+  FileAttributeReadOnly = 1;
+  FileAttributeDirectory = $10;
+  InvalidFileAttributes = $FFFFFFFF;
+  FileShareAll = 7;
+  OpenExisting = 3;
+  FileFlagBackupSemantics = $02000000;
+
+function SetEnvironmentVariable(Name, Value: String): Integer;
   external 'SetEnvironmentVariableW@kernel32.dll stdcall';
+
+function GetFileAttributes(FileName: String): Cardinal;
+  external 'GetFileAttributesW@kernel32.dll stdcall';
+
+function OpenPath(FileName: String; Access, Share: Cardinal; Security: NativeInt;
+  Disposition, Flags: Cardinal; Template: NativeInt): NativeInt;
+  external 'CreateFileW@kernel32.dll stdcall';
+
+function CloseHandle(Handle: NativeInt): Integer;
+  external 'CloseHandle@kernel32.dll stdcall';
 
 function RegisteredAt(const Root: Integer): String;
 var
@@ -110,10 +134,8 @@ end;
 
 function InitializeSetup: Boolean;
 var
-  Arguments, Previous, Handoff, Installed, Exe, TempDir, OldBundleDir: String;
-  Finish: TArrayOfString;
+  Arguments, Previous, TempDir: String;
   ExitCode: Integer;
-  Started: Boolean;
 begin
   Result := WizardSilent;
   if Result then Exit;
@@ -121,33 +143,20 @@ begin
   // The WPF frontend shares the app's resources and calls this package in silent mode.
   ExtractTemporaryFile('CodexQuota.exe');
   TempDir := ExpandConstant('{tmp}');
-  Handoff := AddBackslash(TempDir) + 'finish.txt';
   Previous := RegisteredLocation;
   if (Length(Previous) <> 0) and (Previous[Length(Previous)] = '\') then Previous := Previous + '\';
-  Arguments := '--setup-ui "' + ExpandConstant('{srcexe}') + '" "' + Previous + '" "' + Handoff + '"';
-  // Keep elevated .NET bundle extraction out of the desktop user's shared app cache.
-  OldBundleDir := GetEnv('DOTNET_BUNDLE_EXTRACT_BASE_DIR');
-  Started := False;
-  if SetEnvironmentVariable('DOTNET_BUNDLE_EXTRACT_BASE_DIR', TempDir) then
-    try
-      Started := Exec(AddBackslash(TempDir) + 'CodexQuota.exe', Arguments, TempDir,
-        SW_SHOWNORMAL, ewWaitUntilTerminated, ExitCode);
-    finally
-      SetEnvironmentVariable('DOTNET_BUNDLE_EXTRACT_BASE_DIR', OldBundleDir);
-    end;
-  if not Started then begin
+  Arguments := '--setup-ui "' + ExpandConstant('{srcexe}') + '" "' + Previous + '"';
+  // Also isolate .NET extraction when the installer was explicitly launched as administrator.
+  if IsAdmin and
+    ((SetEnvironmentVariable('CODEXQUOTA_SETUP_ORIGINAL_BUNDLE_DIR', '=' + GetEnv('DOTNET_BUNDLE_EXTRACT_BASE_DIR')) = 0) or
+     (SetEnvironmentVariable('DOTNET_BUNDLE_EXTRACT_BASE_DIR', TempDir) = 0)) then
+  begin
     MsgBox(CustomMessage('StartFailed'), mbError, MB_OK);
     Exit;
   end;
-  Installed := RegisteredAt(HKLM64);
-  if (Installed = '') or not LoadStringsFromFile(Handoff, Finish) or (GetArrayLength(Finish) <> 2)
-    or (CompareText(Finish[1], Installed) <> 0) then Exit;
-  // This outer Setup still has the identity that started it before the UAC prompt.
-  Exe := AddBackslash(Installed) + 'CodexQuota.exe';
-  ExecAsOriginalUser(Exe, '--refresh-installed-startup', Installed, SW_HIDE, ewWaitUntilTerminated, ExitCode);
-  if Finish[0] = 'guide' then
-    if not ExecAsOriginalUser(Exe, '--guide', Installed, SW_SHOWNORMAL, ewNoWait, ExitCode) then
-      MsgBox(CustomMessage('GuideFailed'), mbError, MB_OK);
+  if not Exec(AddBackslash(TempDir) + 'CodexQuota.exe', Arguments, TempDir,
+      SW_SHOWNORMAL, ewWaitUntilTerminated, ExitCode) then
+    MsgBox(CustomMessage('StartFailed'), mbError, MB_OK);
 end;
 
 function ReportFailure(const Code, MessageName: String): String;
@@ -178,6 +187,64 @@ begin
   end;
 end;
 
+function IsPermissionError(const ErrorCode: Integer): Boolean;
+begin
+  Result := (ErrorCode = ErrorAccessDenied) or (ErrorCode = ErrorPrivilegeNotHeld);
+end;
+
+function PathAccessDenied(const Path: String; const Access, Flags: Cardinal): Boolean;
+var
+  Handle: NativeInt;
+begin
+  Handle := OpenPath(Path, Access, FileShareAll, 0, OpenExisting, Flags, 0);
+  Result := False;
+  if Handle = -1 then
+    Result := IsPermissionError(DLLGetLastError)
+  else
+    CloseHandle(Handle);
+end;
+
+function DestinationAccessDenied(const Destination: String): Boolean;
+var
+  Directory, Parent: String;
+  Attributes, Access: Cardinal;
+  ErrorCode: Integer;
+begin
+  Result := False;
+  Directory := RemoveBackslashUnlessRoot(Destination);
+  Access := FileAddFile;
+  // Test the actual Windows access rights without creating anything. For a new
+  // destination, Setup first needs to create a folder under the nearest existing parent.
+  while True do
+  begin
+    Attributes := GetFileAttributes(Directory);
+    if Attributes <> InvalidFileAttributes then Break;
+    ErrorCode := DLLGetLastError;
+    if (ErrorCode <> 2) and (ErrorCode <> 3) then
+    begin
+      Result := IsPermissionError(ErrorCode);
+      Exit;
+    end;
+    Parent := RemoveBackslashUnlessRoot(ExtractFileDir(Directory));
+    if (Parent = '') or (Parent = Directory) then Exit;
+    Directory := Parent;
+    Access := FileAddSubdirectory;
+  end;
+  if (Attributes and FileAttributeDirectory) = 0 then Exit;
+  Result := PathAccessDenied(Directory, Access, FileFlagBackupSemantics);
+end;
+
+function ExistingFileAccessDenied(const FileName: String; const Access: Cardinal): Boolean;
+var
+  Attributes: Cardinal;
+begin
+  Attributes := GetFileAttributes(FileName);
+  // A read-only attribute or a sharing violation is not a reason to ask for elevation.
+  Result := (Attributes <> InvalidFileAttributes) and
+    ((Attributes and (FileAttributeDirectory or FileAttributeReadOnly)) = 0) and
+    PathAccessDenied(FileName, Access, 0);
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   Destination, Registered: String;
@@ -202,6 +269,12 @@ begin
   end
   else if DirectoryHasEntries(Destination) then
     Result := ReportFailure('occupied', 'FolderOccupied');
+  if (Result = '') and not IsAdminInstallMode then
+    if (RegisteredAt(HKLM64) <> '') or DestinationAccessDenied(Destination) or
+      ((Registered <> '') and (ExistingFileAccessDenied(Destination + 'CodexQuota.exe', FileDelete) or
+        ExistingFileAccessDenied(Destination + 'unins000.exe', FileDelete) or
+        ExistingFileAccessDenied(Destination + 'unins000.dat', FileWriteData))) then
+      Result := ReportFailure('permission', 'AdminNeeded');
 end;
 
 function InitializeUninstall: Boolean;
@@ -215,7 +288,7 @@ var
   Legacy, Shortcut, Target, LinkPath: String;
   Shell, Link: Variant;
 begin
-  if Step <> ssPostInstall then Exit;
+  if (Step <> ssPostInstall) or not IsAdminInstallMode then Exit;
   Legacy := RegisteredAt(HKCU);
   if (Legacy = '') or (CompareText(AddBackslash(Legacy), AddBackslash(ExpandConstant('{app}'))) <> 0) then Exit;
   RegDeleteKeyIncludingSubkeys(HKCU, '{#UninstallKey}');
