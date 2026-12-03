@@ -43,7 +43,7 @@ public partial class MainWindow
             }
         }
         if (groups.Any(group => !group.IsApi))
-            root.Children.Add(SettingsControls.Action(CodexHealthWindow.Caption, "globe", () => { dialog.Close(); ShowCodexHealth(); }));
+            root.Children.Add(SettingsControls.Action(DiagnosticsPage, "shield-check", () => { dialog.Close(); ShowCodexHealth(); }));
         dialog.ShowDialog();
     }
     internal void RenameAccountGroup(AccountGroupViewModel group, string name)

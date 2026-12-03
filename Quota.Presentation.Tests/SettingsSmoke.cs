@@ -44,7 +44,7 @@ internal static class SettingsSmoke
         Field("promotionalReset").SetValue(main, global);
         Field("lastResetFeedSuccess").SetValue(main, now);
         Call(main, "UpdateFrenzyPresentation");
-        var labels = new[] { "appearance", "widgets", "accounts", "notifications", "frenzy", "status", "monitoring", "tun", "general" };
+        var labels = new[] { "appearance", "widgets", "accounts", "notifications", "frenzy", "status", "monitoring", "usage", "tun", "diagnostics", "general" };
         foreach (var language in new[] { "zh-CN", "en" })
         {
             Call(main, "SetGuideLanguage", language);
@@ -61,13 +61,13 @@ internal static class SettingsSmoke
                     Check(tab.IsVisible && HasIcon(tab) && InsideWidth(tab, dialog), "Settings nav remains labeled, visible and in bounds");
                     tab.IsChecked = true;
                     await Settle(dialog);
-                    var scroll = Descendants<ScrollViewer>(dialog).Single(view => view.Content is StackPanel);
+                    var scroll = Descendants<ScrollViewer>(dialog).Single(view => view.Name == "SettingsContentScroll");
                     var context = $"{language} {width} {labels[i]}";
                     Check(scroll.ViewportHeight > 100 && scroll.ExtentWidth <= scroll.ViewportWidth + 1, "Scrollable settings content: " + context);
-                    foreach (var control in Descendants<Control>((StackPanel)scroll.Content))
+                    foreach (var control in Descendants<Control>((DependencyObject)scroll.Content))
                     {
                         if (control is CheckBox or RadioButton or Button && control.IsVisible)
-                            Check((HasIcon((ContentControl)control) || control is RadioButton { GroupName: "palette-presets" })
+                            Check((labels[i] == "usage" || HasIcon((ContentControl)control) || control is RadioButton { GroupName: "palette-presets" })
                                 && InsideWidth(control, dialog), $"Missing or clipped icon/control: {context}, {AutomationProperties.GetName(control)}");
                         if (control is TextBox input)
                             Check(AutomationProperties.GetLabeledBy(input) is Label label && HasIcon(label) && InsideWidth(input, dialog), "Input label/icon: " + context);
@@ -77,7 +77,7 @@ internal static class SettingsSmoke
                 }
             }
         }
-        Console.WriteLine("PASS nine settings pages in Chinese and English, across wide, medium and minimum widths");
+        Console.WriteLine("PASS all settings pages in Chinese and English, across wide, medium and minimum widths");
 
         Call(main, "SetGuideLanguage", "zh-CN");
         Call(main, "ShowSettingsPage", "通知");
@@ -139,12 +139,10 @@ internal static class SettingsSmoke
         await (Task)Call(main, "ReadPromotionalResetAsync")!;
         await Settle(dialog);
         Check(!Descendants<TextBlock>(dialog).Any(text => text.Text == forecast), "Stale forecasts are removed from account reset details");
-        Call(main, "ShowSettingsPage", "额度监测");
+        Call(main, "ShowSettingsPage", MainWindow.StatisticsPage);
         await Settle(dialog);
-        Click(Descendants<Button>(dialog).Single(button => AutomationProperties.GetName(button) == "使用统计"));
-        var statistics = Application.Current.Windows.OfType<StatisticsWindow>().Single();
-        Check(statistics.IsVisible && dialog.IsVisible, "Settings open the existing usage statistics without closing preferences");
-        statistics.Close();
+        var statistics = Descendants<StatisticsDashboard>(dialog).Single();
+        Check(statistics.IsVisible && Selected(dialog).Tag is MainWindow.StatisticsPage, "The Usage tab contains the full dashboard.");
         dialog.Close();
         Console.WriteLine("PASS guide hand-off, independent announcement delivery and notification persistence");
 
@@ -158,7 +156,7 @@ internal static class SettingsSmoke
         Descendants<RadioButton>(dialog).Single(tab => tab.GroupName == "settings-pages" && (string)tab.Tag == "状态检测").IsChecked = true;
         await Settle(dialog);
         var preview = Descendants<StatusPreviewPanel>(dialog).Single();
-        var scroll = Descendants<ScrollViewer>(dialog).Single(viewer => viewer.Content is StackPanel);
+        var scroll = Descendants<ScrollViewer>(dialog).Single(viewer => viewer.Name == "SettingsContentScroll");
         var wideViewport = scroll.ViewportWidth;
         var scrollbar = Descendants<ScrollBar>(scroll).Single(bar => bar.Orientation == Orientation.Vertical);
         Check(scroll.ScrollableHeight == 0 && scrollbar.Opacity == 0 && !scrollbar.IsHitTestVisible,

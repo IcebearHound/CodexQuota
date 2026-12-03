@@ -6,17 +6,11 @@ namespace Quota.Desktop;
 
 public partial class MainWindow
 {
-    private CodexHealthWindow? codexHealthWindow;
-
-    private void ShowCodexHealth()
-    {
-        if (codexHealthWindow is { } open) { open.Activate(); return; }
-        var window = new CodexHealthWindow(AccountDialogOwner, demo, ConnectionPreferences, SaveConnectionPreferences,
-            lifetime.Token) { Topmost = Topmost };
-        codexHealthWindow = window;
-        window.Closed += (_, _) => codexHealthWindow = null;
-        window.Show();
-    }
+    internal const string DiagnosticsPage = "诊断中心";
+    private CodexDiagnosticsPanel? diagnosticsPanel;
+    private void ShowCodexHealth() => ShowSettingsPage(DiagnosticsPage);
+    private CodexDiagnosticsPanel GetDiagnosticsPanel() =>
+        diagnosticsPanel ??= new(demo, ConnectionPreferences, SaveConnectionPreferences, lifetime.Token);
 
     private CodexConnectionPreferences ConnectionPreferences() => new(settings.CodexProxyMode, settings.CodexProxyAddress, settings.CodexPath);
 

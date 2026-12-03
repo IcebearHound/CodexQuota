@@ -17,13 +17,14 @@ public partial class MainWindow
     private static readonly (string Page, string Icon)[] SettingsPages =
     [
         ("外观", "palette"), ("小组件", "layout-grid"), ("账号", "user-round"), ("通知", "bell"),
-        ("狂暴模式", "flame"), ("状态检测", "activity"), ("额度监测", "timer"), (TunPage, "wifi"), ("通用", "settings-2")
+        ("狂暴模式", "flame"), ("状态检测", "activity"), ("额度监测", "timer"), (StatisticsPage, "chart-column"),
+        (TunPage, "wifi"), (DiagnosticsPage, "shield-check"), ("通用", "settings-2")
     ];
     private Window? settingsWindow;
     private string settingsPage = "外观";
     private string? renderedSettingsPage, settingsChromeLanguage;
     private ScrollViewer? settingsScroll;
-    private UniformGrid? settingsNavigation;
+    private Panel? settingsNavigation;
     private bool narrowSettings;
     private bool settingsRenderPending;
     private AccountConnectionResult? settingsConnectionResult;
@@ -49,6 +50,9 @@ public partial class MainWindow
         dialog.Closed += (_, _) =>
         {
             tunDiscoveryStarted = false;
+            diagnosticsPanel?.Dispose();
+            diagnosticsPanel = null;
+            statisticsDashboard = null;
             settingsWindow = null; settingsScroll = null; settingsNavigation = null; renderedSettingsPage = null;
             L.LanguageChanged -= SettingsLanguageChanged;
         };
@@ -69,7 +73,12 @@ public partial class MainWindow
         RenderSettings(); dialog.Show();
     }
 
-    private void SettingsLanguageChanged(object? sender, EventArgs args) => QueueSettingsRender();
+    private void SettingsLanguageChanged(object? sender, EventArgs args)
+    {
+        diagnosticsPanel?.Dispose();
+        diagnosticsPanel = null;
+        QueueSettingsRender();
+    }
     private void QueueSettingsRender()
     {
         if (settingsRenderPending || settingsWindow is null) return;
@@ -86,6 +95,7 @@ public partial class MainWindow
     {
         OpenSettingsPage(page);
         SettingsClick(this, new RoutedEventArgs());
+        if (settingsWindow is { WindowState: WindowState.Minimized } dialog) { dialog.WindowState = WindowState.Normal; dialog.Activate(); }
     }
 
     private void OpenSettingsPage(string page)
@@ -106,9 +116,12 @@ public partial class MainWindow
         var narrow = width < 640;
         if (settingsScroll is null || narrowSettings != narrow || settingsChromeLanguage != L.Language)
         {
+            if (settingsScroll is { } previous) previous.Content = null;
             narrowSettings = narrow;
             settingsChromeLanguage = L.Language;
-            settingsNavigation = new UniformGrid { Columns = narrow ? 3 : 1, VerticalAlignment = VerticalAlignment.Top };
+            settingsNavigation = narrow
+                ? new UniformGrid { Columns = 3, VerticalAlignment = VerticalAlignment.Top }
+                : new StackPanel();
             foreach (var (page, _) in SettingsPages)
             {
                 var tab = new RadioButton { Tag = page, GroupName = "settings-pages", Style = (Style)FindResource("SettingsNavigation") };
@@ -120,6 +133,15 @@ public partial class MainWindow
         }
         foreach (RadioButton tab in settingsNavigation!.Children)
             tab.IsChecked = Equals(tab.Tag, settingsPage);
+        var scroll = settingsScroll!;
+        if (settingsPage is DiagnosticsPage or StatisticsPage)
+        {
+            scroll.VerticalScrollBarVisibility = ScrollBarVisibility.Visible;
+            scroll.Content = settingsPage == DiagnosticsPage ? GetDiagnosticsPanel() : GetStatisticsDashboard();
+            scroll.ScrollToVerticalOffset(offset);
+            renderedSettingsPage = settingsPage;
+            return;
+        }
         var body = new StackPanel { Margin = new Thickness(0, 2, 10, 16), MaxWidth = 740 };
         var description = settingsPage switch
         {
@@ -154,9 +176,6 @@ public partial class MainWindow
                 issues.Children.Add(SettingsControls.Action(L.F("异常会话", "Session issues"), "info", ShowSessionIssues));
                 break;
             case "额度监测":
-                var statistics = SettingsControls.Section(body, L.F("本机用量记录", "Local usage history"), "chart-column",
-                    L.F("查看运行时长、输出速率和各账号的额度走势。", "Review active time, output speed and quota trends by account."));
-                statistics.Children.Add(SettingsControls.Action("使用统计", "chart-column", ShowStatistics));
                 BuildMonitoringOptions(body);
                 BuildApiCreditOptions(body, dialog);
                 body.Children.Add(new QuotaPreviewPanel(settings.ShowUsed));
@@ -164,7 +183,6 @@ public partial class MainWindow
                 break;
             default: BuildGeneralSettings(body); break;
         }
-        var scroll = settingsScroll!;
         // Reserve the gutter on this page so vertical overflow cannot flip the preview's width breakpoint.
         scroll.VerticalScrollBarVisibility = settingsPage == "状态检测" ? ScrollBarVisibility.Visible : ScrollBarVisibility.Auto;
         scroll.Content = body;
@@ -185,6 +203,8 @@ public partial class MainWindow
                 "狂暴模式" => "Frenzy",
                 "状态检测" => "Status",
                 "额度监测" => "Quota",
+                StatisticsPage => "Usage",
+                DiagnosticsPage => "Diagnostics",
                 TunPage => "TUN",
                 _ => L.T(page)
             } : L.T(page);
@@ -367,9 +387,6 @@ public partial class MainWindow
         var behavior = SettingsControls.Section(body, L.F("窗口行为", "Window behavior"), "layout-grid");
         SettingsControls.Toggle(behavior, "关闭窗口时收起到托盘", "inbox", settings.CloseToTray, value => { settings.CloseToTray = value; CommitSettings(); });
         BuildStartupSetting(behavior);
-        var connection = SettingsControls.Section(body, L.F("连接与故障排查", "Connection & troubleshooting"), "globe",
-            L.F("设置 Codex 代理，检查账号工作区和本地项目是否能加载。", "Set a Codex proxy and check whether account workspaces and local projects can load."));
-        connection.Children.Add(SettingsControls.Action(CodexHealthWindow.Caption, "folder-search", ShowCodexHealth));
         var cli = SettingsControls.Section(body, "Codex 程序", "folder-search");
         cli.Children.Add(DialogLayout.Text(Quota.Core.CliLocator.Find(settings.CodexPath) ?? L.T("未找到程序，请手动选择。"), 11, true));
         var actions = new WrapPanel();
@@ -403,7 +420,7 @@ public partial class MainWindow
         var chrome = new Border { Child = header, BorderThickness = new Thickness(0, 0, 0, 1) };
         chrome.SetResourceReference(Border.BorderBrushProperty, "BorderBrush"); frame.Children.Add(chrome);
         var layout = new Grid(); Grid.SetRow(layout, 1); frame.Children.Add(layout);
-        var scroll = settingsScroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Margin = narrow ? new Thickness(14, 12, 4, 0) : new Thickness(24, 18, 9, 0) };
+        var scroll = settingsScroll = new ScrollViewer { Name = "SettingsContentScroll", VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Margin = narrow ? new Thickness(14, 12, 4, 0) : new Thickness(24, 18, 9, 0) };
         if (narrow)
         {
             layout.RowDefinitions.Add(new() { Height = GridLength.Auto }); layout.RowDefinitions.Add(new());

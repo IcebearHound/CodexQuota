@@ -15,14 +15,23 @@ internal static class CodexHealthSmoke
     {
         guide.Dismiss();
         L.Apply("en");
-        typeof(MainWindow).GetMethod("ShowSettingsPage", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(main, ["通用"]);
-        await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+        var show = typeof(MainWindow).GetMethod("ShowSettingsPage", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        show.Invoke(main, ["通用"]);
         var preferences = Application.Current.Windows.OfType<Window>().Single(window => window.Title == "Settings");
-        Click(Button(preferences, "Proxy & workspace"));
-        var demoWindow = Application.Current.Windows.OfType<CodexHealthWindow>().Single();
-        Check(!Button(demoWindow, "Start scan").IsEnabled && !Descendants<Button>(demoWindow).Any(button =>
-            AutomationProperties.GetName(button) == "WebSocket proxy"), "TUN configuration is separate from the diagnostics window.");
-        demoWindow.Close(); preferences.Close();
+        await Settle(preferences);
+        Check(!Descendants<CodexDiagnosticsPanel>(preferences).Any(), "Diagnostics is not mixed into General.");
+        Find<RadioButton>(preferences, "Diagnostics").IsChecked = true;
+        await Settle(preferences);
+        var demoPage = Descendants<CodexDiagnosticsPanel>(preferences).Single();
+        Check(!Button(demoPage, "Start scan").IsEnabled && HasText(preferences, "Scan results"), "The diagnostics checklist is embedded in its own tab.");
+        preferences.Close();
+
+        Window Mount(CodexDiagnosticsPanel panel)
+        {
+            typeof(MainWindow).GetField("diagnosticsPanel", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(main, panel);
+            show.Invoke(main, [MainWindow.DiagnosticsPage]);
+            return Application.Current.Windows.OfType<Window>().Single(window => window.Title == L.T("设置"));
+        }
 
         var previewIndex = Array.IndexOf(args, "--preview-dir");
         var output = previewIndex >= 0 ? args[previewIndex + 1] : null;
@@ -56,7 +65,7 @@ internal static class CodexHealthSmoke
                 _ => fake, _ => null,
                 _ => new(new(false, false, true, false), true, NetworkFileState.Read, null, [new("auth.openai.com", "127.0.0.1", 3)],
                     true, [new("HTTPS_PROXY", true, true, false, true)], NetworkFileState.Read, ["SSL_CERT_FILE"]));
-            CodexHealthWindow Open() => new(main, false, () => settings, (expected, replacement) =>
+            CodexDiagnosticsPanel Open() => new(false, () => settings, (expected, replacement) =>
             {
                 Check(settings == expected, "A repair must not overwrite a different settings snapshot.");
                 settings = replacement;
@@ -67,10 +76,9 @@ internal static class CodexHealthSmoke
                 return null;
             }, deadline.Token, workflow);
 
-            var window = Open();
-            window.Show();
+            var window = Mount(Open());
             await Settle(window);
-            Check(!Button(window, "Repair automatically").IsEnabled, "No repair is available before scanning.");
+            Check(!CanRepair(window), "No repair is available before scanning.");
             await Capture(window, "health-ready-en");
             Click(Button(window, "Scan settings"));
             var input = Find<TextBox>(window, "Proxy address");
@@ -78,11 +86,13 @@ internal static class CodexHealthSmoke
             Check(!Button(window, "Save proxy").IsEnabled, "Credentials are not accepted in the proxy address.");
             Click(Button(window, "Local checks only"));
             await WaitFor(() => HasText(window, "auth.openai.com → 127.0.0.1") && HasText(window, "process differs from saved Windows settings"));
-            Check(network == 0 && !Button(window, "Repair automatically").IsEnabled, "Local-only scan sends no probes and cannot apply changes.");
+            Check(network == 0 && !CanRepair(window), "Local-only scan sends no probes and cannot apply changes.");
             input.Text = initial.Address;
             Click(Button(window, "Scan settings"));
             Click(Button(window, "Start scan"));
-            await WaitFor(() => HasText(window, "HTTP 407") && HasText(window, "workspace or sign-in") && Button(window, "Repair automatically").IsEnabled);
+            await WaitFor(() => HasText(window, "Checking") && HasText(window, "Issues found"));
+            await Capture(window, "health-scanning-en");
+            await WaitFor(() => HasText(window, "requires authentication") && HasText(window, "workspace or sign-in") && Button(window, "Repair automatically").IsEnabled);
             Check(Button(window, "Relink folder").IsEnabled && writes == 0, "Found issues include a workspace location action; scan made no changes.");
             await Capture(window, "health-issues-en");
             Click(Button(window, "Repair automatically"));
@@ -92,7 +102,7 @@ internal static class CodexHealthSmoke
             Click(Button(window, "Repair automatically"));
             await WaitFor(() => HasText(window, "Repaired and verified") && Button(window, "Undo").IsEnabled);
             Check(settings.Mode == "automatic" && settings.Executable == fake && writes == 1, "One click persistently repaired both settings.");
-            Check(!HasText(window, "HTTP 407") && !Button(window, "Repair automatically").IsEnabled
+            Check(!HasText(window, "requires authentication") && !CanRepair(window)
                 && Button(window, "Relink folder").IsEnabled, "The new scan clears fixed issues and leaves the unresolved folder.");
             await Capture(window, "health-repaired-en");
             Click(Button(window, "Undo"));
@@ -101,7 +111,7 @@ internal static class CodexHealthSmoke
             window.Close();
 
             L.Apply("zh-CN"); ThemeService.ApplyAppearance("light", "ocean", "solid");
-            var localized = Open(); localized.Show(); await Settle(localized);
+            var localized = Mount(Open()); await Settle(localized);
             Click(Button(localized, "开始扫描"));
             await WaitFor(() => HasText(localized, "连接未通过检查") && Button(localized, "一键修复").IsEnabled);
             await Capture(localized, "health-issues-zh");
@@ -140,12 +150,12 @@ internal static class CodexHealthSmoke
                     renewed = true; attempts++;
                     return Task.FromResult(new Ipv6RefreshResult(Ipv6RefreshOutcome.Completed, true, ["IPv6 Address . . . : 2001:db8::42"]));
                 });
-            var window = new CodexHealthWindow(main, false, () => current, (_, _) => throw new Exception("IPv6 refresh must not change proxy preferences."),
-                deadline.Token, simulated);
-            window.Show(); await Settle(window);
+            var window = Mount(new CodexDiagnosticsPanel(false, () => current, (_, _) => throw new Exception("IPv6 refresh must not change proxy preferences."),
+                deadline.Token, simulated));
+            await Settle(window);
             Click(Button(window, "Start scan"));
             await WaitFor(() => HasText(window, "No local address for IPv6-only proxy") && Button(window, "Refresh IPv6 address").IsEnabled);
-            Check(attempts == 0 && !Button(window, "Repair automatically").IsEnabled, "A DHCPv6 refresh needs explicit confirmation.");
+            Check(attempts == 0 && !CanRepair(window), "A DHCPv6 refresh needs explicit confirmation.");
             await Capture(window, "health-ipv6-found");
             var canceled = RespondToRefresh(confirm: false);
             Click(Button(window, "Refresh IPv6 address"));
@@ -176,10 +186,11 @@ internal static class CodexHealthSmoke
     }
 
     private static async Task Settle(Window window) { await Dispatcher.Yield(DispatcherPriority.ApplicationIdle); window.UpdateLayout(); }
-    private static bool HasText(Window root, string text) => Descendants<TextBlock>(root).Any(block => block.Text.Contains(text, StringComparison.Ordinal));
-    private static Button Button(Window root, string label) => Find<Button>(root, label);
-    private static T Find<T>(Window root, string label) where T : DependencyObject
+    private static bool HasText(DependencyObject root, string text) => Descendants<TextBlock>(root).Any(block => block.Text.Contains(text, StringComparison.Ordinal));
+    private static Button Button(DependencyObject root, string label) => Find<Button>(root, label);
+    private static T Find<T>(DependencyObject root, string label) where T : DependencyObject
         => Descendants<T>(root).Single(control => AutomationProperties.GetName(control) == label);
+    private static bool CanRepair(DependencyObject root) => Descendants<Button>(root).Any(button => AutomationProperties.GetName(button) == "Repair automatically" && button.IsEnabled);
     private static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
     private static void Check(bool value, string message) { if (!value) throw new InvalidOperationException(message); }
     private static IEnumerable<T> Descendants<T>(DependencyObject root) where T : DependencyObject

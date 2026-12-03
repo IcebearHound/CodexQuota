@@ -10,7 +10,7 @@ using Quota.Core;
 
 namespace Quota.Desktop;
 
-public partial class StatisticsWindow : Window
+public partial class StatisticsDashboard : UserControl
 {
     private readonly UsageStatistics history;
     private readonly bool demo;
@@ -22,30 +22,29 @@ public partial class StatisticsWindow : Window
     private int days = 7, metric;
     private bool ready;
 
-    internal StatisticsWindow(UsageStatistics history, bool demo, Func<bool> tpsEnabled, Func<bool> saveFailed,
+    internal StatisticsDashboard(UsageStatistics history, bool demo, Func<bool> tpsEnabled, Func<bool> saveFailed,
         AccountQuotaHistory? accountHistory = null, Func<StatisticsAccount[]>? accounts = null)
     {
         this.history = history; this.demo = demo; this.tpsEnabled = tpsEnabled; this.saveFailed = saveFailed;
         this.accountHistory = accountHistory ?? new(); this.accounts = accounts ?? (() => []);
         InitializeComponent();
-        DialogLayout.Configure(this, null, L.T("使用统计"), 764);
-        ShowInTaskbar = true; FontFamily = new("Segoe UI, Microsoft YaHei UI");
-        var body = Dashboard; Content = null;
-        DialogLayout.Frame(this, body, null, null, scrollContent: true);
-        MaxHeight = Math.Max(1, SystemParameters.WorkArea.Height - 32);
-        if (Width < 600)
-        {
-            MetricPicker.Columns = 2;
-            Grid.SetColumn(RangePicker, 0); Grid.SetRow(RangePicker, 1);
-            RangePicker.Margin = new(0, 8, 0, 0);
-        }
         BuildMetrics();
         ready = true; Render();
         refresh.Tick += (_, _) => Render();
-        Loaded += (_, _) => refresh.Start();
-        L.LanguageChanged += OnLanguage;
-        Closed += (_, _) => { refresh.Stop(); L.LanguageChanged -= OnLanguage; };
+        Loaded += (_, _) => { Render(); refresh.Start(); L.LanguageChanged += OnLanguage; };
+        Unloaded += (_, _) => { refresh.Stop(); L.LanguageChanged -= OnLanguage; };
+        SizeChanged += (_, _) => ApplyWidth();
     }
+
+    private void ApplyWidth()
+    {
+        var compact = ActualWidth < 490;
+        MetricPicker.Columns = compact ? 2 : 4;
+        Grid.SetColumn(RangePicker, compact ? 0 : 1);
+        Grid.SetRow(RangePicker, compact ? 1 : 0);
+        RangePicker.Margin = compact ? new(0, 8, 0, 0) : new(0);
+    }
+
     private void OnLanguage(object? sender, EventArgs e) => Render();
     private void RangeChanged(object sender, RoutedEventArgs e)
     {
@@ -82,7 +81,7 @@ public partial class StatisticsWindow : Window
         OverviewTab.Content = L.F("本机概览", "Device overview"); AccountsTab.Content = L.F("账号额度", "Account quotas");
         OverviewPage.Visibility = comparing ? Visibility.Collapsed : Visibility.Visible;
         AccountsPage.Visibility = comparing ? Visibility.Visible : Visibility.Collapsed;
-        Title = L.T("使用统计"); OverviewTitle.Text = comparing ? L.F("多账号额度", "Account quotas") : L.F("使用概览", "Usage overview");
+        OverviewTitle.Text = L.T("使用统计"); AutomationProperties.SetHeadingLevel(OverviewTitle, AutomationHeadingLevel.Level1);
         var activeDays = days == 1 ? (totals.Working > 0 ? 1 : 0) : report.Trend.Count(bin => bin.Working > 0);
         var endDate = report.End.ToString(report.Start.Year == report.End.Year ? "MM.dd" : "yyyy.MM.dd");
         DateRange.Text = (days == 1 ? report.End.ToString("yyyy.MM.dd") : $"{report.Start:yyyy.MM.dd}  —  {endDate}")

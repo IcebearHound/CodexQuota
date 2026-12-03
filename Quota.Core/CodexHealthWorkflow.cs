@@ -17,6 +17,10 @@ public enum CodexRepairOptions { None = 0, Retry = 1, Proxy = 2, Executable = 4 
 public sealed record CodexRepairReview(CodexScanReport Report, CodexConnectionPreferences Recommended, bool CheckedAgain,
     CodexRepairOptions Unverified);
 
+public enum CodexScanCheck { System, Network, Runtime, Account, Workspaces }
+public enum CodexScanState { Waiting, Checking, Passed, Attention, Skipped }
+public sealed record CodexScanUpdate(CodexScanCheck Check, CodexScanState State);
+
 public sealed class CodexHealthWorkflow
 {
     private readonly Func<CodexProxy, CancellationToken, Task<CodexNetworkCheck[]>> checkNetwork;
@@ -41,37 +45,52 @@ public sealed class CodexHealthWorkflow
     }
 
     public async Task<CodexScanReport> ScanAsync(CodexConnectionPreferences preferences, string home, string? folder,
-        bool offline, IProgress<int>? progress, CancellationToken token)
+        bool offline, IProgress<CodexScanUpdate>? progress, CancellationToken token)
     {
-        int done = 0;
-        async Task<T> Track<T>(Task<T> work)
-        {
-            var result = await work.ConfigureAwait(false);
-            progress?.Report(Interlocked.Increment(ref done));
-            return result;
-        }
+        void Update(CodexScanCheck check, CodexScanState state) => progress?.Report(new(check, state));
+        void Begin(CodexScanCheck check) => Update(check, CodexScanState.Checking);
+        void Finish(CodexScanCheck check, bool passed) => Update(check, passed ? CodexScanState.Passed : CodexScanState.Attention);
         async Task<CodexNetworkAudit?> Audit()
         {
-            try { return await Task.Run(() => inspect(home), token).WaitAsync(TimeSpan.FromSeconds(8), token).ConfigureAwait(false); }
-            catch (TimeoutException) { return null; }
+            Begin(CodexScanCheck.System);
+            CodexNetworkAudit? result;
+            try { result = await Task.Run(() => inspect(home), token).WaitAsync(TimeSpan.FromSeconds(8), token).ConfigureAwait(false); }
+            catch (TimeoutException) { result = null; }
+            Finish(CodexScanCheck.System, result is { HostsOverrides.Count: 0, EnvironmentRead: true, WindowsUserProxy: not null,
+                WinHttpStaticProxy: not null } && result.HostsState != NetworkFileState.Unavailable && !result.Environment.Any(item => item.ProcessDiffersFromSaved));
+            return result;
         }
-        var audit = Track(Audit());
+        var audit = Audit();
         if (offline) return new(preferences, home, [], await audit.ConfigureAwait(false), null, null, true);
 
         var route = preferences.Proxy;
-        var network = Track(Task.Run(async () =>
+        Begin(CodexScanCheck.Network);
+        Begin(CodexScanCheck.Workspaces);
+        var network = Task.Run(async () =>
         {
-            if (route is null) return (Array.Empty<CodexNetworkCheck>(), Array.Empty<CodexIpv6ProxyIssue>());
-            var endpoints = await checkNetwork(route, token).ConfigureAwait(false);
-            return (endpoints, await inspectIpv6(route, endpoints, token).ConfigureAwait(false));
-        }, token));
-        var local = Track(CodexHealth.CheckLocalAsync(home, folder, token));
-        var server = Track(Task.Run(async () =>
+            var endpoints = route is null ? [] : await checkNetwork(route, token).ConfigureAwait(false);
+            var ipv6 = route is null ? [] : await inspectIpv6(route, endpoints, token).ConfigureAwait(false);
+            Finish(CodexScanCheck.Network, endpoints.Length > 0 && endpoints.All(item => item.Code == CodexDiagnosticCode.Ok));
+            return (endpoints, ipv6);
+        }, token);
+        var local = CodexHealth.CheckLocalAsync(home, folder, token);
+        var server = Task.Run(async () =>
         {
-            var files = await local.ConfigureAwait(false);
             var cli = findCli(preferences.Executable);
-            return await ReadServerAsync(cli, home, files, route, token).ConfigureAwait(false);
-        }, token));
+            var files = await local.ConfigureAwait(false);
+            Begin(CodexScanCheck.Runtime);
+            Begin(CodexScanCheck.Account);
+            var reading = await ReadServerAsync(cli, home, files, route, token).ConfigureAwait(false);
+            if (reading.Startup == CodexDiagnosticCode.NotChecked) Update(CodexScanCheck.Runtime, CodexScanState.Skipped);
+            else Finish(CodexScanCheck.Runtime, WorkingProgram(reading) && (preferences.Executable is null || SamePath(preferences.Executable, cli)));
+            if (reading.Account is CodexDiagnosticCode.NotChecked or CodexDiagnosticCode.ApiKey) Update(CodexScanCheck.Account, CodexScanState.Skipped);
+            else Finish(CodexScanCheck.Account, reading.Account == CodexDiagnosticCode.Ok);
+            Finish(CodexScanCheck.Workspaces, files.Home == CodexDiagnosticCode.Ok && (files.Selected is null ||
+                files.Selected.Code == CodexDiagnosticCode.Ok && reading.ProjectConfig == CodexDiagnosticCode.Ok) &&
+                (reading.NativeProjects is { Count: > 0 } || files.Catalog is CodexDiagnosticCode.Ok or CodexDiagnosticCode.CatalogMissing or CodexDiagnosticCode.CatalogUnsupported) &&
+                (reading.NativeProjects is { Count: > 0 } native ? native : files.Projects).All(path => path.Code is CodexDiagnosticCode.Ok or CodexDiagnosticCode.PathRemote));
+            return reading;
+        }, token);
         await Task.WhenAll(network, audit, local, server).ConfigureAwait(false);
         var (endpoints, ipv6) = await network.ConfigureAwait(false);
         return new(preferences, home, endpoints, await audit.ConfigureAwait(false),

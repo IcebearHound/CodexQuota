@@ -29,7 +29,7 @@ Screenshots use demo data.
 
 ## Explore recent usage
 
-Click the chart icon on the full dashboard, or right-click the compact panel, taskbar widget or tray icon and choose **Usage statistics**. Pick today, 7 days or 30 days, then select a metric to chart. Hover to inspect a period; the heatmap shows which local hours were busiest.
+Open **Settings → Usage statistics**. The chart icon and the compact panel, taskbar, and tray menus open the same tab. Pick today, 7 days or 30 days, then select a metric to chart. Hover to inspect a period; the heatmap shows which local hours were busiest.
 
 <img src="docs/images/statistics-en.png" alt="Seven-day quota loss trend, working time, average working TPS and a weekday-by-hour activity heatmap" width="640">
 
@@ -122,9 +122,11 @@ The quota example switches between remaining and used quota and explains indepen
 
 After a network or Windows system proxy change, accounts that are not synced retry without waiting for the next scheduled refresh. A timeout marks previously read quota as **Stale**. Other failures show **Action needed** with the reason. Stale quota for an inactive account does not turn the status light red.
 
-If Codex cannot connect or a workspace will not open, choose **Proxy & workspace** from the tray menu or **Settings → General**:
+If Codex cannot connect or a workspace will not open, open **Diagnostics** from the tray menu or its own tab in **Settings**:
 
-- **Start scan**: Check official HTTPS endpoints, Codex startup, the current ChatGPT workspace, and local projects. Issues eligible for repair appear first; open **Full scan report** for individual results.
+<img src="docs/images/diagnostics-en.png" alt="Diagnostics in Settings with the scan checklist, findings, and automatic repair action" width="640">
+
+- **Start scan**: Check the network, system settings, Codex runtime, account, and local workspaces. Each check shows its status and any issues as the scan runs. Open **Full scan report** for details.
 - **Repair automatically**: Retry transient failures, test an automatic route when an explicit proxy setting fails, or find a working executable when the saved one is stale. Changes must pass verification before they are saved and can be undone in the same window. Windows proxy, hosts, and environment settings are not edited.
 - **Refresh IPv6 address**: If an unreachable proxy resolves only to IPv6 and the machine has no usable source address, the scan lists it separately. When one DHCPv6 adapter can be identified, confirm to run `ipconfig /release6` and `ipconfig /renew6` on that adapter only (administrator approval may be required and connections may briefly drop). CodexQuota then retests the proxy and shows the IPv6 lines from `ipconfig /all`. If the network does not assign IPv6 addresses, check the router or use an IPv4-capable proxy.
 - **Relink folder**: Choose the new location of a moved project. If Codex App Server exposes one matching single-folder project and the new folder passes the configuration check, CodexQuota updates the registration and reads it back. Save your work and quit Codex Desktop first. If there is no match, add the new folder in Codex. This does not move files or change existing chats' working directories.

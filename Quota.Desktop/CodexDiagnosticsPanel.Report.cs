@@ -10,32 +10,24 @@ using Quota.Core;
 
 namespace Quota.Desktop;
 
-internal sealed partial class CodexHealthWindow
+internal sealed partial class CodexDiagnosticsPanel
 {
     private sealed record Issue(string Key, string Title, string Reason, string Icon, string? Evidence = null,
         bool Automatic = false, string? MissingFolder = null, CodexIpv6ProxyIssue? Ipv6 = null);
 
-    private static string ScanCompleteText(CodexScanReport scan) => scan.Offline
-        ? L.F("本机检查完成 · 未发出联网探测", "Local checks complete · no network probes sent")
-        : L.F("扫描完成", "Scan complete");
-
     private void Present(CodexScanReport scan, bool animate = false)
     {
         report = scan;
-        ActiveStep(1);
         results.Children.Clear();
         var issues = Issues(scan);
-        var fixable = issues.Count(item => item.Automatic);
-        var groups = new StackPanel();
-        var heading = SettingsControls.Heading(issues.Count == 0 ? L.F("未发现需要处理的问题", "No issues found")
-                : L.F("发现 {0} 项问题", "Issues found: {0}", issues.Count),
-            issues.Count > 0 ? "activity" : "check",
-            issues.Count == 0
-                ? L.F("可以打开完整报告，查看各项检查的实际结果。", "Open the full report to see individual check results.")
-                : L.F("{0} 项可尝试一键修复 · {1} 项需查看或手动处理", "Automatic repair available: {0} · Review or take action: {1}",
-                    fixable, issues.Count - fixable), size: 18);
-        AutomationProperties.SetHeadingLevel(heading, AutomationHeadingLevel.Level2);
-        heading.Margin = new Thickness(0, 0, 0, 12);
+        foreach (var (check, row) in checklist)
+        {
+            var matching = issues.Where(item => Group(item) == check).OrderByDescending(item => item.Automatic).ToArray();
+            row.Issues.Children.Clear();
+            foreach (var item in matching) row.Issues.Children.Add(BuildIssue(item, scan));
+            row.Issues.Visibility = matching.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+            SetCheck(check, matching.Length > 0 ? CodexScanState.Attention : WasSkipped(scan, check) ? CodexScanState.Skipped : CodexScanState.Passed);
+        }
         var detailBody = new StackPanel { Margin = new Thickness(0, 4, 0, 0), Visibility = scan.Offline ? Visibility.Visible : Visibility.Collapsed };
         var detailTitle = L.F("完整检查报告", "Full scan report");
         var details = ActionButton(detailTitle, "layers", () =>
@@ -43,21 +35,25 @@ internal sealed partial class CodexHealthWindow
             detailBody.Visibility = detailBody.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
             if (detailBody.Visibility == Visibility.Visible) detailBody.Children.OfType<FrameworkElement>().FirstOrDefault()?.BringIntoView();
         });
-        details.Margin = new Thickness(7, 0, 0, 7);
-        var summary = new DockPanel();
-        DockPanel.SetDock(details, Dock.Right); summary.Children.Add(details); summary.Children.Add(heading);
-        groups.Children.Add(summary);
-        foreach (var item in issues.OrderByDescending(item => item.Automatic)) groups.Children.Add(BuildIssue(item, scan));
-        results.Children.Add(SettingsControls.Card(groups, 17));
+        results.Children.Add(details);
         RenderChecks(detailBody, scan);
         RenderAudit(detailBody, scan.Audit);
         results.Children.Add(detailBody);
-        scanStatus.Text = ScanCompleteText(scan);
-        FooterNote(fixable > 0
-            ? L.F("只应用经过验证的修复；可撤销 CodexQuota 设置。", "Only verified fixes are applied. CodexQuota settings can be undone.")
-            : L.F("扫描不会修改 Windows 设置或聊天。", "Scans do not change Windows settings or chats."));
+        FooterNote(issues.Count == 0 ? L.F("未发现问题", "No issues found")
+            : L.F("发现 {0} 项问题", "Issues found: {0}", issues.Count), issues.Count == 0 ? "DataTeal" : "Warning");
         RevealResults(animate);
     }
+
+    private static bool WasSkipped(CodexScanReport scan, CodexScanCheck check) => check switch
+    {
+        CodexScanCheck.System => false,
+        CodexScanCheck.Network => scan.Offline,
+        CodexScanCheck.Runtime => scan.Server?.Startup is null or CodexDiagnosticCode.NotChecked or CodexDiagnosticCode.DotEnvProxyConflict or CodexDiagnosticCode.InvalidProxy,
+        CodexScanCheck.Account => scan.Server?.Account is null or CodexDiagnosticCode.NotChecked or CodexDiagnosticCode.ApiKey,
+        _ => scan.Offline || scan.Local?.Selected is { Code: CodexDiagnosticCode.Ok } && scan.Server?.ProjectConfig == CodexDiagnosticCode.NotChecked ||
+            scan.Local?.Selected is null && scan.Local?.Catalog is (CodexDiagnosticCode.CatalogMissing or CodexDiagnosticCode.CatalogUnsupported) &&
+            scan.Server?.NativeProjects is null
+    };
 
     private static int ResolvedCount(CodexScanReport before, CodexScanReport after)
         => Issues(before).Select(issue => issue.Key).Except(Issues(after).Select(issue => issue.Key), StringComparer.OrdinalIgnoreCase).Count();
@@ -147,8 +143,8 @@ internal sealed partial class CodexHealthWindow
                     "folder-search", string.Join("  ·  ", audit.HostsOverrides.Select(item => item.Host).Distinct().Take(3))));
             if (audit.Environment.Any(item => item.ProcessDiffersFromSaved))
                 issues.Add(new("env", L.F("环境变量与 Windows 保存值不同", "Process environment differs from Windows settings"),
-                    L.F("确认差异是否符合预期。如果刚修改了环境变量，请完全退出并重开 CodexQuota 和 Codex。",
-                        "Check whether the differences are intentional. If you changed the variables, fully quit and reopen CodexQuota and Codex."),
+                    L.F("刚修改过变量？请重新打开 CodexQuota 和 Codex。",
+                        "If you changed the variables, restart CodexQuota and Codex."),
                     "settings-2", string.Join(", ", audit.Environment.Where(item => item.ProcessDiffersFromSaved).Select(item => item.Name))));
             if (audit.WindowsUserProxy is null || audit.WinHttpStaticProxy is null || audit.HostsState == NetworkFileState.Unavailable || !audit.EnvironmentRead)
                 issues.Add(new("audit-partial", L.F("部分本机设置无法读取", "Some local settings could not be read"),
@@ -171,19 +167,11 @@ internal sealed partial class CodexHealthWindow
         var pill = new Border { Child = Copy(issue.Automatic ? L.F("可尝试修复", "Repair available")
                 : issue.Ipv6?.Adapter is not null ? L.F("需确认", "Confirm first")
                 : issue.MissingFolder is not null ? L.F("选择新位置", "Choose location") : L.F("需查看", "Review"),
-                10, color: issue.Automatic ? "DataBlue" : "Warning", bold: true), Padding = new Thickness(7, 3, 7, 3),
+                12, color: issue.Automatic ? "DataBlue" : "Warning", bold: true), Padding = new Thickness(7, 3, 7, 3),
             CornerRadius = new CornerRadius(8), Margin = new Thickness(0, 0, 0, 4) };
         pill.SetResourceReference(Border.BackgroundProperty, "SelectedFill"); titles.Children.Add(pill);
-        texts.Children.Add(titles); texts.Children.Add(Copy(issue.Reason, 12, true));
-        if (issue.Evidence is { Length: > 0 } detail)
-        {
-            var evidence = Copy(detail, 11, true);
-            evidence.Margin = new Thickness(0, 4, 0, 0);
-            evidence.TextWrapping = TextWrapping.NoWrap;
-            evidence.TextTrimming = TextTrimming.CharacterEllipsis;
-            evidence.ToolTip = detail;
-            texts.Children.Add(evidence);
-        }
+        texts.Children.Add(titles); texts.Children.Add(Copy(issue.Reason, 14, true));
+        if (issue.Evidence is { Length: > 0 } detail) row.ToolTip = detail;
         if (issue.MissingFolder is { } missing)
         {
             var button = ActionButton(L.F("重新关联目录", "Relink folder"), "folder-search", async () => await RelinkAsync(scan, missing));
@@ -206,7 +194,7 @@ internal sealed partial class CodexHealthWindow
     {
         if (busy || demo || scan.Server?.Executable is not { } cli || scan.Preferences.Proxy is not { } route) return;
         var chosen = PickFolder(L.F("选择工作空间的新位置", "Choose the workspace's new location"));
-        if (chosen is null || !DialogLayout.Confirm(this, L.F("重新关联这个工作空间？", "Relink this workspace?"),
+        if (chosen is null || !DialogLayout.Confirm(Window.GetWindow(this), L.F("重新关联这个工作空间？", "Relink this workspace?"),
             L.F("原目录：{0}\n新目录：{1}\n只修改匹配的项目目录，不移动文件或改写聊天。请保存任务并先退出 Codex 桌面端。",
                 "Old folder: {0}\nNew folder: {1}\nOnly the matched project folder changes. Save your work and quit Codex Desktop first.", oldFolder, chosen),
             L.F("验证并关联", "Verify and relink"))) return;

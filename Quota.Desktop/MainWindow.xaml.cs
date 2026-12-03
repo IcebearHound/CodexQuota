@@ -143,7 +143,7 @@ public partial class MainWindow : Window
         closedHandled = true;
         var recover = nativeWindowLost && !exiting;
         exiting = true;
-        statisticsWindow?.Close(); SaveStatistics(closing: true);
+        SaveStatistics(closing: true);
         Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= DisplaySettingsChanged;
         Microsoft.Win32.SystemEvents.UserPreferenceChanged -= SystemThemeChanged;
         trayMenu?.SetCurrentValue(System.Windows.Controls.ContextMenu.IsOpenProperty, false); trayMenuAnchor?.Close();
@@ -170,12 +170,11 @@ public partial class MainWindow : Window
         Topmost = settings.Topmost && !settings.DesktopOnly;
         if (settingsWindow is { } preferences) preferences.Topmost = Topmost;
         if (notificationCenter is { } center) center.Topmost = Topmost;
-        if (statisticsWindow is { } statistics) statistics.Topmost = Topmost;
         if (guideWindow is { } guide) guide.Topmost = Topmost;
         PinButton.Foreground = (System.Windows.Media.Brush)FindResource(settings.Topmost ? "Accent" : "Muted");
         PinButton.ToolTip = settings.Topmost ? L.T("取消置顶") : L.T("置顶窗口");
         foreach (var a in accounts) { a.Privacy = settings.Privacy; a.Compact = settings.Compact; }
-        statisticsWindow?.RefreshAccountPage();
+        statisticsDashboard?.RefreshAccountPage();
         foreach (var group in visibleAccounts) group.ShowUsed = settings.ShowUsed;
         CompactPanel.Visibility = settings.Compact ? Visibility.Visible : Visibility.Collapsed;
         NormalPanel.Visibility = settings.Compact ? Visibility.Collapsed : Visibility.Visible;

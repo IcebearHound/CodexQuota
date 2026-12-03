@@ -9,7 +9,7 @@ namespace Quota.Desktop;
 
 internal sealed record StatisticsAccount(string Key, string Name, bool Current);
 
-public partial class StatisticsWindow
+public partial class StatisticsDashboard
 {
     private readonly AccountQuotaHistory accountHistory;
     private readonly Func<StatisticsAccount[]> accounts;

@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using Microsoft.Win32;
@@ -15,20 +16,16 @@ using Quota.Core;
 
 namespace Quota.Desktop;
 
-internal sealed partial class CodexHealthWindow : Window
+internal sealed partial class CodexDiagnosticsPanel : UserControl, IDisposable
 {
-    internal static string Caption => L.F("代理与工作空间", "Proxy & workspace");
     private readonly CodexHealthWorkflow workflow;
     private readonly Func<CodexConnectionPreferences> readPreferences;
     private readonly Func<CodexConnectionPreferences, CodexConnectionPreferences, string?> savePreferences;
     private readonly CancellationTokenSource lifetime;
-    private readonly ScrollViewer scroll;
     private readonly StackPanel results = new();
-    private readonly Border[] steps = new Border[3];
-    private readonly TextBlock scanStatus = Copy("", 12, true);
-    private readonly TextBlock footerStatus = Copy("", 12, true);
-    private readonly TextBlock proxyFeedback = Copy("", 12, true);
-    private readonly TextBlock folderText = Copy("", 12, true);
+    private readonly TextBlock footerStatus = Copy("", 14, true);
+    private readonly TextBlock proxyFeedback = Copy("", 14, true);
+    private readonly TextBlock folderText = Copy("", 14, true);
     private readonly Border advanced;
     private readonly ProgressBar progress = new() { Maximum = 4, Height = 4, Visibility = Visibility.Collapsed };
     private readonly Button scan, offline, repair, undo, save, browse, clear;
@@ -42,7 +39,7 @@ internal sealed partial class CodexHealthWindow : Window
     private string? folder;
     private bool busy, closed, loadingDraft;
 
-    internal CodexHealthWindow(Window owner, bool demo, Func<CodexConnectionPreferences> readPreferences,
+    internal CodexDiagnosticsPanel(bool demo, Func<CodexConnectionPreferences> readPreferences,
         Func<CodexConnectionPreferences, CodexConnectionPreferences, string?> savePreferences, CancellationToken token,
         CodexHealthWorkflow? workflow = null)
     {
@@ -51,51 +48,48 @@ internal sealed partial class CodexHealthWindow : Window
         var saved = readPreferences();
         mode = saved.Mode;
         lifetime = CancellationTokenSource.CreateLinkedTokenSource(token);
-        Closed += (_, _) => { closed = true; lifetime.Cancel(); lifetime.Dispose(); };
-        DialogLayout.Configure(this, owner, Caption, 730);
-        if (Owner is null) ShowInTaskbar = true;
-        var body = new StackPanel { Margin = new Thickness(19, 15, 19, 8) };
-        scroll = new ScrollViewer { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
-        body.Children.Add(BuildHero(out scan, out offline));
+        var body = new StackPanel { Margin = new Thickness(0, 2, 10, 16), MaxWidth = 740 };
+        body.Children.Add(BuildHero(out scan, out offline, out repair, out undo));
+        body.Children.Add(BuildChecklist());
         advanced = BuildOptions(saved, out choices, out addressLabel, out address, out save, out browse, out clear);
         body.Children.Add(advanced);
         body.Children.Add(results);
-        DialogLayout.Frame(this, scroll, null, BuildFooter(out repair, out undo), scrollContent: false);
-        MaxHeight = Math.Min(760, Math.Max(1, SystemParameters.WorkArea.Height - 32));
+        Content = body;
         address.TextChanged += (_, _) => DraftChanged();
         SetFolderText();
         InvalidateReport();
         RefreshControls();
     }
 
-    private Border BuildHero(out Button start, out Button local)
+    public void Dispose()
+    {
+        if (closed) return;
+        closed = true;
+        lifetime.Cancel();
+        lifetime.Dispose();
+    }
+
+    private Border BuildHero(out Button start, out Button local, out Button fix, out Button revert)
     {
         var stack = new StackPanel();
         var top = new Grid();
         top.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         top.ColumnDefinitions.Add(new());
-        top.Children.Add(IconTile("activity", "DataBlue", 52, 26));
-        var text = new StackPanel { Margin = new Thickness(14, 0, 0, 12) };
-        text.Children.Add(Copy(L.F("CODEX 诊断中心", "CODEX DIAGNOSTICS"), 10, color: "DataBlue", bold: true));
-        var title = Copy(L.F("连接与工作空间", "Connection & workspace"), 25, bold: true);
+        top.Children.Add(IconTile("shield-check", "DataTeal", 54, 28));
+        var text = new StackPanel { Margin = new Thickness(14, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+        var title = Copy(L.T(MainWindow.DiagnosticsPage), 26, bold: true);
         AutomationProperties.SetHeadingLevel(title, AutomationHeadingLevel.Level1);
-        text.Children.Add(title);
+        text.Children.Add(title); text.Children.Add(footerStatus);
+        AutomationProperties.SetLiveSetting(footerStatus, AutomationLiveSetting.Polite);
         Grid.SetColumn(text, 1); top.Children.Add(text); stack.Children.Add(top);
-        stack.Children.Add(Copy(L.F("检查网络、代理和工作空间，再修复能安全处理的问题。",
-            "Scan the network, proxy, and workspaces, then repair the issues CodexQuota can safely fix."), 13, true));
-        var stages = new System.Windows.Controls.Primitives.UniformGrid { Columns = 3, Margin = new Thickness(0, 12, 0, 10) };
-        stages.Children.Add(steps[0] = Stage("01", L.F("扫描", "Scan")));
-        stages.Children.Add(steps[1] = Stage("02", L.F("定位问题", "Review")));
-        stages.Children.Add(steps[2] = Stage("03", L.F("验证修复", "Repair")));
-        stack.Children.Add(stages);
-        var actions = new WrapPanel { Margin = new Thickness(0, 2, 0, 0) };
+        var actions = new WrapPanel { Margin = new Thickness(0, 15, 0, 0) };
         start = ActionButton(L.F("开始扫描", "Start scan"), "activity", async () => await ScanAsync(offlineOnly: false), primary: true);
+        fix = ActionButton(L.F("一键修复", "Repair automatically"), "zap", async () => await RepairAsync(), primary: true);
+        revert = ActionButton(L.F("撤销", "Undo"), "rotate-cw", async () => await UndoAsync());
         local = ActionButton(L.F("仅检查本机", "Local checks only"), "monitor", async () => await ScanAsync(offlineOnly: true));
-        actions.Children.Add(start); actions.Children.Add(local);
+        actions.Children.Add(start); actions.Children.Add(fix); actions.Children.Add(revert); actions.Children.Add(local);
         actions.Children.Add(ActionButton(L.F("扫描设置", "Scan settings"), "settings-2", ToggleOptions));
         stack.Children.Add(actions);
-        stack.Children.Add(scanStatus);
-        AutomationProperties.SetLiveSetting(scanStatus, AutomationLiveSetting.Polite);
         progress.Margin = new Thickness(0, 7, 0, 0);
         stack.Children.Add(progress);
         var card = SettingsControls.Card(stack, 20);
@@ -141,24 +135,6 @@ internal sealed partial class CodexHealthWindow : Window
         return card;
     }
 
-    private Border BuildFooter(out Button fix, out Button revert)
-    {
-        var grid = new DockPanel { LastChildFill = true, Margin = new Thickness(19, 10, 19, 8) };
-        var actions = new WrapPanel { VerticalAlignment = VerticalAlignment.Center };
-        fix = ActionButton(L.F("一键修复", "Repair automatically"), "zap", async () => await RepairAsync(), primary: true);
-        revert = ActionButton(L.F("撤销", "Undo"), "rotate-cw", async () => await UndoAsync());
-        actions.Children.Add(revert); actions.Children.Add(fix);
-        DockPanel.SetDock(actions, Dock.Right); grid.Children.Add(actions);
-        footerStatus.Margin = new Thickness(0, 0, 12, 5);
-        footerStatus.VerticalAlignment = VerticalAlignment.Center;
-        AutomationProperties.SetLiveSetting(footerStatus, AutomationLiveSetting.Polite);
-        grid.Children.Add(footerStatus);
-        var footer = new Border { Child = grid, BorderThickness = new Thickness(0, 1, 0, 0) };
-        footer.SetResourceReference(Border.BackgroundProperty, "Surface");
-        footer.SetResourceReference(Border.BorderBrushProperty, "BorderBrush");
-        return footer;
-    }
-
     private CodexConnectionPreferences Draft => readPreferences() with { Mode = mode, Address = mode == "manual" ? address.Text.Trim() : null };
     private bool DraftEdited => Draft.Mode != readPreferences().Mode || Draft.Proxy != readPreferences().Proxy;
 
@@ -177,15 +153,17 @@ internal sealed partial class CodexHealthWindow : Window
         undo.Visibility = undoRecord is null ? Visibility.Collapsed : Visibility.Visible;
         undo.IsEnabled = ready;
         repair.IsEnabled = ready && CanRepairCurrentReport();
+        repair.Visibility = repair.IsEnabled || busy && report is not null ? Visibility.Visible : Visibility.Collapsed;
+        scan.Style = (Style)FindResource(repair.Visibility == Visibility.Visible ? "DiagnosticsSecondary" : "GuidePrimaryButton");
+        AutomationProperties.SetName(scan, report is null ? L.F("开始扫描", "Start scan") : L.F("重新扫描", "Scan again"));
+        scan.Content = SettingsControls.Label(AutomationProperties.GetName(scan), "activity", 14);
         results.IsEnabled = !busy;
+        foreach (var row in checklist.Values) row.Issues.IsEnabled = !busy;
         var hint = !valid ? L.F("代理地址应为 HTTP、HTTPS 或 SOCKS5，例如 http://127.0.0.1:7890。不填写账号密码。",
             "Enter an HTTP, HTTPS, or SOCKS5 address, e.g. http://127.0.0.1:7890. Leave out credentials.")
             : DraftEdited ? L.F("当前是草稿代理。保存后才用于额度监控和一键修复。", "This is a draft proxy. Save it before using it for monitoring or automatic repair.")
             : "";
         ProxyNote(hint);
-        if (report is null && !busy)
-            scanStatus.Text = demo ? L.F("演示模式不会连接网络或启动 Codex。", "Demo mode does not contact the network or start Codex.") : "";
-        scanStatus.Visibility = scanStatus.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private bool CanRepairCurrentReport() => report is { } scanned && !DraftEdited && readPreferences() == scanned.Preferences
@@ -201,11 +179,10 @@ internal sealed partial class CodexHealthWindow : Window
     private void InvalidateReport()
     {
         report = null;
-        ActiveStep(0);
+        ResetChecklist();
         results.Children.Clear();
         progress.Visibility = Visibility.Collapsed;
-        scanStatus.Text = "";
-        FooterNote(L.F("扫描不会修改设置。", "Scanning does not change settings."));
+        FooterNote(demo ? L.F("演示模式", "Demo mode") : L.F("尚未扫描", "Ready to scan"));
     }
 
     private void ToggleOptions()
@@ -253,7 +230,7 @@ internal sealed partial class CodexHealthWindow : Window
     private string? PickFolder(string title)
     {
         var picker = new OpenFolderDialog { Title = title };
-        return picker.ShowDialog(this) == true ? picker.FolderName : null;
+        return picker.ShowDialog(Window.GetWindow(this)) == true ? picker.FolderName : null;
     }
 
     internal void SelectFolder(string? path)
@@ -277,28 +254,28 @@ internal sealed partial class CodexHealthWindow : Window
         {
             var asked = DraftEdited ? Draft : readPreferences();
             var selected = folder;
-            var total = offlineOnly ? 1 : 4;
-            progress.Maximum = total;
+            progress.Maximum = offlineOnly ? 1 : checklist.Count;
             progress.Value = 0;
             progress.Visibility = Visibility.Visible;
             advanced.Visibility = Visibility.Collapsed;
             InvalidateBeforeScan();
-            var steps = new Progress<int>(completed =>
+            var updates = new Progress<CodexScanUpdate>(update =>
             {
-                if (closed || !busy) return;
-                progress.Value = Math.Max(completed, progress.Value);
-                scanStatus.Text = L.F("扫描进度：{0} / {1}", "Scan progress: {0} / {1}", progress.Value, total);
+                if (closed || !busy || report is not null) return;
+                SetCheck(update.Check, update.State);
+                progress.Value = checklist.Values.Count(row => row.State is CodexScanState.Passed or CodexScanState.Attention
+                    || !offlineOnly && row.State == CodexScanState.Skipped);
             });
-            var next = await workflow.ScanAsync(asked, ReadHome(), selected, offlineOnly, steps, token);
+            if (offlineOnly) foreach (var check in checklist.Keys.Where(check => check != CodexScanCheck.System)) SetCheck(check, CodexScanState.Skipped);
+            var next = await workflow.ScanAsync(asked, ReadHome(), selected, offlineOnly, updates, token);
             if (!closed) Present(next, animate: true);
         });
 
     private void InvalidateBeforeScan()
     {
         report = null;
-        ActiveStep(0);
+        ResetChecklist();
         results.Children.Clear();
-        scroll.ScrollToTop();
     }
 
     private Task RepairAsync()
@@ -306,7 +283,6 @@ internal sealed partial class CodexHealthWindow : Window
         if (report is not { } scanned || !CanRepairCurrentReport()) return Task.CompletedTask;
         return WorkAsync(L.F("正在验证修复方案…", "Verifying repairs…"), async token =>
         {
-            ActiveStep(2);
             // Leave the previous results visible until there is verified evidence to replace them.
             var review = await Task.Run(() => workflow.ReviewRepairsAsync(scanned, token), token);
             if (closed) return;
@@ -333,7 +309,6 @@ internal sealed partial class CodexHealthWindow : Window
             undoRecord = (scanned.Preferences, review.Recommended);
             LoadDraft(review.Recommended);
             Present(verified, animate: true);
-            ActiveStep(2);
             FooterNote(L.F("已修复并复查 {0} 项。", "Repaired and verified: {0}.", ResolvedCount(scanned, verified)), "DataTeal");
         });
     }
@@ -354,10 +329,9 @@ internal sealed partial class CodexHealthWindow : Window
 
     private async Task WorkAsync(string description, Func<CancellationToken, Task> work)
     {
-        if (busy || demo) return;
+        if (busy || demo || closed) return;
         var token = lifetime.Token;
         busy = true;
-        scanStatus.Text = description;
         FooterNote(description);
         RefreshControls();
         try { await work(token); }
@@ -372,16 +346,9 @@ internal sealed partial class CodexHealthWindow : Window
             if (!closed)
             {
                 progress.Visibility = Visibility.Collapsed;
-                scanStatus.Text = report is null ? "" : ScanCompleteText(report);
                 RefreshControls();
             }
         }
-    }
-
-    private void ActiveStep(int active)
-    {
-        for (var i = 0; i < steps.Length; i++)
-            steps[i].SetResourceReference(Border.BackgroundProperty, i == active ? "SelectedFill" : "SidebarFill");
     }
 
     private void FooterNote(string value, string color = "Muted")
@@ -408,19 +375,10 @@ internal sealed partial class CodexHealthWindow : Window
         return tile;
     }
 
-    private static Border Stage(string number, string title)
-    {
-        var text = new WrapPanel();
-        var index = Copy(number, 11, color: "DataBlue", bold: true); index.Margin = new Thickness(0, 0, 7, 0);
-        text.Children.Add(index); text.Children.Add(Copy(title, 12, bold: true));
-        var stage = new Border { Child = text, CornerRadius = new CornerRadius(8), Padding = new Thickness(9, 6, 7, 6), Margin = new Thickness(0, 0, 5, 0) };
-        stage.SetResourceReference(Border.BackgroundProperty, "SidebarFill");
-        return stage;
-    }
-
     private Button ActionButton(string title, string icon, Action action, bool primary = false)
     {
         var button = SettingsControls.Action(title, icon, action);
+        button.Content = SettingsControls.Label(title, icon, 14);
         button.Padding = new Thickness(12, 8, 12, 8);
         if (primary)
         {
@@ -435,14 +393,10 @@ internal sealed partial class CodexHealthWindow : Window
         Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
         {
             if (closed || report is null) return;
-            if (results.Children.Count > 0 && results.Children[0] is FrameworkElement heading)
-            {
-                UpdateLayout();
-                heading.BringIntoView(new Rect(0, 0, heading.ActualWidth, Math.Min(heading.ActualHeight, 85)));
-            }
             if (animate && SystemParameters.ClientAreaAnimation)
-                results.BeginAnimation(OpacityProperty, new DoubleAnimation(.25, 1, TimeSpan.FromMilliseconds(170))
-                { EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut } });
+                foreach (var row in checklist.Values.Where(row => row.Issues.Visibility == Visibility.Visible))
+                    row.Issues.BeginAnimation(OpacityProperty, new DoubleAnimation(.4, 1, TimeSpan.FromMilliseconds(170))
+                    { EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut }, FillBehavior = FillBehavior.Stop });
         });
     }
 }

@@ -63,7 +63,7 @@ public sealed class UsageTrendChart : FrameworkElement
         selected = next; UpdateName(); InvalidateVisual();
     }
     private string Readout(int i) => labels[i] + "  ·  " + (values[i] is { } v
-        ? $"{StatisticsWindow.FormatValue(v)} {unit}" : L.F("无采样", "No sample"));
+        ? $"{StatisticsDashboard.FormatValue(v)} {unit}" : L.F("无采样", "No sample"));
     private void UpdateName()
     {
         var name = selected >= 0 && selected < values.Length

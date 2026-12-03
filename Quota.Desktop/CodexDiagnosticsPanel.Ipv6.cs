@@ -6,12 +6,12 @@ using Quota.Core;
 
 namespace Quota.Desktop;
 
-internal sealed partial class CodexHealthWindow
+internal sealed partial class CodexDiagnosticsPanel
 {
     private async Task RefreshIpv6Async(CodexScanReport scan, CodexIpv6ProxyIssue issue)
     {
         if (busy || demo || report != scan || issue.Adapter is not { } adapter) return;
-        if (!DialogLayout.Confirm(this, L.F("刷新 DHCPv6 租约？", "Refresh the DHCPv6 lease?"),
+        if (!DialogLayout.Confirm(Window.GetWindow(this), L.F("刷新 DHCPv6 租约？", "Refresh the DHCPv6 lease?"),
             L.F("网卡：{0}\nWindows 将先释放再续租这块网卡的 IPv6 地址。现有连接可能短暂中断，也可能需要管理员授权。",
                 "Adapter: {0}\nWindows will release and renew its DHCPv6 lease. Active connections may briefly drop, and administrator approval may be required.", adapter.Name),
             L.F("释放并续租", "Release and renew"))) return;

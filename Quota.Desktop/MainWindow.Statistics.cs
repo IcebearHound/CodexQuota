@@ -11,26 +11,19 @@ public partial class MainWindow
 {
     private readonly UsageStatistics usageStatistics;
     private readonly AccountQuotaHistory accountQuotaHistory;
-    private StatisticsWindow? statisticsWindow;
+    internal const string StatisticsPage = "使用统计";
+    private StatisticsDashboard? statisticsDashboard;
     private DateTimeOffset nextStatisticsSave;
     private bool statisticsSaveFailed;
 
     private void StatisticsClick(object sender, RoutedEventArgs e) => ShowStatistics();
     private void ShowStatistics()
     {
-        if (exiting) return;
-        if (statisticsWindow is { } open)
-        {
-            if (open.WindowState == WindowState.Minimized) open.WindowState = WindowState.Normal;
-            open.Activate(); return;
-        }
-        var window = new StatisticsWindow(usageStatistics, demo, () => settings.ShowTokenRate, () => statisticsSaveFailed,
-            accountQuotaHistory, StatisticsAccounts)
-            { Topmost = Topmost };
-        statisticsWindow = window;
-        window.Closed += (_, _) => statisticsWindow = null;
-        window.Show();
+        if (!exiting) ShowSettingsPage(StatisticsPage);
     }
+
+    private StatisticsDashboard GetStatisticsDashboard() =>
+        statisticsDashboard ??= new(usageStatistics, demo, () => settings.ShowTokenRate, () => statisticsSaveFailed, accountQuotaHistory, StatisticsAccounts);
 
     private void SaveStatistics(bool closing = false)
     {
