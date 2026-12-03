@@ -1,4 +1,7 @@
+using System.Collections.ObjectModel;
+using System.Diagnostics;
 using System.IO;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Windows;
@@ -6,10 +9,96 @@ using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
+using Quota.Desktop;
 using Forms = System.Windows.Forms;
 
 internal static class TaskbarLifecycleSmoke
 {
+    public static async Task CheckRecovery(MainWindow main, string[] args)
+    {
+        var screen = Forms.Screen.PrimaryScreen ?? throw new InvalidOperationException("No primary display available.");
+        var full = screen.Bounds;
+        var work = screen.WorkingArea;
+        var game = FixtureWindow();
+        var accounts = (ObservableCollection<AccountGroupViewModel>)typeof(MainWindow).GetField("visibleAccounts", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(main)!;
+        var widget = new TaskbarWidget(main, accounts, null);
+        var placement = main.GuideSettings.TaskbarPlacement;
+        main.GuideSettings.TaskbarPlacement = "right";
+        try
+        {
+            main.Activate();
+            var desktopHandle = new WindowInteropHelper(main).Handle;
+            widget.Show();
+            // Only allow polling for setup. Neither recovery below gets a manual Align or the main window's maintenance timer.
+            await WaitFor(() => { widget.Align(); return widget.DockVisible; }, "initial taskbar layout is measured");
+            var widgetHandle = new WindowInteropHelper(widget).Handle;
+            bool OnTaskbar() => widget.DockVisible && !widget.DockSuppressed && HitTest(widget, widgetHandle);
+            await WaitFor(OnTaskbar, "initial widget is on top of the taskbar");
+
+            var gameHandle = ShowAt(game, full);
+            await WaitFor(() => GetForegroundWindow() == gameHandle && widget.DockSuppressed && !widget.DockVisible,
+                "switching to fullscreen hides the widget");
+            // Age the real Explorer measurement as if the game had been in fullscreen for a while.
+            var host = typeof(TaskbarWidget).GetField("host", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(widget)!;
+            var snapshot = host.GetType().GetField("snapshot", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(host)!;
+            var staleAt = Stopwatch.GetTimestamp() - 16 * Stopwatch.Frequency;
+            snapshot.GetType().GetProperty("ReadAt")!.SetValue(snapshot, staleAt);
+            host.GetType().GetField("lastProbe", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(host, staleAt);
+            var watch = Stopwatch.StartNew();
+            main.Activate(); game.Hide();
+            await WaitFor(() => OnTaskbar() && GetForegroundWindow() == desktopHandle,
+                "switching away from fullscreen with an expired layout restores the clickable widget without stealing focus", TimeSpan.FromSeconds(1.5));
+            Console.WriteLine($"PASS fullscreen switch with expired layout: widget restored in {watch.ElapsedMilliseconds} ms");
+            var preview = Array.IndexOf(args, "--preview-dir");
+            if (preview >= 0) { await Task.Delay(100); Capture(widget, args[preview + 1]); }
+
+            gameHandle = ShowAt(game, full);
+            await WaitFor(() => GetForegroundWindow() == gameHandle && widget.DockSuppressed && !widget.DockVisible,
+                "fullscreen hides the widget again");
+            watch.Restart();
+            Place(gameHandle, work.Left + 40, work.Top + 40, 480, 320);
+            await WaitFor(() => OnTaskbar() && GetForegroundWindow() == gameHandle,
+                "the same foreground window can leave fullscreen without a focus event", TimeSpan.FromSeconds(1));
+            Console.WriteLine($"PASS fullscreen exit with unchanged focus: widget restored in {watch.ElapsedMilliseconds} ms");
+        }
+        finally { widget.Close(); game.Close(); main.GuideSettings.TaskbarPlacement = placement; }
+    }
+
+    private static nint ShowAt(Window window, System.Drawing.Rectangle bounds)
+    {
+        window.Show();
+        var handle = new WindowInteropHelper(window).Handle;
+        Place(handle, bounds.Left, bounds.Top, bounds.Width, bounds.Height);
+        window.Activate();
+        return handle;
+    }
+
+    private static Window FixtureWindow() => new()
+    {
+        Title = "Taskbar lifecycle fixture", Width = 480, Height = 320, WindowStyle = WindowStyle.None,
+        ResizeMode = ResizeMode.NoResize, Topmost = true, ShowInTaskbar = false,
+        Background = new SolidColorBrush(Color.FromRgb(24, 31, 37)),
+        Content = new TextBlock { Text = "Checking taskbar fullscreen recovery", Foreground = Brushes.White,
+            FontSize = 22, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }
+    };
+
+    private static bool HitTest(TaskbarWidget widget, nint handle)
+    {
+        var center = widget.PointToScreen(new Point(widget.ActualWidth / 2, widget.ActualHeight / 2));
+        return WindowFromPoint(new NativePoint((int)center.X, (int)center.Y)) == handle;
+    }
+
+    private static void Capture(TaskbarWidget widget, string directory)
+    {
+        var origin = widget.PointToScreen(new Point());
+        var end = widget.PointToScreen(new Point(widget.ActualWidth, widget.ActualHeight));
+        using var image = new System.Drawing.Bitmap((int)(end.X - origin.X), (int)(end.Y - origin.Y));
+        using var graphics = System.Drawing.Graphics.FromImage(image);
+        graphics.CopyFromScreen((int)origin.X, (int)origin.Y, 0, 0, image.Size);
+        Directory.CreateDirectory(directory);
+        image.Save(Path.Combine(directory, "taskbar-after-fullscreen.png"));
+    }
+
     public static int Run(string[] args)
     {
         var stateIndex = Array.IndexOf(args, "--taskbar-state");
@@ -20,13 +109,7 @@ internal static class TaskbarLifecycleSmoke
         var thread = new Thread(() =>
         {
             var app = new Application();
-            var window = new Window
-            {
-                Title = "Taskbar lifecycle fixture", Width = 480, Height = 320, WindowStyle = WindowStyle.None,
-                ResizeMode = ResizeMode.NoResize, Topmost = true, Background = new SolidColorBrush(Color.FromRgb(24, 31, 37)),
-                Content = new TextBlock { Text = "Checking taskbar fullscreen recovery", Foreground = Brushes.White,
-                    FontSize = 22, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }
-            };
+            var window = FixtureWindow();
             var timeout = new DispatcherTimer { Interval = TimeSpan.FromSeconds(40) };
             timeout.Tick += (_, _) => { Console.Error.WriteLine("FAIL taskbar lifecycle timed out"); app.Shutdown(1); };
             window.Loaded += async (_, _) =>
@@ -77,13 +160,15 @@ internal static class TaskbarLifecycleSmoke
         catch (Exception error) when (error is IOException or JsonException) { return false; }
     }
 
-    private static async Task WaitFor(Func<bool> ready, string message)
+    private static async Task WaitFor(Func<bool> ready, string message, TimeSpan? timeout = null)
     {
-        var deadline = DateTimeOffset.UtcNow.AddSeconds(10);
-        while (!ready() && DateTimeOffset.UtcNow < deadline) await Task.Delay(100);
+        var watch = Stopwatch.StartNew();
+        while (!ready() && watch.Elapsed < (timeout ?? TimeSpan.FromSeconds(10))) await Task.Delay(40);
         if (!ready()) throw new InvalidOperationException(message);
     }
 
+    [StructLayout(LayoutKind.Sequential)] private readonly record struct NativePoint(int X, int Y);
+    [DllImport("user32.dll")] private static extern nint WindowFromPoint(NativePoint point);
     [DllImport("user32.dll")] private static extern nint GetForegroundWindow();
     [DllImport("user32.dll", SetLastError = true)] private static extern bool SetWindowPos(nint window, nint after, int left, int top, int width, int height, uint flags);
 }

@@ -486,8 +486,8 @@ internal static class NativeWindowSmoke
             type.GetMethod("ProbeLayout", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(host, [handle, NativeBounds(window)]);
             var probing = type.GetField("probing", BindingFlags.Instance | BindingFlags.NonPublic)!;
             var deadline = DateTimeOffset.UtcNow.AddSeconds(5);
-            while ((int)probing.GetValue(host)! != 0 && DateTimeOffset.UtcNow < deadline) await Task.Delay(25);
-            Check((int)probing.GetValue(host)! == 0 && type.GetField("snapshot", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(host) is null,
+            while ((bool)probing.GetValue(host)! && DateTimeOffset.UtcNow < deadline) await Task.Delay(25);
+            Check(!(bool)probing.GetValue(host)! && type.GetField("snapshot", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(host) is null,
                 "own process controls cannot become occupied taskbar layout bounds");
         }
         finally { window.Close(); }

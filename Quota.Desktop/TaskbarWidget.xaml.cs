@@ -30,6 +30,7 @@ public partial class TaskbarWidget : Window
     private readonly TaskbarWindowHost host = new();
     private readonly DispatcherTimer openTimer = new() { Interval = TimeSpan.FromMilliseconds(350) };
     private readonly DispatcherTimer closeTimer = new() { Interval = TimeSpan.FromMilliseconds(550) };
+    private readonly DispatcherTimer visibilityRetry = new(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(250) };
     private AccountGroupViewModel[] observed = [];
     private string? selectedApiKey;
     private readonly string? proofDirectory;
@@ -131,8 +132,11 @@ public partial class TaskbarWidget : Window
         accounts.CollectionChanged += AccountsChanged;
         openTimer.Tick += (_, _) => ShowAccounts(false);
         closeTimer.Tick += (_, _) => { closeTimer.Stop(); if (!flyoutPinned && !Bar.IsMouseOver && flyout is { IsMouseOver: false }) flyout.HideAnimated(); };
+        // Windows can show the taskbar again after the foreground event, or restore the same foreground window.
+        visibilityRetry.Tick += (_, _) => Align();
+        host.LayoutAvailable += Align;
         Loaded += (_, _) => { ObserveAccounts(); host.WatchForeground(QueueAlignment); Align(); Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, WarmFlyout); };
-        Closed += (_, _) => { closed = true; queuedAlignment?.Abort(); host.Dispose(); flyout?.Close(); openTimer.Stop(); closeTimer.Stop(); accounts.CollectionChanged -= AccountsChanged; foreach (var account in observed) account.PropertyChanged -= AccountChanged; };
+        Closed += (_, _) => { closed = true; queuedAlignment?.Abort(); visibilityRetry.Stop(); host.Dispose(); flyout?.Close(); openTimer.Stop(); closeTimer.Stop(); accounts.CollectionChanged -= AccountsChanged; foreach (var account in observed) account.PropertyChanged -= AccountChanged; };
     }
     internal void QueueAlignment()
     {
@@ -162,6 +166,7 @@ public partial class TaskbarWidget : Window
                 try { File.WriteAllText(Path.Combine(proofDirectory, "taskbar-dock-error.txt"), error.NativeErrorCode.ToString()); }
                 catch (Exception failure) when (failure is IOException or UnauthorizedAccessException) { }
         }
+        visibilityRetry.IsEnabled = host.Suppressed;
         UpdateStatus();
     }
     private void AccountsChanged(object? sender, NotifyCollectionChangedEventArgs args)

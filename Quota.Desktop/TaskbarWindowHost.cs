@@ -5,11 +5,11 @@ using System.Diagnostics;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
-using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Interop;
+using System.Windows.Threading;
 using Quota.Core;
 
 namespace Quota.Desktop;
@@ -18,9 +18,10 @@ internal sealed class TaskbarWindowHost : IDisposable
 {
     private const uint GaRoot = 2;
     private const uint SwpNoSize = 0x0001, SwpNoMove = 0x0002, SwpNoActivate = 0x0010, SwpNoOwnerZOrder = 0x0200;
+    private readonly Dispatcher dispatcher = Dispatcher.CurrentDispatcher;
     private nint taskbar;
     private nint handle;
-    private int probing;
+    private bool probing;
     private long lastProbe;
     private int layoutRevision;
     private double weatherWidth = 152;
@@ -46,9 +47,10 @@ internal sealed class TaskbarWindowHost : IDisposable
     public bool FlyoutHitTestVisible => FlyoutNativeVisible && WindowFromPoint(new NativePoint { X = (int)FlyoutBounds.CenterX, Y = (int)FlyoutBounds.CenterY }) == flyoutHandle;
     public PixelRect[] OccupiedBounds { get; private set; } = [];
     public RgbColor? BackgroundColor { get; private set; }
+    public event Action? LayoutAvailable;
 
     public void Hide() { if (WindowAlive) ShowWindow(handle, 0); }
-    public void InvalidateLayout() { Interlocked.Increment(ref layoutRevision); lastProbe = 0; Volatile.Write(ref snapshot, null); }
+    public void InvalidateLayout() { layoutRevision++; lastProbe = 0; snapshot = null; }
 
     public void WatchForeground(Action changed)
     {
@@ -61,6 +63,7 @@ internal sealed class TaskbarWindowHost : IDisposable
     {
         if (foregroundHook != 0) UnhookWinEvent(foregroundHook);
         foregroundHook = 0;
+        LayoutAvailable = null;
     }
 
     public void PositionFlyout(Window window)
@@ -117,9 +120,9 @@ internal sealed class TaskbarWindowHost : IDisposable
         {
             Suppressed = true; Hide(); return false;
         }
-        ProbeLayout(parent, TaskbarBounds);
-        var measured = Volatile.Read(ref snapshot);
+        var measured = snapshot;
         LayoutReady = measured is not null && measured.Taskbar == parent && measured.Bounds == TaskbarBounds && Stopwatch.GetElapsedTime(measured.ReadAt) <= TimeSpan.FromSeconds(15);
+        ProbeLayout(parent, TaskbarBounds);
         if (!LayoutReady) { Hide(); return false; }
         OccupiedBounds = measured!.Occupied;
         if (measured.Widgets is { Width: > 0 } widgets && widgets.Width / scale >= 96) weatherWidth = widgets.Width / scale;
@@ -211,13 +214,14 @@ internal sealed class TaskbarWindowHost : IDisposable
 
     private void ProbeLayout(nint parent, PixelRect bounds)
     {
-        if (lastProbe != 0 && Stopwatch.GetElapsedTime(lastProbe) < TimeSpan.FromSeconds(5)) return;
-        if (Interlocked.CompareExchange(ref probing, 1, 0) != 0) return;
+        if (probing || lastProbe != 0 && Stopwatch.GetElapsedTime(lastProbe) < TimeSpan.FromSeconds(LayoutReady ? 5 : 1)) return;
+        probing = true;
         lastProbe = Stopwatch.GetTimestamp();
-        var revision = Volatile.Read(ref layoutRevision);
+        var revision = layoutRevision;
         // UI Automation can wait on Explorer. Keep it off the WPF dispatcher.
         _ = Task.Run(() =>
         {
+            LayoutSnapshot? measured = null;
             try
             {
                 var controlTypes = new OrCondition(
@@ -257,13 +261,23 @@ internal sealed class TaskbarWindowHost : IDisposable
                     var frame = branches.Select(branch => branch.FindFirst(TreeScope.Subtree, new PropertyCondition(AutomationElement.AutomationIdProperty, "SystemTrayFrame"))).FirstOrDefault(element => element is not null);
                     if (frame is not null && frame.Current.BoundingRectangle is { IsEmpty: false } frameBounds) tray = Pixels(frameBounds);
                 }
-                if (occupied.Length > 0 && revision == Volatile.Read(ref layoutRevision)) Volatile.Write(ref snapshot, new(parent, bounds, occupied, widgets, tray, leftAligned, Stopwatch.GetTimestamp()));
+                if (occupied.Length > 0) measured = new(parent, bounds, occupied, widgets, tray, leftAligned, Stopwatch.GetTimestamp());
             }
             catch (Exception error) when (error is ElementNotAvailableException or COMException or InvalidOperationException or UnauthorizedAccessException)
             {
                 // A recent measured layout remains usable while the next probe retries.
             }
-            finally { Interlocked.Exchange(ref probing, 0); }
+            finally
+            {
+                dispatcher.BeginInvoke(DispatcherPriority.Background, () =>
+                {
+                    probing = false;
+                    if (measured is null || revision != layoutRevision) return;
+                    snapshot = measured;
+                    // A hidden strip waiting for its first usable measurement can dock now.
+                    if (!Suppressed && !LayoutReady) LayoutAvailable?.Invoke();
+                });
+            }
         });
     }
 
