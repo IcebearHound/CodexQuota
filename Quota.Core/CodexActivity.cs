@@ -231,7 +231,7 @@ public sealed class CodexActivityMonitor
         journal.Sessions = journal.Sessions.Where(entry => entry.Value is not null).ToDictionary(entry => entry.Key, entry => entry.Value);
     }
 
-    private static string SessionKey(string path) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Path.GetFullPath(path).ToUpperInvariant())));
+    private static string SessionKey(string path) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(CodexSessionCatalog.NormalizeRolloutPath(path).ToUpperInvariant())));
     public bool PersistenceHealthy { get; private set; } = true;
     private void InterruptUnfinished(DateTimeOffset? interruptedAt = null)
     {

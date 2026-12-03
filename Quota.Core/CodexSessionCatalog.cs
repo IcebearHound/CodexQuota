@@ -55,11 +55,20 @@ internal sealed class CodexSessionCatalog(string home)
     public bool IsCurrentRollout(string? id, string path)
     {
         if (IsAttached(id)) return false;
-        return CurrentRollout(id) is not { } current || string.Equals(Path.GetFullPath(path), current, StringComparison.OrdinalIgnoreCase);
+        return CurrentRollout(id) is not { } current || string.Equals(NormalizeRolloutPath(path), current, StringComparison.OrdinalIgnoreCase);
     }
     public string? CurrentRollout(string? id)
         => id is not null && threads.TryGetValue(id, out var thread) && !string.IsNullOrWhiteSpace(thread.Rollout)
-            ? Path.GetFullPath(Path.IsPathRooted(thread.Rollout) ? thread.Rollout : Path.Combine(home, thread.Rollout)) : null;
+            ? NormalizeRolloutPath(Path.IsPathRooted(thread.Rollout) ? thread.Rollout : Path.Combine(home, thread.Rollout)) : null;
+
+    internal static string NormalizeRolloutPath(string path)
+    {
+        var full = Path.GetFullPath(path);
+        // Windows records the same rollout with or without an extended-length prefix.
+        if (!OperatingSystem.IsWindows() || !full.StartsWith(@"\\?\", StringComparison.Ordinal)) return full;
+        if (full.AsSpan(4).StartsWith(@"UNC\", StringComparison.OrdinalIgnoreCase)) return @"\\" + full[8..];
+        return full.Length >= 7 && char.IsAsciiLetter(full[4]) && full[5] == ':' && full[6] == '\\' ? full[4..] : full;
+    }
 
     public void Refresh()
     {

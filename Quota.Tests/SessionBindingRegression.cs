@@ -20,15 +20,19 @@ internal static class SessionBindingRegression
 
         using var database = new SessionDatabaseFixture(Path.Combine(home, "state_5.sqlite"));
         database.Execute("ALTER TABLE threads ADD COLUMN attached_thread_parent_id TEXT; ALTER TABLE threads ADD COLUMN rollout_path TEXT");
-        database.Execute($"INSERT INTO threads VALUES ('{parent}','Live chat',0,NULL,'{Sql(parentPath)}'); INSERT INTO threads VALUES ('{attachment}','Hidden snapshot',0,'{parent}','{Sql(childPath)}'); INSERT INTO threads VALUES ('{fork}','Independent fork',0,NULL,'{Sql(forkPath)}')");
+        // Codex can store an extended-length path even though Directory.EnumerateFiles returns a drive path.
+        database.Execute($"INSERT INTO threads VALUES ('{parent}','Live chat',0,NULL,'{Sql(Extended(parentPath))}'); INSERT INTO threads VALUES ('{attachment}','Hidden snapshot',0,'{parent}','{Sql(childPath)}'); INSERT INTO threads VALUES ('{fork}','Independent fork',0,NULL,'{Sql(forkPath)}')");
         var monitor = new CodexActivityMonitor(home, store);
         var first = monitor.ReadSince(start);
+        Check(first.RestartThreadId == parent && FrenzyHandoff.Capture(first, start).Single().ThreadId == parent,
+            "both restart modes capture a running desktop chat whose canonical rollout uses an extended Windows path");
         Check(first.SessionIssues!.Single().ThreadId == fork, "attached snapshots are excluded while an independent fork remains actionable");
         Check(CodexThreadLink.CreateCurrent(attachment, home)?.AbsoluteUri == "codex://threads/" + parent, "attached links resolve to the visible parent");
         Check(CodexThreadLink.CreateCurrent(fork, home)?.AbsoluteUri == "codex://threads/" + fork, "ordinary forks keep their own link");
 
         var restart = now.AddSeconds(2);
-        monitor.ReadSince(restart);
+        Check(monitor.ReadSince(restart).SessionIssues!.Any(issue => issue.ThreadId == parent && issue.Kind == CodexActivityKind.Paused),
+            "the canonical-path alias must not prune the running checkpoint when the desktop restarts");
         File.AppendAllText(parentPath, Event("task_started", restart.AddSeconds(1)));
         File.AppendAllText(forkPath, Event("task_complete", restart.AddSeconds(1)));
         var restored = monitor.ReadSince(restart);
@@ -37,9 +41,12 @@ internal static class SessionBindingRegression
         var replacementPath = Path.Combine(sessions, "current-" + parent + ".jsonl");
         File.WriteAllText(replacementPath, Metadata(parent) + Event("task_complete", restart.AddSeconds(3)));
         File.AppendAllText(parentPath, Event("turn_aborted", restart.AddSeconds(2)));
-        database.Execute($"UPDATE threads SET rollout_path='{Sql(replacementPath)}' WHERE id='{parent}'");
+        File.SetLastWriteTimeUtc(replacementPath, restart.AddSeconds(3).UtcDateTime);
+        File.SetLastWriteTimeUtc(parentPath, restart.AddSeconds(2).UtcDateTime);
+        database.Execute($"UPDATE threads SET rollout_path='{Sql(Extended(replacementPath))}' WHERE id='{parent}'");
         var replaced = new CodexActivityMonitor(home, store).ReadSince(restart);
-        Check(replaced.SessionIssues!.Count == 0, "only the canonical rollout contributes status when old and current files share a chat ID");
+        Check(replaced.SessionIssues!.Count == 0 && replaced.Turns.Single(turn => turn.ThreadId == parent).Kind == CodexActivityKind.Completed,
+            "only the canonical rollout contributes status when old and current files share a chat ID");
 
         var checkpoint = store.LoadActivityJournal()!;
         checkpoint.Sessions["legacy-hidden-checkpoint"] = new() { Kind = CodexActivityKind.Paused, ThreadId = attachment, InterruptedAt = restart };
@@ -59,9 +66,10 @@ internal static class SessionBindingRegression
         return Task.CompletedTask;
     }
     private static string Metadata(string id, string? parent = null, bool attached = false)
-        => JsonSerializer.Serialize(new { timestamp = DateTimeOffset.UtcNow, type = "session_meta", payload = new { id, forked_from_id = parent, attached_thread = attached } }) + "\n";
+        => JsonSerializer.Serialize(new { timestamp = DateTimeOffset.UtcNow, type = "session_meta", payload = new { id, originator = "Codex Desktop", forked_from_id = parent, attached_thread = attached } }) + "\n";
     private static string Event(string type, DateTimeOffset time)
         => JsonSerializer.Serialize(new { timestamp = time, type = "event_msg", payload = new { type } }) + "\n";
     private static string Sql(string value) => value.Replace("'", "''");
+    private static string Extended(string path) => path.StartsWith(@"\\", StringComparison.Ordinal) ? @"\\?\UNC\" + path[2..] : @"\\?\" + path;
     private static void Check(bool value, string message) { if (!value) throw new InvalidOperationException(message); }
 }
