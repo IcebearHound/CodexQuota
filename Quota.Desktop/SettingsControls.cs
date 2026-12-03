@@ -89,13 +89,13 @@ internal static class SettingsControls
         parent.Children.Add(line);
     }
 
-    internal static UniformGrid Choices(Panel parent, string label, string[] labels, string[] values, string[] icons, string selected, Action<string> change)
+    internal static UniformGrid Choices(Panel parent, string label, string[] labels, string[] values, string[] icons, string selected, Action<string> change, bool compact = false)
     {
         var grid = new UniformGrid { Columns = labels.Length, Margin = new Thickness(0, 0, -6, 0) };
         for (var index = 0; index < labels.Length; index++)
         {
             var value = values[index];
-            var radio = new RadioButton { Content = StackedLabel(labels[index], icons[index]), IsChecked = selected == value,
+            var radio = new RadioButton { Content = compact ? L.T(labels[index]) : StackedLabel(labels[index], icons[index]), IsChecked = selected == value,
                 GroupName = label, Style = (Style)Application.Current.FindResource("IntervalChoice"), Margin = new Thickness(0, 0, 6, 6), VerticalContentAlignment = VerticalAlignment.Center };
             AutomationProperties.SetName(radio, L.T(labels[index]));
             radio.Checked += (_, _) => change(value); grid.Children.Add(radio);

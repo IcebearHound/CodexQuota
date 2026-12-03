@@ -5,11 +5,12 @@ namespace Quota.Desktop;
 
 public sealed class WidgetPlacementPanel : StackPanel
 {
-    public WidgetPlacementPanel(MainWindow main, bool showFlyoutAction = false)
+    public WidgetPlacementPanel(MainWindow main, bool showFlyoutAction = false, bool inGuide = false)
     {
         var settings = main.GuideSettings;
-        var placement = SettingsControls.Section(this, L.F("任务栏小组件", "Taskbar widget"), "panel-bottom",
+        var placement = inGuide ? new StackPanel() : SettingsControls.Section(this, L.F("任务栏小组件", "Taskbar widget"), "panel-bottom",
             L.F("位置与布局实时生效，独立于主面板精简布局。", "Position and layout apply immediately, independently of the main compact layout."));
+        if (inGuide) Children.Add(SettingsControls.Card(placement));
         var taskbar = SettingsControls.CreateToggle(L.F("放置任务栏小组件", "Show taskbar widget"), "monitor", settings.TaskbarWidgetEnabled);
         placement.Children.Add(taskbar);
         SettingsControls.Divider(placement);
@@ -17,7 +18,7 @@ public sealed class WidgetPlacementPanel : StackPanel
         placement.Children.Add(SettingsControls.Heading(title, "pin"));
         var choices = SettingsControls.Choices(placement, title, [L.F("自动", "Auto"), L.F("靠左", "Left"), L.F("靠右", "Right")],
             ["auto", "left", "right"], ["monitor", "chevron-left", "chevron-right"], settings.TaskbarPlacement,
-            side => main.SetGuideTaskbar(settings.TaskbarWidgetEnabled, side));
+            side => main.SetGuideTaskbar(settings.TaskbarWidgetEnabled, side), compact: inGuide);
         choices.IsEnabled = settings.TaskbarWidgetEnabled;
         Button? flyout = null;
         if (showFlyoutAction)
@@ -35,9 +36,15 @@ public sealed class WidgetPlacementPanel : StackPanel
         }
         taskbar.Checked += (_, _) => ToggleWidget(true);
         taskbar.Unchecked += (_, _) => ToggleWidget(false);
-        if (WindowsTaskbarSettings.SupportsWidgetsSwitch) Children.Add(new TaskbarWeatherPanel(main));
-        var layout = SettingsControls.Section(this, L.T("任务栏布局"), "layout-grid",
+        if (!inGuide && WindowsTaskbarSettings.SupportsWidgetsSwitch) Children.Add(new TaskbarWeatherPanel(main));
+        var layout = inGuide ? placement : SettingsControls.Section(this, L.T("任务栏布局"), "layout-grid",
             L.F("任务栏小组件和展开面板使用同一种布局。", "The taskbar widget and its expanded panel use the same layout."));
-        SettingsControls.Choices(layout, "任务栏布局", ["圆环模式", "状态条模式"], ["ring", "bar"], ["rotate-cw", "activity"], settings.DetailedTaskbar ? "bar" : "ring", value => main.SetTaskbarLayout(value == "bar"));
+        if (inGuide)
+        {
+            SettingsControls.Divider(layout);
+            layout.Children.Add(SettingsControls.Heading(L.T("任务栏布局"), "layout-grid"));
+        }
+        SettingsControls.Choices(layout, "任务栏布局", ["圆环模式", "状态条模式"], ["ring", "bar"], ["rotate-cw", "activity"], settings.DetailedTaskbar ? "bar" : "ring", value => main.SetTaskbarLayout(value == "bar"), compact: inGuide);
+        if (inGuide && WindowsTaskbarSettings.SupportsWidgetsSwitch) Children.Add(new TaskbarWeatherPanel(main));
     }
 }

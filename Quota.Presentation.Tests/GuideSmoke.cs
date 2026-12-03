@@ -121,8 +121,8 @@ internal static class GuideSmoke
                     else if (args.Contains("--installed-guide")) await CheckInstalledGuide(guide, store);
                     else if (args.Contains("--monitoring-smoke") && demo) await CheckMonitoring(guide, (MainWindow)app.MainWindow, store, args);
                     else if (args.Contains("--screenshots") && demo) await ProductScreenshotSmoke.Run((MainWindow)app.MainWindow, args);
-                    else if (demo) await CheckLayouts(guide, args);
-                    else await CheckCancel(app, guide, store);
+                    else if (demo) await CheckLayouts(guide, store, args);
+                    else await CheckCancel(app, guide, store, args);
                     result = 0;
                 }
                 catch (Exception error) { Console.Error.WriteLine("FAIL guide smoke " + error); }
@@ -432,10 +432,13 @@ internal static class GuideSmoke
         using var stream = File.Create(Path.Combine(folder, filename)); png.Save(stream);
     }
 
-    private static async Task CheckLayouts(GuideWindow guide, string[] args)
+    private static async Task CheckLayouts(GuideWindow guide, AccountStore store, string[] args)
     {
+        var main = (MainWindow)Application.Current.MainWindow;
+        foreach (var language in new[] { "zh-CN", "en" })
         foreach (var size in new[] { new Size(820, 560), new Size(480, 560), new Size(360, 560), new Size(600, 360), new Size(300, 560) })
         {
+            main.SetGuideLanguage(language);
             var width = size.Width;
             guide.Width = width; guide.Height = size.Height;
             for (var page = 0; page <= GuideWindow.StartupChapter; page++)
@@ -444,32 +447,63 @@ internal static class GuideSmoke
                 var surface = (Border)guide.Content;
                 Check(surface.CornerRadius == new CornerRadius(8) && surface.Clip is RectangleGeometry { RadiusX: 8, RadiusY: 8 } clip && Math.Abs(clip.Rect.Width - surface.ActualWidth) < 1, "guide corners and content clip stay consistent on every page and size");
                 var navigation = Descendants<RadioButton>(guide).Where(button => button.GroupName == "guide-chapters").ToArray();
-                Check(navigation.Length == 7 && navigation.All(button => AutomationProperties.GetName(button).Length > 0), "chapter navigation names");
+                Check(navigation.Length == 7 && navigation.All(button => AutomationProperties.GetName(button).Length > 0) &&
+                    navigation[page].IsChecked == true && navigation.Count(button => button.IsChecked == true) == 1, "one active chapter and seven accessible names");
                 var close = Descendants<Button>(guide).Single(button => Equals(button.ToolTip, L.T("关闭")));
                 Check(AutomationProperties.GetName(close) == L.T("关闭") && close.Padding == new Thickness(0), "guide close icon has a localized accessible name and centered content");
-                var navGrid = (UniformGrid)VisualTreeHelper.GetParent(navigation[0]);
-                Check(navGrid.Columns == (width < 440 ? 3 : 4), "responsive chapter columns");
+                var rail = width >= 680 && size.Height >= 400;
+                Check(rail ? VisualTreeHelper.GetParent(navigation[0]) is StackPanel
+                    : VisualTreeHelper.GetParent(navigation[0]) is UniformGrid { Columns: 7 }
+                      && navigation.All(button => Equals(button.ToolTip, AutomationProperties.GetName(button))), "wide rail or a single compact row with chapter tooltips");
                 foreach (var button in navigation) CheckInside(button, guide, "chapter bounds");
-                var next = Descendants<Button>(guide).Single(button => Equals(button.Content, page == GuideWindow.StartupChapter ? "Finish" : "Next"));
-                var skip = Descendants<Button>(guide).Single(button => Equals(button.Content, "Set up later"));
+                var next = Descendants<Button>(guide).Single(button => Equals(button.Content, page == GuideWindow.StartupChapter ? L.F("完成", "Finish") : L.F("下一步", "Next")));
+                var skip = Descendants<Button>(guide).Single(button => Equals(button.Content, L.F("稍后设置", "Set up later")));
+                Check(Equals(Descendants<TextBlock>(next).Single().Foreground, guide.FindResource("ToggleThumb")), "primary label uses contrasting ink in its template");
                 CheckInside(next, guide, "next button bounds"); CheckInside(skip, guide, "skip button bounds");
                 Check(!Bounds(next, guide).IntersectsWith(Bounds(skip, guide)), "footer buttons overlap");
                 var scroll = Descendants<ScrollViewer>(guide).Single(viewer => viewer.Content is StackPanel);
                 Check(scroll.ViewportHeight > 100 && scroll.ExtentWidth <= scroll.ViewportWidth + 1, "content remains accessible");
-                if (page == 0 && width < 700)
+                if (page == 0)
                 {
                     var ring = Descendants<QuotaRing>(guide).Single(); var bar = Descendants<ProgressBar>(guide).First();
-                    Check(Bounds(bar, guide).Top > Bounds(ring, guide).Bottom, "quota preview stacks on narrow screens");
+                    Check(Bounds(bar, guide).Left >= Bounds(ring, guide).Right && Bounds(bar, guide).Right <= width, "short and weekly sample fit beside the dial");
                 }
-                if (page == 3)
-                {
-                    if (width < 700 && size.Height >= 480) Check(Bounds(scroll, guide).Contains(Bounds(Descendants<StatusLamp>(guide).Single(), guide)), "status preview visible on narrow screens");
-                    await CheckStates(guide);
-                }
-                Console.WriteLine($"PASS guide chapter {page + 1} at {width} × {size.Height} DIP");
+                if (page == 3) Check(Bounds(scroll, guide).Contains(Bounds(Descendants<StatusLamp>(guide).Single(), guide)), "status preview visible above the fold");
             }
+            Console.WriteLine($"PASS seven {language} guide chapters at {width} × {size.Height} DIP");
         }
-        guide.Width = 480; guide.ShowPage(GuideWindow.StartupChapter); await Settle(guide);
+        guide.Width = 360;
+        guide.ShowPage(0); await Settle(guide);
+        var ringSample = Descendants<QuotaRing>(guide).Single();
+        var previewUsed = Descendants<CheckBox>(guide).Single(box => AutomationProperties.GetName(box) == "Preview used quota");
+        var savedBasis = main.GuideSettings.ShowUsed;
+        previewUsed.IsChecked = !savedBasis; await Settle(guide);
+        var values = Descendants<ProgressBar>(guide).Select(bar => bar.Value).ToArray();
+        Check(ringSample == Descendants<QuotaRing>(guide).Single() && values.SequenceEqual(savedBasis ? new[] { 72d, 88d } : new[] { 28d, 12d })
+            && main.GuideSettings.ShowUsed == savedBasis, "quota preview updates in place without changing the saved preference");
+        Descendants<Button>(guide).Single(button => Equals(button.Content, "Next")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Settle(guide);
+        Check(Descendants<Button>(guide).Any(button => AutomationProperties.GetName(button) == "Sign in with Codex"), "Next opens the accounts chapter");
+        Descendants<Button>(guide).Single(button => Equals(button.Content, "Back")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Settle(guide);
+        Check(Descendants<QuotaRing>(guide).Count() == 1, "Back returns to the quota chapter");
+        var metrics = Descendants<CheckBox>(guide).Single(box => AutomationProperties.GetName(box) == "Local output rate (TPS)");
+        metrics.IsChecked = false;
+        Check(!store.LoadSettings().ShowTokenRate, "metrics toggle writes the shared preference");
+        metrics.IsChecked = true;
+        guide.ShowPage(2); await Settle(guide);
+        var apiToggle = Descendants<CheckBox>(guide).Single(box => AutomationProperties.GetName(box) == "Monitor API promotional credits");
+        var connectApi = Descendants<Button>(guide).Single(button => AutomationProperties.GetName(button) == "Connect API account");
+        Check(apiToggle.IsChecked == false && !connectApi.IsEnabled, "API connection stays disabled until opt-in");
+        apiToggle.IsChecked = true; await Settle(guide);
+        Check(connectApi.IsEnabled && store.LoadSettings().MonitorApiCredits, "API connection enables in place and persists");
+        apiToggle.IsChecked = false;
+        Check(!connectApi.IsEnabled && !store.LoadSettings().MonitorApiCredits, "opting out disables the API connection again");
+        guide.ShowPage(3); await Settle(guide);
+        var demo = Descendants<StatusPreviewPanel>(guide).Single();
+        Check(!demo.Playback.IsEnabled, "guide status examples don't advance until playback is enabled");
+        await CheckStates(guide);
+        guide.ShowPage(GuideWindow.StartupChapter); await Settle(guide);
         var startup = Descendants<CheckBox>(guide).Single(box => AutomationProperties.GetName(box) == "Start with Windows");
         Check(startup.IsChecked == false, "guide recommends without enabling startup");
         startup.IsChecked = true; await Settle(guide);
@@ -483,8 +517,11 @@ internal static class GuideSmoke
         Check(Descendants<TextBlock>(guide).Any(text => text.Text.Contains("演示模式")), "connection feedback switches language");
         Check(Descendants<RadioButton>(guide).Any(button => AutomationProperties.GetName(button) == "连接账号"), "navigation switches language");
         Console.WriteLine("PASS guide connection feedback and navigation language");
-        await SimplifiedModeSmoke.Run((MainWindow)Application.Current.MainWindow, args);
-        await NativeWindowSmoke.Run((MainWindow)Application.Current.MainWindow, args);
+        if (!args.Contains("--guide-only"))
+        {
+            await SimplifiedModeSmoke.Run(main, args);
+            await NativeWindowSmoke.Run(main, args);
+        }
         await CheckLampLifetime();
         guide.ShowPage(3); await Settle(guide);
         Descendants<CheckBox>(guide).Single(box => AutomationProperties.GetName(box) == "自动轮播演示").IsChecked = true;
@@ -500,9 +537,9 @@ internal static class GuideSmoke
         {
             Directory.CreateDirectory(args[outputIndex + 1]);
             guide.ShowPage(3); await Settle(guide); await Task.Delay(300);
-            var bitmap = new RenderTargetBitmap((int)guide.ActualWidth, (int)guide.ActualHeight, 96, 96, PixelFormats.Pbgra32);
-            bitmap.Render(guide); var encoder = new PngBitmapEncoder(); encoder.Frames.Add(BitmapFrame.Create(bitmap));
-            using var stream = File.Create(Path.Combine(args[outputIndex + 1], "guide-narrow.png")); encoder.Save(stream);
+            Descendants<RadioButton>(guide).First(choice => choice.GroupName == "guide-status").IsChecked = true;
+            await Settle(guide);
+            Capture(guide, args[outputIndex + 1], "guide-narrow.png");
         }
         var activeLamp = Descendants<StatusLamp>(guide).Single();
         guide.Close(); await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
@@ -530,17 +567,20 @@ internal static class GuideSmoke
         }
     }
 
-    private static async Task CheckCancel(App app, GuideWindow guide, AccountStore store)
+    private static async Task CheckCancel(App app, GuideWindow guide, AccountStore store, string[] args)
     {
         var main = (MainWindow)app.MainWindow;
         var startupField = typeof(MainWindow).GetField("startupRefresh", BindingFlags.Instance | BindingFlags.NonPublic)!;
         var original = (Task?)startupField.GetValue(main);
         if (original is not null) await original;
-        NativeWindowSmoke.CheckNotificationRecovery(main, store);
-        AccountFlowSmoke.CheckReloginCommit(main, store);
-        await AccountFlowSmoke.CheckLoginDialogs(main);
-        await AccountFlowSmoke.CheckImportNotices(main, store);
-        AccountFlowSmoke.CheckRemovalDuringRefresh(main, store);
+        if (!args.Contains("--guide-only"))
+        {
+            NativeWindowSmoke.CheckNotificationRecovery(main, store);
+            AccountFlowSmoke.CheckReloginCommit(main, store);
+            await AccountFlowSmoke.CheckLoginDialogs(main);
+            await AccountFlowSmoke.CheckImportNotices(main, store);
+            AccountFlowSmoke.CheckRemovalDuringRefresh(main, store);
+        }
         var pending = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         startupField.SetValue(main, pending.Task);
         try

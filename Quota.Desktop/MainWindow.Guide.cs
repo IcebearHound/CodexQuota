@@ -1,5 +1,4 @@
 using System;
-using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -15,7 +14,6 @@ public partial class MainWindow
     private bool WidgetsAllowed => demo || settings.GuideVersion >= 1 || guidePlacementActive;
     internal WidgetSettings GuideSettings => settings;
     internal bool GuideDemo => demo;
-    internal int GuideAccountCount => visibleAccounts.Count(account => account.HasMetric);
 
     private void ShowUserGuide(int page = 0)
     {

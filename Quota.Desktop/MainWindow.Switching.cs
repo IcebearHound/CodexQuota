@@ -33,7 +33,9 @@ public partial class MainWindow
                 SaveSettings();
                 if (inGuide && settingsPage == "账号") QueueSettingsRender();
                 if (!inGuide) guideWindow?.RefreshAccountSwitchingOptions();
-            }, L.F("此开关只控制普通自动换号，与狂暴模式的选账号设置独立。需有已连接且有额度的备用账号。换号会重启运行中的 Codex 桌面端并打开原会话，任务需手动继续。",
+            }, inGuide ? L.F("需要有额度的备用账号。桌面端会重启并打开原会话，任务需手动续跑。",
+                "Requires a backup with quota. The desktop app restarts and reopens the chat; resume work manually.") :
+                L.F("此开关只控制普通自动换号，与狂暴模式的选账号设置独立。需有已连接且有额度的备用账号。换号会重启运行中的 Codex 桌面端并打开原会话，任务需手动继续。",
                 "This controls ordinary switching only, independently of Frenzy's account selection. Requires a connected backup with quota. A running Codex desktop app restarts and reopens the previous chat so you can continue manually."));
         SettingsControls.Toggle(section, L.F("换号时保留本地项目分组", "Keep local project groups when switching"), "layers",
             settings.SyncSidebarProjectGroups, enabled =>
@@ -43,7 +45,8 @@ public partial class MainWindow
                 SaveSettings();
                 if (inGuide && settingsPage == "账号") QueueSettingsRender();
                 if (!inGuide) guideWindow?.RefreshAccountSwitchingOptions();
-            }, L.F("退出 Codex 后，将缺失的本地项目分组补到目标账号。保留已有分组，不复制聊天或云端项目。",
+            }, inGuide ? L.F("补齐缺失的分组，不复制聊天或云端项目。", "Fill in missing groups without copying chats or cloud projects.") :
+                L.F("退出 Codex 后，将缺失的本地项目分组补到目标账号。保留已有分组，不复制聊天或云端项目。",
                 "After Codex closes, fill in missing local project groups for the destination account. Existing groups, chats, and cloud projects stay unchanged."));
     }
 

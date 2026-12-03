@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
@@ -17,18 +18,21 @@ public sealed class StatusPreviewPanel : StackPanel
     private DispatcherTimer playback => Playback;
     private StackPanel body => this;
     private readonly CodexStatusViewModel previewStatus = new();
+    private readonly bool inGuide;
     private int statusIndex;
-    private bool automatic = SystemParameters.ClientAreaAnimation, selectingStatus;
+    private bool automatic, selectingStatus;
     private bool wasNarrow = true;
-    private bool Narrow => ActualWidth < 600;
+    private bool Narrow => inGuide || ActualWidth < 600;
     private StackPanel? statusDetail;
     private Border? statusCard;
     private RadioButton[] statusChoices = [];
     private CheckBox? autoplay;
     private Window? owner;
 
-    public StatusPreviewPanel()
+    public StatusPreviewPanel(bool inGuide = false)
     {
+        this.inGuide = inGuide;
+        automatic = !inGuide && SystemParameters.ClientAreaAnimation;
         playback.Tick += (_, _) => SelectStatus((statusIndex + 1) % CodexStatusExamples.Count);
         Loaded += (_, _) =>
         {
@@ -56,19 +60,37 @@ public sealed class StatusPreviewPanel : StackPanel
         var grid = new Grid();
         if (Narrow) { grid.RowDefinitions.Add(new() { Height = GridLength.Auto }); grid.RowDefinitions.Add(new() { Height = GridLength.Auto }); }
         else { grid.ColumnDefinitions.Add(new() { Width = new GridLength(210) }); grid.ColumnDefinitions.Add(new()); }
-        var list = new UniformGrid { Columns = Narrow ? 2 : 1, Margin = Narrow ? new Thickness(0, 14, 0, 0) : new Thickness(0, 0, 18, 0) };
+        var list = new UniformGrid { Columns = inGuide ? 3 : Narrow ? 2 : 1,
+            Margin = Narrow ? new Thickness(0, inGuide ? 10 : 14, 0, 0) : new Thickness(0, 0, 18, 0) };
         statusChoices = new RadioButton[CodexStatusExamples.Count];
         for (var i = 0; i < statusChoices.Length; i++)
         {
             var selected = i; var scenario = CodexStatusExamples.Get(i);
-            var label = SettingsControls.Label(scenario.Name, new[] { "activity", "check", "ellipsis", "bell", "minus", "x", "x", "info", "monitor" }[i]);
-            label.MaxWidth = Narrow ? Math.Max(80, ((ActualWidth > 0 ? ActualWidth : 344) - 54) / 2) : 170;
+            FrameworkElement label;
+            if (inGuide)
+            {
+                var labelText = scenario.Kind == CodexActivityKind.Offline ? L.F("离线 / 未知", "Offline / unknown") : scenario.Name;
+                var text = new TextBlock { Text = labelText, TextWrapping = TextWrapping.Wrap, FontSize = 12 };
+                text.SetBinding(TextBlock.ForegroundProperty, new Binding(nameof(Control.Foreground)) { RelativeSource = new(RelativeSourceMode.FindAncestor, typeof(RadioButton), 1) });
+                label = text;
+            }
+            else
+            {
+                label = SettingsControls.Label(scenario.Name, new[] { "activity", "check", "ellipsis", "bell", "minus", "x", "x", "info", "monitor" }[i]);
+                label.MaxWidth = Narrow ? Math.Max(80, ((ActualWidth > 0 ? ActualWidth : 344) - 54) / 2) : 170;
+            }
             var choice = new RadioButton
             {
                 Content = label,
-                IsChecked = i == statusIndex, GroupName = "guide-status", Style = (Style)FindResource("IntervalChoice"),
-                Margin = new Thickness(0, 0, Narrow ? 6 : 0, 6), HorizontalContentAlignment = HorizontalAlignment.Left
+                IsChecked = i == statusIndex, GroupName = "guide-status", Style = (Style)FindResource(inGuide ? "SettingsNavigation" : "IntervalChoice"),
+                Margin = inGuide ? new Thickness(0, 0, 4, 3) : new Thickness(0, 0, Narrow ? 6 : 0, 6),
+                HorizontalContentAlignment = HorizontalAlignment.Left
             };
+            if (inGuide)
+            {
+                choice.Padding = new Thickness(10, 5, 4, 5);
+                choice.MinHeight = 30;
+            }
             AutomationProperties.SetName(choice, scenario.Name);
             choice.PreviewMouseLeftButtonDown += (_, _) => PausePlayback();
             choice.PreviewKeyDown += (_, args) => { if (args.Key is Key.Space or Key.Enter) PausePlayback(); };
@@ -90,7 +112,8 @@ public sealed class StatusPreviewPanel : StackPanel
         autoplay.Margin = new Thickness(0, 8, 0, 8);
         autoplay.IsEnabled = SystemParameters.ClientAreaAnimation;
         autoplay.Checked += (_, _) => { automatic = true; UpdatePlayback(); }; autoplay.Unchecked += (_, _) => { automatic = false; UpdatePlayback(); }; body.Children.Add(autoplay);
-        body.Children.Add(Text(L.F("状态灯汇总本机 Codex 进程、会话事件和当前账号额度。额度读取异常和会话错误同时发生时，悬停会分别列出。未写入事件的等待可能暂时无法识别。", "The light reflects the local Codex process, chat events and current account quota. Hover to see quota and chat errors listed separately when both occur. Waits without recorded events may be unavailable."), 11, true, 0));
+        if (!inGuide)
+            body.Children.Add(Text(L.F("状态灯汇总本机 Codex 进程、会话事件和当前账号额度。额度读取异常和会话错误同时发生时，悬停会分别列出。未写入事件的等待可能暂时无法识别。", "The light reflects the local Codex process, chat events and current account quota. Hover to see quota and chat errors listed separately when both occur. Waits without recorded events may be unavailable."), 11, true, 0));
         SelectStatus(statusIndex);
     }
 
@@ -116,7 +139,8 @@ public sealed class StatusPreviewPanel : StackPanel
             Grid.SetColumn(label, 1); hero.Children.Add(label); statusDetail.Children.Add(hero);
         }
         else { statusDetail.Children.Add(halo); statusDetail.Children.Add(statusName); statusDetail.Children.Add(pattern); }
-        var explanation = Text(scenario.Detail, Narrow ? 12 : 13, true, 0); explanation.Margin = new Thickness(0, Narrow ? 16 : 0, 0, 0); statusDetail.Children.Add(explanation);
+        var explanation = Text(scenario.Detail, Narrow ? 12 : 13, true, 0);
+        explanation.Margin = new Thickness(0, inGuide ? 10 : Narrow ? 16 : 0, 0, 0); statusDetail.Children.Add(explanation);
         if (index == 2)
         {
             var prompt = Text(L.F("演示提示  ·  请返回 Codex 完成确认", "Sample prompt  ·  Return to Codex to confirm"), 11, false, 0);
@@ -145,7 +169,6 @@ public sealed class StatusPreviewPanel : StackPanel
         if (autoplay is not null) autoplay.IsChecked = false;
     }
 
-    private static AppIcon Glyph(string kind) => new() { Kind = kind, Width = 16, Height = 16, VerticalAlignment = VerticalAlignment.Center };
     private static TextBlock Text(string text, int size = 13, bool muted = false, double bottom = 10)
     {
         var block = DialogLayout.Text(text, size, muted); block.Margin = new Thickness(0, 0, 0, bottom); return block;

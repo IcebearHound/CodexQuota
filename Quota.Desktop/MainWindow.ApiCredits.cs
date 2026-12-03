@@ -28,18 +28,23 @@ public partial class MainWindow
 
     internal void BuildApiCreditOptions(Panel body, Window owner, bool inGuide = false)
     {
-        var section = SettingsControls.Section(body, L.F("API 赠送额度监控", "API credit monitoring"), "layers",
-            inGuide ? "" : L.F("只读 OpenAI Platform 账单。每个组织独立显示，不会切换当前 Codex 账号。", "Read OpenAI Platform billing. Each organization appears separately and never switches the active Codex account."));
-        SettingsControls.Toggle(section, L.F("监控 API 赠送额度", "Monitor API promotional credits"), "refresh-cw",
-            settings.MonitorApiCredits, SetApiMonitoring,
-            L.F("默认关闭。开启后，按自动刷新间隔查询账单（最短 5 分钟）。关闭后停止查询和提醒，保留连接。", "Off by default. Checks billing at your auto-refresh interval, at most once every 5 minutes. Turning it off stops checks and alerts but keeps connections."));
+        var section = inGuide ? new StackPanel() : SettingsControls.Section(body, L.F("API 赠送额度监控", "API credit monitoring"), "layers",
+            L.F("只读 OpenAI Platform 账单。每个组织独立显示，不会切换当前 Codex 账号。", "Read OpenAI Platform billing. Each organization appears separately and never switches the active Codex account."));
+        if (inGuide) body.Children.Add(SettingsControls.Card(section));
         var add = SettingsControls.Action(L.F("连接 API 账号", "Connect API account"), "log-in", async () => await ConnectApiAccountAsync(owner));
         add.IsEnabled = settings.MonitorApiCredits;
+        if (inGuide) add.Margin = new Thickness(0, 8, 0, 0);
+        SettingsControls.Toggle(section, L.F("监控 API 赠送额度", "Monitor API promotional credits"), "refresh-cw",
+            settings.MonitorApiCredits, enabled =>
+            {
+                add.IsEnabled = enabled;
+                SetApiMonitoring(enabled);
+                if (!inGuide) guideWindow?.RefreshApiCreditOptions();
+            },
+            inGuide ? L.F("只读账单；关闭监控后保留已连接的账号。", "Reads billing only. Turning monitoring off keeps your connections.") :
+                L.F("默认关闭。开启后，按自动刷新间隔查询账单（最短 5 分钟）。关闭后停止查询和提醒，保留连接。", "Off by default. Checks billing at your auto-refresh interval, at most once every 5 minutes. Turning it off stops checks and alerts but keeps connections."));
         section.Children.Add(add);
-        if (inGuide)
-            section.Children.Add(DialogLayout.Text(L.F("在独立窗口登录 OpenAI Platform。应用会自动读取当前组织的账单并返回额度面板。",
-                "Sign in to OpenAI Platform in the separate window. The app reads billing for the selected organization and returns to the quota panel."), 11, true));
-        else
+        if (!inGuide)
         {
             foreach (var account in accounts.Where(account => account.Record.IsApi))
             {
@@ -70,7 +75,7 @@ public partial class MainWindow
         else if (enabled) _ = RefreshApiAccountsAsync();
         RebuildAccountGroups();
         SaveSettings();
-        QueueSettingsRender(); guideWindow?.RefreshApiCreditOptions();
+        QueueSettingsRender();
     }
 
     private async Task RefreshApiAccountsAsync()

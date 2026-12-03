@@ -13,12 +13,12 @@ public partial class MainWindow
 
     internal void BuildMonitoringOptions(Panel parent, bool inGuide = false)
     {
-        var section = SettingsControls.Section(parent, L.F("顶栏速率", "Header metrics"), "activity",
+        var section = SettingsControls.Section(parent, L.F("顶栏速率", "Header metrics"), "activity", inGuide ? "" :
             L.F("两项默认开启，显示在主面板和精简小组件的顶栏；任务栏有空位时也会显示。", "Both are on by default. They appear in the dashboard and compact widget headers, and on the taskbar when there is room."));
-        var tokenHint = TokenRateViewModel.Explanation + (inGuide ? L.F(" 例如：12.5 token/s。", " Example: 12.5 tokens/s.") : "");
-        var quotaHint = L.F("当前账号同一额度窗口最近一小时的平均消耗。接口读数不变时显示「未见变化」；重置或采样不足时显示「—」。",
-            "Average quota use for the active account over the last hour. If readings stay the same, shows “No change”. A dash indicates a reset or too few samples.")
-            + (inGuide ? L.F(" 例如：2.00/h。", " Example: 2.00/h.") : "");
+        var tokenHint = inGuide ? L.F("最近 60 秒的平均输出速度。", "Average output over the last 60 seconds.") : TokenRateViewModel.Explanation;
+        var quotaHint = inGuide ? L.F("当前账号每小时平均消耗的额度。", "Average hourly quota use for the active account.") :
+            L.F("当前账号同一额度窗口最近一小时的平均消耗。接口读数不变时显示「未见变化」；重置或采样不足时显示「—」。",
+                "Average quota use for the active account over the last hour. If readings stay the same, shows “No change”. A dash indicates a reset or too few samples.");
         SettingsControls.Toggle(section, L.F("本机输出速率（TPS）", "Local output rate (TPS)"), "activity", settings.ShowTokenRate,
             on => SetMonitoringOption(true, on, inGuide), tokenHint);
         SettingsControls.Toggle(section, L.F("额度消耗速率", "Quota consumption rate"), "minus", settings.ShowQuotaPace,
