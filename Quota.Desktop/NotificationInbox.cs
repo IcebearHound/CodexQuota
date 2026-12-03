@@ -25,13 +25,14 @@ public sealed class NotificationInbox : Observable
             .Take(Capacity).ToArray(), save: false);
     }
 
-    internal void Record(string title, string detail, NotificationCategory category, NotificationTone tone = NotificationTone.Neutral,
-        NotificationDestination destination = NotificationDestination.None, bool resetSource = false, string? occurrence = null)
+    internal NotificationEntry Record(string title, string detail, NotificationCategory category, NotificationTone tone = NotificationTone.Neutral,
+        NotificationDestination destination = NotificationDestination.None, bool resetSource = false, string? occurrence = null, string[]? targets = null)
     {
-        if (occurrence is not null && Entries.Any(entry => entry.Occurrence == occurrence)) return;
+        if (occurrence is not null && Entries.FirstOrDefault(entry => entry.Occurrence == occurrence) is { } existing) return existing;
         var entry = new NotificationEntry(Guid.NewGuid(), DateTimeOffset.UtcNow, title, detail, category, tone,
-            destination, resetSource, Occurrence: occurrence);
+            destination, resetSource, Occurrence: occurrence, Targets: targets);
         Replace(Entries.Prepend(entry).Take(Capacity).ToArray());
+        return entry;
     }
 
     internal void MarkRead(Guid id)

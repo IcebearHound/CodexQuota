@@ -15,15 +15,16 @@ public partial class NotificationCenterWindow : Window
     private readonly CodexStatusViewModel status;
     private readonly ResetStatusViewModel resetStatus;
     private readonly FrenzyStatusViewModel frenzyStatus;
-    private readonly Action openSettings, openIssues, openUpdates;
-    private readonly Action<string> openFrenzy;
+    private readonly Action openSettings, openIssues;
+    private readonly Action<NotificationEntry, Window> openEntry;
+    private readonly Action<NotificationEntry> openFrenzy;
     private readonly ObservableCollection<InboxRow> rows = [];
 
     internal NotificationCenterWindow(NotificationInbox inbox, CodexStatusViewModel status, ResetStatusViewModel resetStatus,
-        FrenzyStatusViewModel frenzyStatus, Action openSettings, Action openIssues, Action openUpdates, Action<string> openFrenzy)
+        FrenzyStatusViewModel frenzyStatus, Action openSettings, Action openIssues, Action<NotificationEntry, Window> openEntry, Action<NotificationEntry> openFrenzy)
     {
         this.inbox = inbox; this.status = status; this.resetStatus = resetStatus;
-        this.openSettings = openSettings; this.openIssues = openIssues; this.openUpdates = openUpdates;
+        this.openSettings = openSettings; this.openIssues = openIssues; this.openEntry = openEntry;
         this.frenzyStatus = frenzyStatus; this.openFrenzy = openFrenzy;
         InitializeComponent();
         DialogLayout.Configure(this, null, L.T("通知中心"), 570);
@@ -131,7 +132,7 @@ public partial class NotificationCenterWindow : Window
         for (var i = 0; i < entries.Length; i++)
         {
             var entry = entries[i];
-            var offerFrenzy = !frenzyStatus.Visible && entry.Destination == NotificationDestination.Frenzy
+            var offerFrenzy = !frenzyStatus.Visible && entry.Destination is NotificationDestination.Frenzy or NotificationDestination.ResetAnnouncement
                 && resetStatus.Current is { Kind: PromotionalResetKind.Global } current && current.Id == entry.Occurrence;
             if (i == rows.Count || rows[i].Entry.Id != entry.Id) rows.Insert(i, new InboxRow(entry, offerFrenzy));
             else if (refreshLabels || rows[i].Entry != entry || rows[i].OfferFrenzy != offerFrenzy) rows[i] = new InboxRow(entry, offerFrenzy);
@@ -161,14 +162,10 @@ public partial class NotificationCenterWindow : Window
     {
         if (sender is Button { Tag: InboxRow row }) inbox.MarkRead(row.Entry.Id);
     }
-    private void DestinationClick(object sender, RoutedEventArgs args)
-    {
-        if (sender is not Button { Tag: InboxRow row }) return;
-        inbox.MarkRead(row.Entry.Id);
-        if (row.Entry.Destination == NotificationDestination.SessionIssues) openIssues();
-        else if (row.Entry.Destination == NotificationDestination.Updates) openUpdates();
-        else if (row.OfferFrenzy && row.Entry.Occurrence is { } id) openFrenzy(id);
-    }
+    private void EntryClick(object sender, RoutedEventArgs args)
+    { if (sender is Button { Tag: InboxRow row }) openEntry(row.Entry, this); }
+    private void FrenzyClick(object sender, RoutedEventArgs args)
+    { if (sender is Button { Tag: InboxRow { OfferFrenzy: true } row }) openFrenzy(row.Entry); }
     private void SourceClick(object sender, RoutedEventArgs args) => ResetStatusViewModel.OpenSource();
 
     private sealed class InboxRow(NotificationEntry entry, bool offerFrenzy)
@@ -179,12 +176,17 @@ public partial class NotificationCenterWindow : Window
         public bool ResetSource => entry.ResetSource;
         public bool IsUnread => !entry.IsRead;
         public bool OfferFrenzy => offerFrenzy;
-        public bool HasDestination => OfferFrenzy || entry.Destination is NotificationDestination.SessionIssues or NotificationDestination.Updates;
+        public string FrenzyLabel => MainWindow.EnableFrenzyLabel;
+        public string OpenLabel => L.F("打开相关内容：{0}", "Open related content: {0}", Title);
         public string DestinationLabel => entry.Destination switch
         {
             NotificationDestination.SessionIssues => L.T("异常会话"),
-            NotificationDestination.Frenzy => MainWindow.EnableFrenzyLabel,
-            _ => L.F("版本与更新", "Version and updates")
+            NotificationDestination.Thread => L.F("查看相关会话", "View related chats"),
+            NotificationDestination.Updates => L.F("版本与更新", "Version and updates"),
+            NotificationDestination.AccountQuota => L.F("查看账号额度", "View account quota"),
+            NotificationDestination.ResetCards => L.F("查看重置卡", "View reset cards"),
+            NotificationDestination.Frenzy when entry.Occurrence is null => L.T("狂暴模式"),
+            _ => L.F("查看详情", "View details")
         };
         public string Metadata => (entry.Category switch
         {

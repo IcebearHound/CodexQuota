@@ -194,13 +194,22 @@ public partial class MainWindow : Window
     }
     private void ResizeFocusCard(object sender, SizeChangedEventArgs args)
         => FocusAccount.Height = Math.Min(NormalPanel.ActualHeight, Math.Max(216, OtherAccountList.ActualHeight));
-    private void ShowNotice(string message, bool cli = false, bool includeInHistory = true)
+    private NotificationEntry? inlineNotice;
+    private void ShowNotice(string message, bool cli = false, bool includeInHistory = true, NotificationDestination destination = NotificationDestination.None)
     {
         var text = L.T(message);
-        if (!exiting && includeInHistory && (NoticeBorder.Visibility != Visibility.Visible || Notice.Text != text))
-            Inbox.Record(L.F("应用提示", "App notice"), text, NotificationCategory.Application);
+        if (cli) destination = NotificationDestination.CodexProgram;
+        if (NoticeBorder.Visibility != Visibility.Visible || Notice.Text != text || inlineNotice?.Destination != destination)
+        {
+            var title = L.F("应用提示", "App notice");
+            inlineNotice = !exiting && includeInHistory
+                ? Inbox.Record(title, text, NotificationCategory.Application, destination: destination)
+                : new NotificationEntry(Guid.Empty, DateTimeOffset.UtcNow, title, text, NotificationCategory.Application, NotificationTone.Neutral, destination);
+        }
         noticeIsCli = cli; Notice.Text = text; NoticeBorder.Visibility = Visibility.Visible;
     }
+    private void OpenInlineNotice(object sender, RoutedEventArgs e)
+    { if (inlineNotice is { } entry) OpenNotification(entry with { Detail = Notice.Text }); }
     private void DismissNotice(object sender, RoutedEventArgs e) => NoticeBorder.Visibility = Visibility.Collapsed;
     private string? GetCli()
     {

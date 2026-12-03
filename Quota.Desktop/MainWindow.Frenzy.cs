@@ -131,7 +131,9 @@ public partial class MainWindow
             : visibleAccounts.FirstOrDefault(group => group.Sources.Contains(source))?.DisplayName ?? source.Name;
         ShowResetNotice("frenzy/landed/" + id, L.F("{0} · 已核实活动重置额度", "{0} · Reset quota verified", name),
             L.F("额度已恢复或本来就未使用。此账号退出本轮轮换。", "Quota recovered or was already unused. This account leaves the rotation."),
-            "flame", CodexStatusViewModel.SuccessColor);
+            "flame", CodexStatusViewModel.SuccessColor,
+            destination: source is null ? NotificationDestination.Frenzy : NotificationDestination.AccountQuota,
+            targets: source is null ? null : [WidgetKey(AccountGroupViewModel.KeyFor(source))]);
     }
 
     private void ObserveFrenzyActivity(CodexActivitySnapshot observed)
@@ -201,7 +203,8 @@ public partial class MainWindow
         SetFrenzyTaskAlert((title + Environment.NewLine + detail, completed), observed);
         UpdateFrenzyPresentation();
         UpdateCodexStatus();
-        ShowResetNotice("frenzy/turn/" + turn.ThreadId, title, detail, "flame", CodexStatusViewModel.ErrorColor, redBorder: true, urgent: true);
+        ShowResetNotice("frenzy/turn/" + turn.ThreadId, title, detail, "flame", CodexStatusViewModel.ErrorColor, redBorder: true, urgent: true,
+            destination: NotificationDestination.Thread, targets: [turn.ThreadId]);
     }
 
     private void SetFrenzyTaskAlert((string Message, bool Completed)? alert, CodexActivitySnapshot? observed = null)
@@ -503,7 +506,8 @@ public partial class MainWindow
         var detail = L.F("请打开以下会话检查队列或恢复目标。若新账号看不到原会话，请切回创建会话的账号。",
             "Open these chats to check the queue or resume the goal. If they are not visible on the new account, switch back to the account that created them.")
             + Environment.NewLine + string.Join(Environment.NewLine, threads);
-        ShowResetNotice("frenzy/delivery/" + threads[0], L.F("请检查续跑会话", "Check chat continuation"), detail, "flame", CodexStatusViewModel.WarningColor);
+        ShowResetNotice("frenzy/delivery/" + threads[0], L.F("请检查续跑会话", "Check chat continuation"), detail, "flame", CodexStatusViewModel.WarningColor,
+            destination: NotificationDestination.Thread, targets: threads.ToArray());
     }
 
     private void StopFrenzy()

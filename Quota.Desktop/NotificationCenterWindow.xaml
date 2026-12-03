@@ -88,7 +88,9 @@
        <Grid>
         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
         <Grid.ColumnDefinitions><ColumnDefinition Width="37"/><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="23"/></Grid.ColumnDefinitions>
-        <Border Grid.RowSpan="2" Width="28" Height="28" Background="{DynamicResource ButtonFill}" CornerRadius="8" HorizontalAlignment="Left" VerticalAlignment="Top">
+        <Button x:Name="OpenEntry" Grid.RowSpan="2" Grid.ColumnSpan="4" Click="EntryClick" Tag="{Binding}" Style="{StaticResource NotificationOpenButton}"
+                AutomationProperties.Name="{Binding OpenLabel}" AutomationProperties.HelpText="{Binding Detail}" ToolTip="{Binding DestinationLabel}" Margin="-1,-4,-3,-4"/>
+        <Border Grid.RowSpan="2" Width="28" Height="28" Background="{DynamicResource ButtonFill}" CornerRadius="8" HorizontalAlignment="Left" VerticalAlignment="Top" IsHitTestVisible="False">
          <Grid>
           <local:AppIcon Kind="{Binding Glyph}" Width="16" Height="16">
           <local:AppIcon.Style>
@@ -105,23 +107,25 @@
                    Visibility="{Binding IsUnread,Converter={StaticResource Visible}}"/>
          </Grid>
         </Border>
-        <TextBlock x:Name="HistoryTitle" Grid.Column="1" Text="{Binding Title}" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,1,0,0"/>
+        <TextBlock x:Name="HistoryTitle" Grid.Column="1" Text="{Binding Title}" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,1,0,0" IsHitTestVisible="False"/>
         <TextBlock x:Name="HistoryMetadata" Grid.Column="2" Text="{Binding Metadata}" FontSize="11" Foreground="{DynamicResource Muted}"
-                   HorizontalAlignment="Right" Margin="12,3,6,0"/>
+                   HorizontalAlignment="Right" Margin="12,3,6,0" IsHitTestVisible="False"/>
         <Grid Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Margin="0,2,0,0">
          <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
          <TextBlock x:Name="HistoryDetail" Text="{Binding Detail}" FontSize="12" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" MaxHeight="70"
-                    TextTrimming="CharacterEllipsis" ToolTip="{Binding Detail}"/>
+                    TextTrimming="CharacterEllipsis" IsHitTestVisible="False"/>
          <StackPanel Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Top">
           <Button Content="{local:Loc 数据：codex-reset.com}" Click="SourceClick" Style="{StaticResource QuietButton}"
                   Foreground="{DynamicResource Accent}" FontSize="11" Padding="0" Margin="10,0,6,0" HorizontalAlignment="Right"
                   Visibility="{Binding ResetSource,Converter={StaticResource Visible}}"/>
-          <Button Content="{Binding DestinationLabel}" Click="DestinationClick" Tag="{Binding}" Style="{StaticResource QuietButton}"
+          <Button Content="{Binding FrenzyLabel}" Click="FrenzyClick" Tag="{Binding}" Style="{StaticResource QuietButton}"
                   Foreground="{DynamicResource Accent}" FontSize="11" Padding="0" Margin="10,0,6,0" HorizontalAlignment="Right"
-                  Visibility="{Binding HasDestination,Converter={StaticResource Visible}}"/>
+                  Visibility="{Binding OfferFrenzy,Converter={StaticResource Visible}}"/>
          </StackPanel>
         </Grid>
-        <Button Grid.Column="3" Grid.RowSpan="2" Click="ReadClick" Tag="{Binding}" Style="{StaticResource IconButton}" Width="22" Height="22" VerticalAlignment="Top"
+        <local:AppIcon Grid.Column="3" Grid.Row="1" Kind="chevron-right" Width="13" Height="13" Foreground="{DynamicResource Muted}"
+                       HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False"/>
+        <Button Grid.Column="3" Grid.RowSpan="2" Click="ReadClick" Tag="{Binding}" Style="{StaticResource IconButton}" Width="22" Height="19" VerticalAlignment="Top"
                 Visibility="{Binding IsUnread,Converter={StaticResource Visible}}" ToolTip="{local:Loc 标为已读}" AutomationProperties.Name="{local:Loc 标为已读}">
          <local:AppIcon Kind="check" Width="14" Height="14"/>
         </Button>

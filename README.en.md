@@ -84,7 +84,9 @@ Open **Notification settings** from the center. **Global reset announcements and
 
 When a global reset is announced, the taskbar flyout shows both countdowns on one line. “≈” marks the global estimate. The taskbar strip and simplified widget count down to the earlier reset and identify a global reset with a globe or a “Global” label.
 
-Windows delivers low-quota, API grant and expiry, and reset-card expiry alerts. Select a system notification to open the app's Notification Center. If Windows suppresses banners, the history is still available in Notification Center.
+Click a notification or any history row to open the related account quota, reset, Codex chat, or settings and mark the notification as read. If the original destination is unavailable, you can still read the saved alert.
+
+Windows delivers low-quota, API grant and expiry, and reset-card expiry alerts. Click a new Windows notification to view the relevant account directly. If Windows suppresses banners, the history is still available in Notification Center.
 
 Under **Settings → Frenzy mode**, choose **Enable frenzy mode** and select your connected accounts. The **Frenzy mode** guide chapter explains how it works and links to the same settings. A banked reset requires redemption in Codex and does not refill quota by itself. Frenzy shows a red warning if there is only a banked reset or no public announcement.
 

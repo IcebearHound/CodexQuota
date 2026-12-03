@@ -71,7 +71,8 @@ public partial class MainWindow
             Inbox.Record(title, completed ? L.F("{0} · 已在临时会话发送「回复“你好”」。", "{0} · Sent a short greeting prompt in a temporary chat.", name)
                     : L.F("{0} · 未能确认临时会话完成，不会重复发送。可在 Codex 中手动发起请求。",
                         "{0} · The temporary turn could not be confirmed and will not be retried. You can start a request in Codex.", name),
-                NotificationCategory.Reset, completed ? NotificationTone.Success : NotificationTone.Warning);
+                NotificationCategory.Reset, completed ? NotificationTone.Success : NotificationTone.Warning,
+                NotificationDestination.AccountQuota, targets: [WidgetKey(AccountGroupViewModel.KeyFor(account))]);
             if (completed && attempt.IncludesScheduled)
             {
                 // A read already in progress may predate the prompt. Start a new one after it drains.

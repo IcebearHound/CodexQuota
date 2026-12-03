@@ -20,7 +20,9 @@ public sealed class AttentionNotificationWindow : Window
     private readonly Border body = new() { BorderThickness = new Thickness(1) };
     private readonly TextBlock sourceText = new() { FontSize = 11, Margin = new Thickness(0, 5, 0, 0), Visibility = Visibility.Collapsed };
     private readonly Button frenzyAction;
+    private readonly Button openAction;
     private Action? openFrenzy;
+    private Action? openContent;
     internal string NotificationKey { get; private set; } = "";
     internal event EventHandler? NotificationDismissed;
 
@@ -35,27 +37,40 @@ public sealed class AttentionNotificationWindow : Window
         message.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
         WindowChrome.SetWindowChrome(this, new() { CaptionHeight = 0, ResizeBorderThickness = new Thickness(0), GlassFrameThickness = new Thickness(0), UseAeroCaptionButtons = false });
 
-        var row = new Grid { Margin = new Thickness(16) };
-        row.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        var row = new Grid { Margin = new Thickness(10, 10, 12, 10) };
         row.ColumnDefinitions.Add(new());
         row.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
-        row.Children.Add(icon);
-        var text = new StackPanel(); text.Children.Add(heading); text.Children.Add(message); text.Children.Add(sourceText);
-        frenzyAction = SettingsControls.Action(MainWindow.EnableFrenzyLabel, "flame", () => { var open = openFrenzy; open?.Invoke(); Dismiss(); });
+        row.RowDefinitions.Add(new() { Height = GridLength.Auto });
+        row.RowDefinitions.Add(new() { Height = GridLength.Auto });
+        var content = new Grid();
+        content.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        content.ColumnDefinitions.Add(new());
+        content.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        content.Children.Add(icon);
+        var text = new StackPanel(); text.Children.Add(heading); text.Children.Add(message);
+        Grid.SetColumn(text, 1); content.Children.Add(text);
+        var arrow = new AppIcon { Kind = "chevron-right", Width = 13, Height = 13, Margin = new Thickness(5, 0, 0, 0), VerticalAlignment = VerticalAlignment.Top };
+        arrow.SetResourceReference(AppIcon.ForegroundProperty, "Muted");
+        Grid.SetColumn(arrow, 2); content.Children.Add(arrow);
+        openAction = new Button { Content = content, Style = (Style)FindResource("NotificationOpenButton"), Padding = new Thickness(5) };
+        openAction.Click += (_, _) => OpenAndDismiss(openContent);
+        row.Children.Add(openAction);
+        var actions = new StackPanel { Margin = new Thickness(38, 0, 0, 3) }; actions.Children.Add(sourceText);
+        frenzyAction = SettingsControls.Action(MainWindow.EnableFrenzyLabel, "flame", () => OpenAndDismiss(openFrenzy));
         frenzyAction.Margin = new Thickness(0, 7, 0, 0);
         frenzyAction.HorizontalAlignment = HorizontalAlignment.Left;
-        text.Children.Add(frenzyAction);
-        Grid.SetColumn(text, 1); row.Children.Add(text);
+        actions.Children.Add(frenzyAction);
+        Grid.SetRow(actions, 1); row.Children.Add(actions);
         var close = new Button
         {
             Content = new AppIcon { Kind = "x", Width = 14, Height = 14 },
             Style = (Style)FindResource("IconButton"), Width = 24, Height = 24,
-            Padding = new Thickness(0), Margin = new Thickness(10, -3, -4, 0),
+            Padding = new Thickness(0), Margin = new Thickness(3, 0, -3, 0),
             VerticalAlignment = VerticalAlignment.Top
         };
         close.ToolTip = L.T("关闭"); AutomationProperties.SetName(close, L.T("关闭"));
         close.Click += (_, _) => Dismiss();
-        Grid.SetColumn(close, 2); row.Children.Add(close);
+        Grid.SetColumn(close, 1); row.Children.Add(close);
         body.Child = row;
         body.SetResourceReference(Border.BackgroundProperty, "Background");
         body.SetResourceReference(Border.BorderBrushProperty, "BorderBrush");
@@ -69,7 +84,7 @@ public sealed class AttentionNotificationWindow : Window
     }
 
     internal void Present(string key, string title, string detail, string glyph, string color, Window anchor, bool atTaskbar,
-        string? source = null, bool redBorder = false, Action? openFrenzy = null)
+        string? source, bool redBorder, Action openContent, Action? openFrenzy = null)
     {
         NotificationKey = key; Title = title; heading.Text = title; message.Text = detail;
         icon.Kind = glyph; icon.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString(color));
@@ -79,6 +94,10 @@ public sealed class AttentionNotificationWindow : Window
         sourceText.Visibility = source == Quota.Core.PromotionalResetFeed.Source ? Visibility.Visible : Visibility.Collapsed;
         if (sourceText.Visibility == Visibility.Visible) sourceText.Inlines.Add(ResetStatusViewModel.SourceLink());
         this.openFrenzy = openFrenzy;
+        this.openContent = openContent;
+        openAction.ToolTip = L.F("打开相关内容", "Open related content");
+        AutomationProperties.SetName(openAction, L.F("打开相关内容：{0}", "Open related content: {0}", title));
+        AutomationProperties.SetHelpText(openAction, detail);
         frenzyAction.Content = SettingsControls.Label(MainWindow.EnableFrenzyLabel, "flame", 12);
         AutomationProperties.SetName(frenzyAction, MainWindow.EnableFrenzyLabel);
         frenzyAction.Visibility = openFrenzy is null ? Visibility.Collapsed : Visibility.Visible;
@@ -112,14 +131,20 @@ public sealed class AttentionNotificationWindow : Window
     {
         dismissTimer.Stop();
         openFrenzy = null;
+        openContent = null;
         if (!IsVisible) return;
         Hide();
         NotificationDismissed?.Invoke(this, EventArgs.Empty);
     }
+    private void OpenAndDismiss(Action? open)
+    {
+        Dismiss();
+        open?.Invoke();
+    }
     private static nint MouseActivation(nint window, int message, nint wParam, nint lParam, ref bool handled)
     {
         if (message != 0x0021) return 0;
-        handled = true; return 3; // MA_NOACTIVATE allows the close button without stealing focus.
+        handled = true; return 3; // MA_NOACTIVATE: clicks don't focus the toast itself.
     }
     [StructLayout(LayoutKind.Sequential)] private struct NativeRect { public int Left, Top, Right, Bottom; }
     [DllImport("user32.dll")] private static extern uint GetDpiForWindow(nint window);

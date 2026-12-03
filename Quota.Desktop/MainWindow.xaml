@@ -78,7 +78,18 @@
     </StackPanel>
    </Grid>
    <StackPanel Grid.Row="2">
-    <Border x:Name="NoticeBorder" Background="{DynamicResource ButtonFill}" CornerRadius="8" Margin="4,0,4,6" Padding="9" Visibility="Collapsed"><Grid><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="24"/></Grid.ColumnDefinitions><TextBlock x:Name="Notice" TextWrapping="Wrap" FontSize="11"/><Button Grid.Column="1" Style="{StaticResource IconButton}" Click="DismissNotice" ToolTip="{local:Loc 收起提示}"><local:AppIcon Kind="x" Width="13" Height="13"/></Button></Grid></Border>
+    <Border x:Name="NoticeBorder" Background="{DynamicResource ButtonFill}" CornerRadius="8" Margin="4,0,4,6" Padding="3" Visibility="Collapsed">
+     <Grid>
+      <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="24"/></Grid.ColumnDefinitions>
+      <Button Click="OpenInlineNotice" Style="{StaticResource NotificationOpenButton}" ToolTip="{local:Loc 打开相关内容}"
+              AutomationProperties.Name="{Binding Text,ElementName=Notice}" Padding="5">
+       <DockPanel><local:AppIcon DockPanel.Dock="Right" Kind="chevron-right" Width="13" Height="13" Foreground="{DynamicResource Muted}" Margin="5,0,0,0"/>
+        <TextBlock x:Name="Notice" TextWrapping="Wrap" FontSize="11"/>
+       </DockPanel>
+      </Button>
+      <Button Grid.Column="1" Style="{StaticResource IconButton}" Click="DismissNotice" ToolTip="{local:Loc 收起提示}"><local:AppIcon Kind="x" Width="13" Height="13"/></Button>
+     </Grid>
+    </Border>
    </StackPanel>
    <Grid Grid.Row="3">
     <ScrollViewer x:Name="CompactPanel" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" CanContentScroll="False"><ItemsControl x:Name="AccountList" HorizontalAlignment="Center" ItemTemplate="{StaticResource CompactAccount}"><ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel></ItemsControl></ScrollViewer>

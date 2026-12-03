@@ -25,6 +25,7 @@ public partial class MainWindow
     private string? renderedSettingsPage, settingsChromeLanguage;
     private ScrollViewer? settingsScroll;
     private Panel? settingsNavigation;
+    private FrameworkElement? codexProgramHeading;
     private bool narrowSettings;
     private bool settingsRenderPending;
     private AccountConnectionResult? settingsConnectionResult;
@@ -388,6 +389,7 @@ public partial class MainWindow
         SettingsControls.Toggle(behavior, "关闭窗口时收起到托盘", "inbox", settings.CloseToTray, value => { settings.CloseToTray = value; CommitSettings(); });
         BuildStartupSetting(behavior);
         var cli = SettingsControls.Section(body, "Codex 程序", "folder-search");
+        codexProgramHeading = (FrameworkElement)cli.Children[0];
         cli.Children.Add(DialogLayout.Text(Quota.Core.CliLocator.Find(settings.CodexPath) ?? L.T("未找到程序，请手动选择。"), 11, true));
         var actions = new WrapPanel();
         actions.Children.Add(SettingsControls.Action("选择程序", "folder-search", async () =>

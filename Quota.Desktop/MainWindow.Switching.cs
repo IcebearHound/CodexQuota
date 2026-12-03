@@ -117,8 +117,10 @@ public partial class MainWindow
                         CodexRestartOutcome.SessionUnavailable => L.F("Codex 已重启，请从异常会话列表打开原会话。", "Codex restarted. Open the previous chat from Session Issues."),
                         _ => L.F("Codex 已重启。", "Codex restarted.")
                     };
-                    ShowAttentionNotification("quota/auto-switch", L.F("已切换到 {0}", "Switched to {0}", name), detail, "arrow-right-left", CodexStatusViewModel.SuccessColor);
-                    if (outcome == CodexRestartOutcome.SessionUnavailable) ShowNotice(detail, includeInHistory: false);
+                    ShowAttentionNotification("quota/auto-switch", L.F("已切换到 {0}", "Switched to {0}", name), detail, "arrow-right-left", CodexStatusViewModel.SuccessColor,
+                        outcome == CodexRestartOutcome.SessionUnavailable ? NotificationDestination.SessionIssues : NotificationDestination.AccountQuota,
+                        [WidgetKey(AccountGroupViewModel.KeyFor(target))]);
+                    if (outcome == CodexRestartOutcome.SessionUnavailable) ShowNotice(detail, includeInHistory: false, destination: NotificationDestination.SessionIssues);
                 }
                 return;
             }
@@ -141,9 +143,9 @@ public partial class MainWindow
     {
         nextAutomaticRestart = DateTimeOffset.UtcNow.AddMinutes(5);
         if (exiting) return;
-        ShowNotice(automaticSwitchNotice = detail, includeInHistory: false);
+        ShowNotice(automaticSwitchNotice = detail, includeInHistory: false, destination: NotificationDestination.Accounts);
         ShowAttentionNotification("quota/auto-switch-failed", L.F("未完成自动切换", "Automatic switch incomplete"),
-            detail, "arrow-right-left", CodexStatusViewModel.WarningColor);
+            detail, "arrow-right-left", CodexStatusViewModel.WarningColor, NotificationDestination.Accounts);
     }
 
     private async void SwitchAccountClick(object sender, RoutedEventArgs args)
@@ -282,11 +284,11 @@ public partial class MainWindow
                             && (watch is null || SameWatch(watch)))
                             WakeSwitchWork(delivery, work, cutoff, newIdentity!, watch, reportDeferred: watch is null);
                         if (outcome == CodexRestartOutcome.SessionUnavailable && delivery?.Wake.Count is not > 0)
-                            ShowNotice(L.F("Codex 已重启，请从异常会话列表打开原会话。", "Codex restarted. Open the previous chat from Session Issues."));
+                            ShowNotice(L.F("Codex 已重启，请从异常会话列表打开原会话。", "Codex restarted. Open the previous chat from Session Issues."), destination: NotificationDestination.SessionIssues);
                         else if (outcome == CodexRestartOutcome.SwitchedWhileOffline)
                             ShowNotice(L.F("下次打开 Codex 时将使用新账号。", "The new account will be used the next time Codex opens."));
                         else if (watch is not null && !SameWatch(watch))
-                            ShowNotice(L.F("本轮狂暴模式已结束，未自动续跑。", "This Frenzy watch ended. Tasks did not resume automatically."));
+                            ShowNotice(L.F("本轮狂暴模式已结束，未自动续跑。", "This Frenzy watch ended. Tasks did not resume automatically."), destination: NotificationDestination.Frenzy);
                         else if (continueWork && work.Count == 0)
                             ShowNotice(L.F("Codex 已重启。未找到符合续跑条件的原任务。", "Codex restarted. No eligible tasks were found to resume."));
                         restarting = false; dialog.Close();

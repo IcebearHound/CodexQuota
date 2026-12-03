@@ -20,15 +20,29 @@ internal static class QuotaToastSmoke
         const string title = "API 赠送额度即将到期";
         const string detail = "团队 A & B <测试>：下一笔额度 3 天内到期。";
         var icon = new Uri("file:///C:/Local%20AppData/CodexQuota/ApiExpiring.png");
-        var payload = XElement.Parse(QuotaToast.BuildPayload(title, detail, icon, "codexquota-notifications").ToString());
+        var id = Guid.NewGuid();
+        var payload = XElement.Parse(QuotaToast.BuildPayload(title, detail, icon, "codexquota-notifications", id).ToString());
         var binding = payload.Element("visual")?.Element("binding");
         var image = binding?.Element("image");
         if (payload.Name != "toast" || (string?)payload.Attribute("activationType") != "protocol"
-            || (string?)payload.Attribute("launch") != "codexquota-notifications:"
+            || (string?)payload.Attribute("launch") != "codexquota-notifications:" + id.ToString("N")
             || (string?)binding?.Attribute("template") != "ToastGeneric"
             || (string?)image?.Attribute("placement") != "appLogoOverride" || (string?)image.Attribute("src") != icon.AbsoluteUri
             || !binding!.Elements("text").Select(text => text.Value).SequenceEqual([title, detail]))
             throw new InvalidOperationException("The Windows toast must use the event icon, title and unmodified message.");
+        var uri = "codexquota-notifications-test:" + id.ToString("N");
+        if (!QuotaToast.TryReadArguments([QuotaToast.OpenArgument, "--data-dir", "fixture", "--notification-uri", uri], out var profile, out var parsed)
+            || profile != "fixture" || !QuotaToast.TryReadId(parsed, ".test", out var received) || received != id ||
+            QuotaToast.TryReadId(parsed, "", out _) || QuotaToast.TryReadId(parsed + "/extras", ".test", out _) ||
+            QuotaToast.TryReadArguments([QuotaToast.OpenArgument, "--notification-uri", uri, "--demo"], out _, out _)
+            || !QuotaToast.TryReadId("codexquota-notifications-test:", ".test", out var legacy) || legacy != Guid.Empty)
+            throw new InvalidOperationException("Only a matching, strictly formed notification activation can route to an entry; old toasts still open history.");
+
+        var channel = "Local\\CodexQuota.ToastTest." + Guid.NewGuid().ToString("N");
+        using var listener = new NotificationWake(channel);
+        using (var sender = new NotificationWake(channel)) sender.Send(id);
+        if (!listener.Signal.WaitOne(1000) || listener.Take() != id || listener.Take() is not null)
+            throw new InvalidOperationException("The running instance must receive the clicked notification ID once.");
     }
 
     internal static void CheckIconAssets()

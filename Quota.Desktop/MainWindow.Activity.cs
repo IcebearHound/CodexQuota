@@ -160,15 +160,22 @@ public partial class MainWindow
         var unread = CodexStatus.SessionIssues.Where(issue => !issue.IsRead).ToArray();
         var fresh = unread.Where(issue => !lastSessionAttention.Contains(issue.Key + "/" + issue.Occurrence)).ToArray();
         if (inputKey.Length > 0 && inputKey != lastAttention)
-            ShowAttentionNotification(inputKey, L.F("需要你的输入", "Your input is needed"), CodexStatus.InputMessage, "bell", CodexStatusViewModel.WarningColor);
+        {
+            var waiting = display.Turns.Where(turn => turn.WaitingForInput).OrderByDescending(turn => turn.LastActivityAt)
+                .Select(turn => turn.ThreadId).Distinct().ToArray();
+            ShowAttentionNotification(inputKey, L.F("需要你的输入", "Your input is needed"), CodexStatus.InputMessage, "bell", CodexStatusViewModel.WarningColor,
+                NotificationDestination.Thread, waiting);
+        }
         else if (fresh.Length > 0 && display.Kind != CodexActivityKind.Offline)
         {
             var issue = fresh[0];
             ShowAttentionNotification("session/" + issue.Key + "/" + issue.Occurrence,
                 issue.Kind == CodexActivityKind.Error ? L.F("会话发生错误", "Chat error") : L.F("会话已中断", "Chat interrupted"),
-                L.F("{0} 个会话需要处理，可从状态灯或任务栏菜单打开异常列表。", unread.Length == 1
-                    ? "1 chat needs attention. Open session issues from the status light or taskbar menu."
-                    : "{0} chats need attention. Open session issues from the status light or taskbar menu.", unread.Length), "activity", CodexStatusViewModel.ErrorColor);
+                L.F("{0} 个会话需要处理，点击查看。", unread.Length == 1
+                    ? "1 chat needs attention. Open it to review."
+                    : "{0} chats need attention. Open the list to review.", unread.Length), "activity", CodexStatusViewModel.ErrorColor,
+                unread.Length == 1 && issue.ThreadId is not null ? NotificationDestination.Thread : NotificationDestination.SessionIssues,
+                issue.ThreadId is { } id ? [id] : null);
         }
         else if (attentionNotification is { IsVisible: true } notification
             && (notification.NotificationKey.StartsWith("input/", StringComparison.Ordinal) && inputKey.Length == 0

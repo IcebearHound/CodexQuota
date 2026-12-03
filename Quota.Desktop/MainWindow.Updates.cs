@@ -106,15 +106,17 @@ public partial class MainWindow
             {
                 var result = UpdateInstaller.Read<UpdateResult>(Path.Combine(job, "result.json"));
                 appUpdateState.Set(AppUpdateState.OutcomePhase(result), result.Version);
-                if (result.Status != "success") ShowNotice(appUpdateState.Message);
+                if (result.Status != "success") ShowNotice(appUpdateState.Message, destination: NotificationDestination.Updates);
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Text.Json.JsonException) { appUpdateState.Set("recovery-needed"); }
         }
     }
+    private FrameworkElement? updateSettingsHeading;
     private void BuildUpdateSettings(Panel parent)
     {
         var section = SettingsControls.Section(parent, L.F("版本与更新", "Version and updates"), "refresh-cw",
             L.F("当前版本 {0} · Windows x64", "Current version {0} · Windows x64", CurrentVersion));
+        updateSettingsHeading = (FrameworkElement)section.Children[0];
         SettingsControls.Toggle(section, L.F("自动检查更新", "Check for updates automatically"), "refresh-cw", settings.AutoCheckUpdates,
             SetAutoCheckUpdates, L.F("每天首次打开时在后台检查。", "Checks in the background the first time you open Codex Quota each day."));
         appUpdateState.Set(appUpdateState.Phase);

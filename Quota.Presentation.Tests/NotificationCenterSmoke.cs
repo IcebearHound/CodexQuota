@@ -43,20 +43,32 @@ internal static class NotificationCenterSmoke
         var notification = (AttentionNotificationWindow)Field("attentionNotification").GetValue(main)!;
         var offer = Descendants<Button>(notification).Single(button => AutomationProperties.GetName(button) == "开启狂暴模式");
         Check(offer.IsVisible, "The new global announcement offers Frenzy directly in its toast");
+        // The body and the explicit Frenzy action are separate: viewing an announcement does not offer to start by default.
+        Click(Descendants<Button>(notification).Single(button => AutomationProperties.GetName(button).StartsWith("打开相关内容：")));
+        var announcement = Application.Current.Windows.OfType<Window>().Single(window => window.IsVisible && window.Title == main.Inbox.Entries[0].Title);
+        Check(announcement.IsVisible && main.Inbox.Entries[0].IsRead && Field("frenzyDialog").GetValue(main) is null,
+            "Clicking the toast body opens and reads the exact announcement");
+        announcement.Close();
+        // A second announcement exercises the dedicated action without changing the rest of the history fixture.
+        main.Inbox.Clear();
+        settings.LastPromotionalResetNotice = null;
+        Call("NotifyPromotionalReset", reset);
         Click(offer);
         Check(!notification.IsVisible && Field("frenzy").GetValue(main) is null
             && Field("frenzyDialog").GetValue(main) is Window { IsVisible: true }, "The suggestion opens confirmation without enabling Frenzy");
         ((Window)Field("frenzyDialog").GetValue(main)!).Close();
         Call("ShowAttentionNotification", "session/fixture/2", "会话发生错误", "有 1 个会话需要处理，可在异常会话列表中查看。", "activity",
-            CodexStatusViewModel.ErrorColor, null, false);
-        Call("ShowQuotaNotification", "low", false, "日常账号的每周额度剩余 4%。");
-        Call("ShowQuotaNotification", "expiry", true, "团队账号：下一笔额度 3 天内到期。");
+            CodexStatusViewModel.ErrorColor, NotificationDestination.SessionIssues, null);
+        var group = ((IEnumerable<AccountGroupViewModel>)Field("visibleAccounts").GetValue(main)!).First();
+        var key = (string)typeof(MainWindow).GetMethod("WidgetKey", BindingFlags.Static | BindingFlags.NonPublic)!.Invoke(null, [group.Key])!;
+        Call("ShowQuotaNotification", "low", false, "日常账号的每周额度剩余 4%。", key);
+        Call("ShowQuotaNotification", "expiry", true, "团队账号：下一笔额度 3 天内到期。", "unavailable");
         Call("ShowResetNotice", "frenzy/turn/fixture", "狂暴模式 · 任务已完成", "返回 Codex 查看结果，或开始新的任务。", "flame",
-            CodexStatusViewModel.ErrorColor, null, true, false, null, null);
-        Call("ShowNotice", "本地项目分组已经同步。", false, true);
+            CodexStatusViewModel.ErrorColor, null, true, false, null, null, NotificationDestination.Frenzy, null);
+        Call("ShowNotice", "本地项目分组已经同步。", false, true, NotificationDestination.None);
         notification.Dismiss(); notification.Dismiss();
         await Settle();
-        Check(main.Inbox.Entries.Count == 6 && main.Inbox.UnreadCount == 6 && Find<ItemsControl>("HistoryList").Items.Count == 6
+        Check(main.Inbox.Entries.Count == 6 && main.Inbox.UnreadCount == 5 && Find<ItemsControl>("HistoryList").Items.Count == 6
             && main.Inbox.Entries[0].Category == NotificationCategory.Application
             && main.Inbox.Entries.Any(entry => entry.Title == "API 赠送额度即将到期" && entry.Category == NotificationCategory.Quota)
             && main.Inbox.Entries.Any(entry => entry.Destination == NotificationDestination.SessionIssues),
@@ -77,6 +89,24 @@ internal static class NotificationCenterSmoke
         var rightInset = firstRow.ActualWidth - metadataPosition.X - metadata.ActualWidth;
         Check(firstRow.ActualHeight < 55 && Math.Abs(metadataPosition.Y - titlePosition.Y) < 6 && rightInset < 40,
             $"Short notifications use two compact lines with metadata across from the title (height {firstRow.ActualHeight}, right inset {rightInset}, metadata {metadataPosition}, title {titlePosition})");
+        var itemHit = center.InputHitTest(title.TranslatePoint(new Point(6, 6), center)) as DependencyObject;
+        var openFirst = Descendants<Button>(firstRow).Single(button => button.Name == "OpenEntry");
+        while (itemHit is FrameworkElement element && element != openFirst) itemHit = VisualTreeHelper.GetParent(element);
+        Check(itemHit == openFirst, "The visible title is part of the primary button's pointer hit area");
+        Click(openFirst);
+        var appNotice = Application.Current.Windows.OfType<Window>().Single(window => window.Title == "应用提示");
+        Check(appNotice.Owner == center && main.Inbox.Entries[0].IsRead
+            && Descendants<TextBlock>(appNotice).Any(text => text.Text == "本地项目分组已经同步。"),
+            "A history row without a dedicated destination opens its full text and is marked read");
+        appNotice.Close();
+        var quota = main.Inbox.Entries.Single(entry => entry.Title == "Codex 额度偏低");
+        main.OpenNotification(quota.Id);
+        var quotaDetails = Application.Current.Windows.OfType<Window>().Single(window => window.Title == quota.Title);
+        Check(main.Inbox.Entries.Single(entry => entry.Id == quota.Id).IsRead
+            && Descendants<TextBlock>(quotaDetails).Any(text => text.Text == group.DisplayName),
+            "Activation by notification ID shows the linked account's quota, not the inbox");
+        if (output is not null) ProductScreenshotSmoke.Capture(quotaDetails, output, "notification-quota-details.png", quotaDetails);
+        quotaDetails.Close();
 
         var scroll = Descendants<ScrollViewer>(history).Single();
         scroll.ScrollToEnd(); await Settle();
@@ -99,7 +129,7 @@ internal static class NotificationCenterSmoke
         Find<RadioButton>("ShowUnread").IsChecked = true;
         await Settle();
         Click(Descendants<Button>(Find<ItemsControl>("HistoryList")).First(button => AutomationProperties.GetName(button) == "标为已读"));
-        Check(Find<ItemsControl>("HistoryList").Items.Count == 5 && main.Inbox.Entries.Count == 6, "Marking one row read hides it only from the unread view");
+        Check(Find<ItemsControl>("HistoryList").Items.Count == 2 && main.Inbox.Entries.Count == 6, "Marking one row read hides it only from the unread view");
         Click(Find<Button>("ReadAll"));
         await Settle();
         Check(Find<ItemsControl>("HistoryList").Items.Count == 0 && Find<TextBlock>("EmptyHeading").Text == "没有未读通知"
@@ -107,7 +137,8 @@ internal static class NotificationCenterSmoke
         Find<RadioButton>("ShowAll").IsChecked = true;
         await Settle();
         var restored = new NotificationInbox(); restored.Load(store);
-        Check(restored.Entries.Count == 6 && !restored.HasUnread && Find<ItemsControl>("HistoryList").Items.Count == 6,
+        Check(restored.Entries.Count == 6 && !restored.HasUnread && Find<ItemsControl>("HistoryList").Items.Count == 6
+            && restored.Entries.Single(entry => entry.Id == quota.Id).Targets!.SequenceEqual([key]),
             "Restarted inbox restores history, order, and read state");
 
         var waiting = new CodexActivitySnapshot(CodexActivityKind.NeedsInput, Waiting: 1);
@@ -157,6 +188,31 @@ internal static class NotificationCenterSmoke
         await Settle();
         Check(Descendants<TextBlock>(bell).Any(text => text.IsVisible && text.Text == "重置卡预告"),
             "A current banked announcement restores the bell label");
+
+        notification.Dismiss();
+        settings.PromotionalPopups = true;
+        Field("playResetSound").SetValue(main, (Action<bool>)(_ => { }));
+        Call("ShowResetNotice", "fixture-popup", "自然重置弹窗", "账号额度已恢复。", "rotate-cw",
+            CodexStatusViewModel.SuccessColor, null, false, true, null, null, NotificationDestination.AccountQuota, new[] { key });
+        var popup = (Window)Field("resetPopup").GetValue(main)!;
+        Click(Descendants<Button>(popup).Single(button => AutomationProperties.GetName(button).StartsWith("打开相关内容：")));
+        var popupDestination = Application.Current.Windows.OfType<Window>().Single(window => window.IsVisible && window.Title == "自然重置弹窗");
+        Check(!popup.IsVisible && !notification.IsVisible && main.Inbox.Entries[0].IsRead
+            && Descendants<TextBlock>(popupDestination).Any(text => text.Text == group.DisplayName),
+            "The optional reset popup opens the same account and dismisses the matching overlay");
+        popupDestination.Close();
+
+        Call("ShowNotice", "更新提示测试", false, true, NotificationDestination.Updates);
+        var inline = (Border)main.FindName("NoticeBorder");
+        Click(Descendants<Button>(inline).Single(button => Equals(button.ToolTip, "打开相关内容")));
+        await Settle();
+        Check(Field("settingsWindow").GetValue(main) is Window { IsVisible: true } updateSettings
+            && Equals(Field("settingsPage").GetValue(main), "通用") && main.Inbox.Entries[0].IsRead
+            && ((ScrollViewer)Field("settingsScroll").GetValue(main)!).VerticalOffset > 0
+            && Descendants<TextBlock>(updateSettings).Any(text => text.Text == "版本与更新"),
+            "An inline update notice takes the user to the update section and marks its history entry read");
+        ((Window)Field("settingsWindow").GetValue(main)!).Close();
+
         var bounded = new NotificationInbox();
         for (var i = 0; i <= NotificationInbox.Capacity; i++) bounded.Record(i.ToString(), "", NotificationCategory.Application);
         Check(bounded.Entries.Count == NotificationInbox.Capacity && bounded.Entries[^1].Title == "1", "History retains the newest entries");

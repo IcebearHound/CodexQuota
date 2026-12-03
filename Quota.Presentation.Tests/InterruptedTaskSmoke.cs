@@ -112,6 +112,24 @@ internal static class InterruptedTaskSmoke
             activityField.SetValue(main, new CodexActivitySnapshot(CodexActivityKind.Working)); update.Invoke(main, null);
             Check(!main.CodexStatus.CanOpenInterruptedTask && !lamps[0].Focusable
                 && UIElementAutomationPeer.CreatePeerForElement(lamps[0])!.GetPattern(PatternInterface.Invoke) is null, "resuming removes the interrupted-chat action");
+
+            activityField.SetValue(main, new CodexActivitySnapshot(CodexActivityKind.NeedsInput, Waiting: 1, AttentionToken: "fixture-request")
+            { Turns = [new(latest, "fixture-turn", now, now, CodexActivityKind.NeedsInput, false) { IsDesktop = true, WaitingForInput = true }] });
+            update.Invoke(main, null);
+            var notification = main.Inbox.Entries[0];
+            var toast = Application.Current.Windows.OfType<AttentionNotificationWindow>().Single(window => window.IsVisible);
+            Click(Descendants<Button>(toast).Single(button => AutomationProperties.GetName(button).StartsWith("Open related content:")));
+            Check(links.Count == 2 && links[^1].AbsoluteUri == "codex://threads/" + latest
+                && main.Inbox.Entries.Single(entry => entry.Id == notification.Id).IsRead,
+                "clicking an input notification marks it read and opens the waiting chat");
+            var archived = Directory.CreateDirectory(Path.Combine(fixture, "archived_sessions")).FullName;
+            File.Move(Path.Combine(sessions, latest + ".jsonl"), Path.Combine(archived, latest + ".jsonl"));
+            main.OpenNotification(notification.Id);
+            var details = Application.Current.Windows.OfType<Window>().Single(window => window.IsVisible && window.Title == notification.Title);
+            Check(links.Count == 2 && Descendants<TextBlock>(details).Any(text => text.Text.StartsWith("Could not open the original chat.")),
+                "an unavailable chat opens the original notification with a recovery link instead");
+            details.Close();
+            Console.WriteLine("PASS session notifications open the exact chat and explain unavailable chats");
         }
         finally
         {

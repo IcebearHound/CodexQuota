@@ -5,6 +5,7 @@ using System.IO;
 using System.Windows;
 using System.Xml.Linq;
 using Microsoft.Win32;
+using Quota.Core;
 using Windows.Data.Xml.Dom;
 using Windows.UI.Notifications;
 
@@ -22,16 +23,17 @@ internal sealed class QuotaToast(string dataDirectory, string profileSuffix)
     private readonly Dictionary<QuotaToastIcon, Uri> contentIcons = new();
     private string IconDirectory => Path.Combine(dataDirectory, "notifications");
     private string Sender => AppId + profileSuffix;
-    private string Scheme => (Protocol + profileSuffix.Replace('.', '-')).ToLowerInvariant();
+    private string Scheme => SchemeFor(profileSuffix);
+    private static string SchemeFor(string suffix) => (Protocol + suffix.Replace('.', '-')).ToLowerInvariant();
 
-    internal void Show(string title, string detail, QuotaToastIcon icon)
+    internal void Show(NotificationEntry entry, QuotaToastIcon icon)
     {
         if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 17763)) return;
         try
         {
             notifier ??= Register();
             var xml = new XmlDocument();
-            xml.LoadXml(BuildPayload(title, detail, ContentIcon(icon), Scheme).ToString(SaveOptions.DisableFormatting));
+            xml.LoadXml(BuildPayload(entry.Title, entry.Detail, ContentIcon(icon), Scheme, entry.Id).ToString(SaveOptions.DisableFormatting));
             notifier.Show(new ToastNotification(xml));
         }
         catch (Exception error) when (StartupRegistration.IsAccessFailure(error) || error is ArgumentException or System.Xml.XmlException)
@@ -41,8 +43,8 @@ internal sealed class QuotaToast(string dataDirectory, string profileSuffix)
         }
     }
 
-    internal static XElement BuildPayload(string title, string detail, Uri contentIcon, string scheme) =>
-        new("toast", new XAttribute("activationType", "protocol"), new XAttribute("launch", scheme + ":"),
+    internal static XElement BuildPayload(string title, string detail, Uri contentIcon, string scheme, Guid id) =>
+        new("toast", new XAttribute("activationType", "protocol"), new XAttribute("launch", scheme + ":" + id.ToString("N")),
             new XElement("visual", new XElement("binding", new XAttribute("template", "ToastGeneric"),
                 new XElement("image", new XAttribute("placement", "appLogoOverride"), new XAttribute("src", contentIcon.AbsoluteUri)),
                 new XElement("text", title), new XElement("text", detail))));
@@ -86,8 +88,7 @@ internal sealed class QuotaToast(string dataDirectory, string profileSuffix)
             using var command = protocol.CreateSubKey(@"shell\open\command");
             var launchCommand = CurrentCommand();
             if (profileSuffix.Length != 0) launchCommand += " --data-dir " + StartupRegistration.QuotePath(dataDirectory);
-            // No URI substitution: clicking a toast can only open the registered profile's inbox.
-            command.SetValue("", launchCommand);
+            command.SetValue("", launchCommand + UriArgument);
         }
         return ToastNotificationManager.CreateToastNotifier(Sender);
     }
@@ -100,12 +101,40 @@ internal sealed class QuotaToast(string dataDirectory, string profileSuffix)
             command += " " + StartupRegistration.QuotePath(Environment.GetCommandLineArgs()[0]);
         return command + " " + OpenArgument;
     }
+    private const string UriArgument = " --notification-uri \"%1\"";
+
+    internal static bool TryReadArguments(string[] args, out string? profile, out string? uri)
+    {
+        profile = null; uri = null;
+        // The protocol URI must be the final, single argument. Never pass it to general startup parsing.
+        switch (args)
+        {
+            case [OpenArgument]: return true;
+            case [OpenArgument, "--data-dir", var directory]: profile = directory; return true;
+            case [OpenArgument, "--notification-uri", var url]: uri = url; return true;
+            case [OpenArgument, "--data-dir", var directory, "--notification-uri", var url]:
+                profile = directory; uri = url; return true;
+            default: return false;
+        }
+    }
+
+    internal static bool TryReadId(string? uri, string suffix, out Guid id)
+    {
+        id = Guid.Empty;
+        var prefix = SchemeFor(suffix) + ":";
+        if (uri is null || uri.Equals(prefix, StringComparison.OrdinalIgnoreCase)) return true; // Previous toasts opened the inbox.
+        return uri.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) && uri.Length == prefix.Length + 32
+            && Guid.TryParseExact(uri.AsSpan(prefix.Length), "N", out id) && id != Guid.Empty;
+    }
 
     internal static void UnregisterInstalledCopy()
     {
         const string key = @"Software\Classes\" + Protocol;
         using var command = Registry.CurrentUser.OpenSubKey(key + @"\shell\open\command");
-        if (!string.Equals(command?.GetValue("") as string, CurrentCommand(), StringComparison.OrdinalIgnoreCase)) return;
+        var registered = command?.GetValue("") as string;
+        var current = CurrentCommand();
+        if (!string.Equals(registered, current + UriArgument, StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(registered, current, StringComparison.OrdinalIgnoreCase)) return;
         Registry.CurrentUser.DeleteSubKeyTree(key, throwOnMissingSubKey: false);
         Registry.CurrentUser.DeleteSubKeyTree(@"Software\Classes\AppUserModelId\" + AppId, throwOnMissingSubKey: false);
     }

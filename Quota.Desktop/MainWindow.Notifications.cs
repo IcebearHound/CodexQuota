@@ -16,31 +16,32 @@ public partial class MainWindow
     private Window? resetPopup;
     private Action<bool> playResetSound = warning =>
         (warning ? System.Media.SystemSounds.Exclamation : System.Media.SystemSounds.Asterisk).Play();
-    private sealed record ResetNotice(string Key, string Title, string Detail, string Glyph, string Color, string? Source, bool RedBorder,
+    private sealed record ResetNotice(string Key, NotificationEntry Entry, string Glyph, string Color, string? Source, bool RedBorder,
         PromotionalResetKind? Promotion, string? FrenzyAnnouncement);
     private readonly Queue<ResetNotice> resetNotices = new();
-    private void ShowAttentionNotification(string key, string title, string detail, string glyph, string color, string? source = null, bool redBorder = false)
+    private void ShowAttentionNotification(string key, string title, string detail, string glyph, string color,
+        NotificationDestination destination, string[]? targets = null)
     {
         if (exiting) return;
         var session = key.StartsWith("session/", StringComparison.Ordinal);
-        RecordAttention(title, detail, color,
+        var entry = RecordAttention(title, detail, color,
             session || key.StartsWith("input/", StringComparison.Ordinal) ? NotificationCategory.Session : NotificationCategory.Quota,
-            session ? NotificationDestination.SessionIssues : NotificationDestination.None, source, session ? key : null);
-        PresentAttentionNotification(key, title, detail, glyph, color, source, redBorder);
+            destination, occurrence: session ? key : null, targets: targets);
+        PresentAttentionNotification(key, entry, glyph, color);
     }
 
-    private void RecordAttention(string title, string detail, string color, NotificationCategory category,
-        NotificationDestination destination = NotificationDestination.None, string? source = null, string? occurrence = null)
+    private NotificationEntry RecordAttention(string title, string detail, string color, NotificationCategory category,
+        NotificationDestination destination, string? source = null, string? occurrence = null, string[]? targets = null)
         => Inbox.Record(title, detail, category, color switch
         {
             CodexStatusViewModel.ErrorColor => NotificationTone.Error,
             CodexStatusViewModel.WarningColor => NotificationTone.Warning,
             CodexStatusViewModel.SuccessColor => NotificationTone.Success,
             _ => NotificationTone.Neutral
-        }, destination, source == PromotionalResetFeed.Source, occurrence);
+        }, destination, source == PromotionalResetFeed.Source, occurrence, targets);
 
-    private void PresentAttentionNotification(string key, string title, string detail, string glyph, string color, string? source = null,
-        bool redBorder = false, Action? openFrenzy = null)
+    private void PresentAttentionNotification(string key, NotificationEntry entry, string glyph, string color, string? source = null,
+        bool redBorder = false, Action? openFrenzy = null, Action? open = null)
     {
         if (exiting || !IsLoaded) return;
         if (attentionNotification is null)
@@ -51,20 +52,21 @@ public partial class MainWindow
         else if (attentionNotification is { IsVisible: true } active && active.NotificationKey.StartsWith("reset-notice/", StringComparison.Ordinal)
             && !key.StartsWith("reset-notice/", StringComparison.Ordinal)) return;
         var anchor = taskbarWidget is { DockVisible: true } widget ? (Window)widget : this;
-        attentionNotification.Present(key, title, detail, glyph, color, anchor,
-            anchor is TaskbarWidget && !key.StartsWith("reset-notice/", StringComparison.Ordinal), source, redBorder, openFrenzy);
+        attentionNotification.Present(key, entry.Title, entry.Detail, glyph, color, anchor,
+            anchor is TaskbarWidget && !key.StartsWith("reset-notice/", StringComparison.Ordinal), source, redBorder,
+            open ?? (() => OpenNotification(entry)), openFrenzy);
     }
 
     private void ShowResetNotice(string key, string title, string detail, string glyph, string color,
-        string? source = null, bool redBorder = false, bool urgent = false, PromotionalResetKind? promotion = null, string? frenzyAnnouncement = null)
+        string? source = null, bool redBorder = false, bool urgent = false, PromotionalResetKind? promotion = null, string? frenzyAnnouncement = null,
+        NotificationDestination destination = NotificationDestination.Frenzy, string[]? targets = null)
     {
         if (exiting) return;
-        var alert = new ResetNotice("reset-notice/" + key, title, detail, glyph, color, source, redBorder, promotion, frenzyAnnouncement);
-        RecordAttention(title, detail, color,
+        var entry = RecordAttention(title, detail, color,
             key.StartsWith("frenzy/", StringComparison.Ordinal) && !key.StartsWith("frenzy/landed/", StringComparison.Ordinal)
                 ? NotificationCategory.Frenzy : NotificationCategory.Reset,
-            frenzyAnnouncement is not null ? NotificationDestination.Frenzy : NotificationDestination.None,
-            source, occurrence: frenzyAnnouncement ?? (key.StartsWith("global-arrival/", StringComparison.Ordinal) ? key : null));
+            destination, source, occurrence: frenzyAnnouncement ?? (source is not null ? key : null), targets: targets);
+        var alert = new ResetNotice("reset-notice/" + key, entry, glyph, color, source, redBorder, promotion, frenzyAnnouncement);
         if (!IsLoaded) return;
         if (urgent)
         {
@@ -102,7 +104,8 @@ public partial class MainWindow
         ShowResetNotice("promotion/" + reset.Id, ResetStatusViewModel.TitleOf(reset),
             ResetStatusViewModel.Describe(reset), ResetStatusViewModel.IconOf(reset), CodexStatusViewModel.WarningColor,
             PromotionalResetFeed.Source, promotion: reset.Kind,
-            frenzyAnnouncement: reset is { Kind: PromotionalResetKind.Global, IsAnnouncement: true } ? reset.Id : null);
+            frenzyAnnouncement: reset is { Kind: PromotionalResetKind.Global, IsAnnouncement: true } ? reset.Id : null,
+            destination: NotificationDestination.ResetAnnouncement);
     }
 
     private void NotifyGlobalResetArrival(GlobalResetObservation reset, DateTimeOffset now)
@@ -116,7 +119,7 @@ public partial class MainWindow
             L.F("监测账号于当地时间 {0:M/d HH:mm}（UTC{0:zzz}）观测到额度恢复。你的账号可能分批到账，请以本机额度读数为准。",
                 "Monitor accounts detected quota recovery at {0:M/d HH:mm} local (UTC{0:zzz}). Accounts may reset in batches; check your own quota readings.",
                 reset.At.ToLocalTime()), "globe", CodexStatusViewModel.SuccessColor, PromotionalResetFeed.Source,
-            promotion: PromotionalResetKind.Global);
+            promotion: PromotionalResetKind.Global, destination: NotificationDestination.ResetAnnouncement);
     }
 
     internal static string EnableFrenzyLabel => L.T("开启狂暴模式");
@@ -130,15 +133,31 @@ public partial class MainWindow
     private void PresentResetNotice(ResetNotice notice)
     {
         if (notice.Promotion is { } kind && !PromotionalNoticeEnabled(kind)) return;
+        var entry = notice.Entry;
         var suggest = notice.FrenzyAnnouncement is { } id && CanSuggestFrenzy(id);
-        Action? openFrenzy = suggest ? () => { resetPopup?.Close(); OpenSuggestedFrenzy(notice.FrenzyAnnouncement!); } : null;
-        PresentAttentionNotification(notice.Key, notice.Title, notice.Detail, notice.Glyph, notice.Color, notice.Source, notice.RedBorder, openFrenzy);
+        Window? popup = null;
+        void DismissCurrent()
+        {
+            if (popup is not null && ReferenceEquals(resetPopup, popup)) popup.Close();
+            if (attentionNotification is { IsVisible: true } toast && toast.NotificationKey == notice.Key) toast.Dismiss();
+        }
+        void Open() { DismissCurrent(); OpenNotification(entry); }
+        Action? openFrenzy = suggest ? () => { DismissCurrent(); OpenSuggestedFrenzyNotification(entry); } : null;
+        PresentAttentionNotification(notice.Key, entry, notice.Glyph, notice.Color, notice.Source, notice.RedBorder, openFrenzy, Open);
         if (!settings.PromotionalPopups) return;
         resetPopup?.Close();
-        var popup = DialogLayout.Create(AccountDialogOwner, notice.Title, 390);
+        popup = DialogLayout.Create(AccountDialogOwner, entry.Title, 390);
         popup.ShowActivated = false;
         var panel = new System.Windows.Controls.StackPanel { Margin = new Thickness(18, 10, 18, 18) };
-        panel.Children.Add(notice.RedBorder ? FrenzyWarning(notice.Detail) : DialogLayout.Text(notice.Detail, 13));
+        var content = new System.Windows.Controls.Button
+        {
+            Style = (Style)FindResource("NotificationOpenButton"),
+            Content = notice.RedBorder ? FrenzyWarning(entry.Detail) : DialogLayout.Text(entry.Detail, 13),
+            ToolTip = L.F("打开相关内容", "Open related content")
+        };
+        System.Windows.Automation.AutomationProperties.SetName(content, L.F("打开相关内容：{0}", "Open related content: {0}", entry.Title));
+        content.Click += (_, _) => Open();
+        panel.Children.Add(content);
         if (notice.Source is not null)
         {
             var source = new System.Windows.Controls.TextBlock { FontSize = 11, Margin = new Thickness(0, 0, 0, 8) };
@@ -150,6 +169,7 @@ public partial class MainWindow
         close.Click += (_, _) => popup.Close();
         System.Windows.Controls.DockPanel.SetDock(close, System.Windows.Controls.Dock.Right);
         actions.Children.Add(close);
+        actions.Children.Add(SettingsControls.Action(L.F("查看详情", "View details"), "chevron-right", Open));
         if (openFrenzy is not null)
             actions.Children.Add(SettingsControls.Action(EnableFrenzyLabel, "flame", openFrenzy, primary: true));
         panel.Children.Add(actions);
@@ -165,14 +185,14 @@ public partial class MainWindow
             L.F("桌面显示模式应用失败，请重新选择窗口位置，或切换为普通窗口后重试。", "Desktop placement could not be applied. Select a window mode again, or switch to Normal and retry."), desktopModeNotice);
         WindowSurface.ApplyMaterial(this);
     }
-    private string? UpdateRecoveryNotice(bool healthy, string message, string? previous)
+    private string? UpdateRecoveryNotice(bool healthy, string message, string? previous, NotificationDestination destination = NotificationDestination.None)
     {
         if (healthy)
         {
             if (previous is not null && Notice.Text == previous) NoticeBorder.Visibility = Visibility.Collapsed;
             return null;
         }
-        if (previous is null) { ShowNotice(message); return message; }
+        if (previous is null) { ShowNotice(message, destination: destination); return message; }
         if (Notice.Text == previous) { Notice.Text = message; return message; }
         return previous;
     }
@@ -216,7 +236,7 @@ public partial class MainWindow
             alerts ??= new QuotaAlerts(store.Root);
             var pending = alerts.Evaluate(windows, settings, DateTimeOffset.Now, resetCards);
             notificationNotice = UpdateRecoveryNotice(true, "", notificationNotice);
-            var exhausted = new List<string>();
+            var exhausted = new List<(string Text, string Account)>();
             foreach (var alert in pending)
             {
                 var group = visibleAccounts.FirstOrDefault(group => WidgetKey(group.Key) == alert.AccountKey);
@@ -229,26 +249,39 @@ public partial class MainWindow
                     "expiry" => L.F("{0} 有 {1} 张重置卡将在 {2} 天内到期。", "{0} has {1} reset cards expiring within {2} days.", group.Name, alert.Count, alert.Value),
                     _ => L.F("{0} 有 {1} 张重置卡已到期。", "{0} has {1} expired reset cards.", group.Name, alert.Count)
                 };
-                if (alert.Kind == "exhausted") exhausted.Add(text);
+                if (alert.Kind == "exhausted") exhausted.Add((text, alert.AccountKey));
                 else if (alert.Kind == "reset" && !group.IsApi)
-                    ShowResetNotice("scheduled-reset/" + group.Key, L.F("Codex 自然重置", "Scheduled Codex reset"), text, "rotate-cw", CodexStatusViewModel.SuccessColor);
-                else ShowQuotaNotification(alert.Kind, group.IsApi, text);
+                    ShowResetNotice("scheduled-reset/" + group.Key, L.F("Codex 自然重置", "Scheduled Codex reset"), text, "rotate-cw", CodexStatusViewModel.SuccessColor,
+                        destination: NotificationDestination.AccountQuota, targets: [alert.AccountKey]);
+                else ShowQuotaNotification(alert.Kind, group.IsApi, text, alert.AccountKey);
             }
             if (exhausted.Count > 0)
                 ShowAttentionNotification("quota/exhausted", L.F("额度已耗尽", "Quota exhausted"),
-                    string.Join(Environment.NewLine, exhausted.Distinct()), "minus", CodexStatusViewModel.ErrorColor);
+                    string.Join(Environment.NewLine, exhausted.Select(alert => alert.Text).Distinct()), "minus", CodexStatusViewModel.ErrorColor,
+                    NotificationDestination.AccountQuota, exhausted.Select(alert => alert.Account).Distinct().ToArray());
         }
         catch (Exception error) when (error is System.IO.IOException or UnauthorizedAccessException)
         {
-            notificationNotice = UpdateRecoveryNotice(false, L.T("通知状态未能保存，请检查本地目录权限。"), notificationNotice);
+            notificationNotice = UpdateRecoveryNotice(false, L.T("通知状态未能保存，请检查本地目录权限。"), notificationNotice, NotificationDestination.NotificationSettings);
         }
     }
-    private void ShowQuotaNotification(string kind, bool api, string detail)
+    private void ShowQuotaNotification(string kind, bool api, string detail, string accountKey)
     {
         var (title, icon) = DescribeQuotaNotification(kind, api);
-        Inbox.Record(title, detail, kind is "expiry" or "expired" && !api ? NotificationCategory.Reset : NotificationCategory.Quota,
-            kind == "reset" ? NotificationTone.Success : NotificationTone.Warning);
-        (Application.Current as App)?.QuotaNotifications?.Show(title, detail, icon);
+        var resetCard = kind is "expiry" or "expired" && !api;
+        var entry = Inbox.Record(title, detail, resetCard ? NotificationCategory.Reset : NotificationCategory.Quota,
+            kind == "reset" ? NotificationTone.Success : NotificationTone.Warning,
+            resetCard ? NotificationDestination.ResetCards : NotificationDestination.AccountQuota, targets: [accountKey]);
+        (Application.Current as App)?.QuotaNotifications?.Show(entry, icon);
+    }
+    private void OpenSuggestedFrenzyNotification(NotificationEntry entry)
+    {
+        if (entry.Occurrence is { } id && CanSuggestFrenzy(id))
+        {
+            Inbox.MarkRead(entry.Id);
+            OpenSuggestedFrenzy(id);
+        }
+        else OpenNotification(entry);
     }
     internal static (string Title, QuotaToastIcon Icon) DescribeQuotaNotification(string kind, bool api) => (kind, api) switch
     {

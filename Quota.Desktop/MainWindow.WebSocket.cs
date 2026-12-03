@@ -265,20 +265,20 @@ public partial class MainWindow
             {
                 var status = await CodexTunLauncher.StartAsync(store.Root, selection, attempt.Token);
                 if (!exiting && !attempt.IsCancellationRequested && status is not (CodexTunOutcome.Ready or CodexTunOutcome.Cancelled or CodexTunOutcome.Busy))
-                    ShowNotice(TunMessage(status));
+                    ShowNotice(TunMessage(status), destination: NotificationDestination.Proxy);
             }
             else
             {
                 var result = await CodexWebSocketTunnel.AutoStartAsync(() => settings, attempt.Token);
                 if (!exiting && !attempt.IsCancellationRequested && result is CodexTunnelStart.ProxyUnavailable or CodexTunnelStart.InvalidEngine or CodexTunnelStart.Failed)
-                    ShowNotice(L.F("TUN 未启动。请在「代理与 TUN」重新配置。", "TUN did not start. Set it up again in Proxy & TUN."));
+                    ShowNotice(L.F("TUN 未启动。请在「代理与 TUN」重新配置。", "TUN did not start. Set it up again in Proxy & TUN."), destination: NotificationDestination.Proxy);
             }
         }
         catch (OperationCanceledException) when (attempt.IsCancellationRequested) { }
         catch (Exception error) when (IsTunError(error))
         {
             if (!exiting && !attempt.IsCancellationRequested)
-                ShowNotice(L.F("TUN 未启动。可在「代理与 TUN」检查代理后重试。", "TUN did not start. Check the proxy in Proxy & TUN."));
+                ShowNotice(L.F("TUN 未启动。可在「代理与 TUN」检查代理后重试。", "TUN did not start. Check the proxy in Proxy & TUN."), destination: NotificationDestination.Proxy);
         }
         finally { webSocketAutoStart = null; }
     }

@@ -1,4 +1,5 @@
 using System;
+using Quota.Core;
 using System.IO;
 using System.Text.Json;
 using System.Threading.Tasks;
@@ -35,7 +36,7 @@ public partial class MainWindow
         await SetWindowsWidgetsVisibleAsync(false);
         if (LastWindowsWidgetsChange is { Result: not WindowsTaskbarSettings.ChangeResult.Applied })
             ShowNotice(L.F("未能自动关闭任务栏天气。可在「设置 → 小组件」中重试。",
-                "Could not hide taskbar weather automatically. Retry in Settings → Widgets."));
+                "Could not hide taskbar weather automatically. Retry in Settings → Widgets."), destination: NotificationDestination.Widgets);
     }
 
     internal async Task SetWindowsWidgetsVisibleAsync(bool visible)
@@ -106,7 +107,7 @@ public partial class MainWindow
         if (taskbarWidget?.DockError is { } error && !taskbarFailureShown)
         {
             taskbarFailureShown = true;
-            ShowNotice(L.F("任务栏停靠失败，系统错误码 {0}。可在设置中关闭任务栏额度条。", "Taskbar docking failed with system error {0}. You can disable the taskbar strip in Settings.", error));
+            ShowNotice(L.F("任务栏停靠失败，系统错误码 {0}。可在设置中关闭任务栏额度条。", "Taskbar docking failed with system error {0}. You can disable the taskbar strip in Settings.", error), destination: NotificationDestination.Widgets);
         }
         if (taskbarWidget is { DockVisible: true } or { DockSuppressed: true }) { taskbarHiddenSince = null; taskbarFailureShown = false; }
         else
@@ -115,7 +116,7 @@ public partial class MainWindow
             if (!taskbarFailureShown && DateTime.UtcNow - taskbarHiddenSince > TimeSpan.FromSeconds(15) && taskbarWidget is { } unavailable)
             {
                 taskbarFailureShown = true;
-                ShowNotice(unavailable.UnavailableMessage);
+                ShowNotice(unavailable.UnavailableMessage, destination: NotificationDestination.Widgets);
             }
         }
     }
