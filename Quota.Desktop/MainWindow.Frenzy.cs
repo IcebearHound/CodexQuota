@@ -29,7 +29,9 @@ public partial class MainWindow
     private CancellationTokenSource? frenzyRestartScope;
     private IReadOnlyList<FrenzyChat> frenzyParked = [];
     private DateTimeOffset frenzyClosedAt;
-    private readonly Dictionary<string, (FrenzyChat Chat, DateTimeOffset Baseline, DateTimeOffset Sent)> frenzyAwaiting = new();
+    private sealed record PendingWake(FrenzyChat Chat, string AccountId, FrenzyWatch? Watch, DateTimeOffset Baseline,
+        DateTimeOffset FirstAttempt, DateTimeOffset RetryAt, int RetriesLeft);
+    private readonly Dictionary<string, PendingWake> frenzyAwaiting = new();
     private Func<CancellationToken, Task<CodexExitOutcome>> exitCodexForFrenzy = CodexDesktopRestart.ExitDesktopWorkAsync;
     private (string Message, bool Completed)? frenzyTaskAlert;
     private Window? frenzyDialog;
@@ -136,20 +138,7 @@ public partial class MainWindow
     {
         if (frenzyTaskAlert is { Completed: true }) UpdateFrenzyTaskLamp(observed);
         if (switching || frenzyPausingWork) return;
-        var awaiting = frenzyAwaiting.Count;
-        foreach (var (id, pending) in frenzyAwaiting.ToArray())
-        {
-            var current = observed.Turns.FirstOrDefault(turn => turn.ThreadId == id);
-            if (current is not null && current.StartedAt >= pending.Baseline
-                && (pending.Chat.TurnId is null || current.TurnId != pending.Chat.TurnId))
-                frenzyAwaiting.Remove(id);
-            else if (DateTimeOffset.UtcNow - pending.Sent > TimeSpan.FromMinutes(2))
-            {
-                frenzyAwaiting.Remove(id);
-                ReportFrenzyDeliveryIssue([id]);
-            }
-        }
-        if (frenzyAwaiting.Count != awaiting) UpdateFrenzyPresentation();
+        ObserveSwitchWakes(observed, DateTimeOffset.UtcNow);
         if (frenzy is not { } watch || frenzyAllLanded || !SameWatch(watch)) return;
         // The status lamp follows one turn, but any quota-blocked desktop chat can trigger a fresh quota check.
         var blocked = observed.Turns.Where(turn => turn.IsDesktop && turn.QuotaBlocked && !turn.WaitingForInput
@@ -325,7 +314,7 @@ public partial class MainWindow
                     var delivery = await QueueSwitchWorkAsync(cli, currentId, pending, cutoff, current, watch, scope.Token);
                     if (!SameWatch(watch)) return;
                     KeepDeferred(delivery, pending, cutoff);
-                    WakeSwitchWork(delivery, pending, cutoff);
+                    WakeSwitchWork(delivery, pending, cutoff, currentId, watch);
                 }
                 else frenzyParked = [];
                 frenzyQuotaBlocked = frenzySawExhaustion = frenzyParked.Count > 0;
@@ -395,7 +384,7 @@ public partial class MainWindow
                     return;
                 }
                 if (committed && delivery is not null && outcome != CodexRestartOutcome.SwitchedWhileOffline)
-                    WakeSwitchWork(delivery, work, frenzyClosedAt);
+                    WakeSwitchWork(delivery, work, frenzyClosedAt, targetId, watch);
                 return;
             }
             frenzyWaitingForBackup = true;
@@ -450,21 +439,59 @@ public partial class MainWindow
         frenzyClosedAt = cutoff;
     }
 
-    private void WakeSwitchWork(FrenzyDelivery delivery, IReadOnlyList<FrenzyChat> work, DateTimeOffset cutoff, bool reportDeferred = false)
+    private void WakeSwitchWork(FrenzyDelivery delivery, IReadOnlyList<FrenzyChat> work, DateTimeOffset cutoff, string identity,
+        FrenzyWatch? watch, bool reportDeferred = false)
     {
         var failed = delivery.Failed.ToList();
         if (reportDeferred) failed.AddRange(delivery.Deferred);
         foreach (var id in delivery.Wake)
         {
-            try
-            {
-                openThread(new Uri("codex://threads/wake/" + id));
-                var chat = work.First(item => item.ThreadId == id);
-                frenzyAwaiting[id] = (chat with { InterruptedAt = chat.InterruptedAt ?? cutoff }, cutoff, DateTimeOffset.UtcNow);
-            }
-            catch (Exception error) when (error is System.ComponentModel.Win32Exception or InvalidOperationException) { failed.Add(id); }
+            var chat = work.First(item => item.ThreadId == id);
+            var now = DateTimeOffset.UtcNow;
+            frenzyAwaiting[id] = new(chat with { InterruptedAt = chat.InterruptedAt ?? cutoff }, identity, watch,
+                cutoff, now, now.AddSeconds(15), 2);
+            RequestSwitchWake(id);
         }
         if (failed.Count > 0) ReportFrenzyDeliveryIssue(failed);
+    }
+
+    internal void ObserveSwitchWakes(CodexActivitySnapshot observed, DateTimeOffset now)
+    {
+        if (frenzyAwaiting.Count == 0 || exiting) return;
+        var awaiting = frenzyAwaiting.Count;
+        var failed = new List<string>();
+        foreach (var (id, pending) in frenzyAwaiting.ToArray())
+        {
+            var current = observed.Turns.FirstOrDefault(turn => turn.ThreadId == id);
+            if (current is not null && (current.WaitingForInput || current.Kind == CodexActivityKind.NeedsInput
+                || current.TurnId is not null && current.TurnId != pending.Chat.TurnId && current.StartedAt >= pending.Baseline))
+                frenzyAwaiting.Remove(id);
+            else if (now - pending.FirstAttempt >= TimeSpan.FromMinutes(2))
+            {
+                frenzyAwaiting.Remove(id);
+                failed.Add(id);
+            }
+            else if (pending.RetriesLeft > 0 && now >= pending.RetryAt && observed.Kind != CodexActivityKind.Offline
+                && (pending.Watch is null || SameWatch(pending.Watch) && !pending.Watch.HasLanded(pending.AccountId))
+                && AccountSwitcher.IsCurrentAccount(pending.AccountId))
+            {
+                // Windows can accept a cold-start URI before Codex can handle it. Retry only the
+                // desktop wake; the original message is already in the durable queue.
+                frenzyAwaiting[id] = pending with { RetryAt = now.AddSeconds(30), RetriesLeft = pending.RetriesLeft - 1 };
+                RequestSwitchWake(id);
+            }
+        }
+        if (failed.Count > 0) ReportFrenzyDeliveryIssue(failed);
+        if (frenzyAwaiting.Count != awaiting) UpdateFrenzyPresentation();
+    }
+
+    private void RequestSwitchWake(string id)
+    {
+        try { openThread(new Uri("codex://threads/wake/" + id)); }
+        catch (Exception error) when (error is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            // Keep this chat pending for a retry and the same turn-start confirmation as its siblings.
+        }
     }
 
     private bool CanUseFrenzyAccount(FrenzyWatch watch, string identity, UsageSnapshot snapshot)

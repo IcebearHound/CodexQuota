@@ -280,7 +280,7 @@ public partial class MainWindow
                         if (keepWatch) nextAutomaticRestart = default;
                         if (delivery is not null && outcome != CodexRestartOutcome.SwitchedWhileOffline
                             && (watch is null || SameWatch(watch)))
-                            WakeSwitchWork(delivery, work, cutoff, reportDeferred: watch is null);
+                            WakeSwitchWork(delivery, work, cutoff, newIdentity!, watch, reportDeferred: watch is null);
                         if (outcome == CodexRestartOutcome.SessionUnavailable && delivery?.Wake.Count is not > 0)
                             ShowNotice(L.F("Codex 已重启，请从异常会话列表打开原会话。", "Codex restarted. Open the previous chat from Session Issues."));
                         else if (outcome == CodexRestartOutcome.SwitchedWhileOffline)

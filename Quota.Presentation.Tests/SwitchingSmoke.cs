@@ -152,7 +152,20 @@ internal static class SwitchingSmoke
                 "The original quota-blocked chats wake on the verified replacement account before the next timer tick");
             Call(main, "ObserveFrenzyActivity", state);
             Check(!(bool)Field("refreshing").GetValue(main)!, "The same blocked turns do not retrigger an immediate quota refresh");
-            Console.WriteLine("PASS untracked desktop quota errors trigger failover immediately; exhausted backup and duplicate errors are handled");
+            var nowAfterRestart = DateTimeOffset.UtcNow;
+            var observed = state with { Turns = [blocked[0] with
+                { TurnId = "resumed", StartedAt = nowAfterRestart, Kind = CodexActivityKind.Working, QuotaBlocked = false }, blocked[1]] };
+            main.ObserveSwitchWakes(observed, nowAfterRestart.AddSeconds(16));
+            main.ObserveSwitchWakes(observed, nowAfterRestart.AddSeconds(47));
+            main.ObserveSwitchWakes(observed, nowAfterRestart.AddSeconds(90));
+            Check(wakes.Count(id => id == blocked[0].ThreadId) == 1 && wakes.Count(id => id == blocked[1].ThreadId) == 3,
+                "An unacknowledged cold-start wake gets two retries without waking its running sibling");
+            main.ObserveSwitchWakes(observed, nowAfterRestart.AddSeconds(121));
+            main.ObserveSwitchWakes(observed, nowAfterRestart.AddSeconds(130));
+            var misses = store.LoadNotificationHistory().Where(entry => entry.Title == "Check chat continuation").ToArray();
+            Check(misses.Count(entry => entry.Detail.Contains(blocked[1].ThreadId)) == 1
+                && !misses.Any(entry => entry.Detail.Contains(blocked[0].ThreadId)), "Report only the chat still waiting after the retry window");
+            Console.WriteLine("PASS frenzy failover retries a dropped wake without requeuing or disturbing its resumed sibling");
 
             async Task<CodexRestartOutcome> Restart(Func<CancellationToken, Task<string?>>? capture, Func<CancellationToken, Task>? commit,
                 bool force, CancellationToken token)
@@ -229,9 +242,22 @@ internal static class SwitchingSmoke
                     Call(main, "SwitchAccountClick", new Button { Tag = groups.Single(group => group.Sources.Contains(target)) }, new RoutedEventArgs());
                     await interaction;
                     Check(wakes.ToHashSet().SetEquals([original.ThreadId, blocked.ThreadId]) && wakes.Count == 2,
-                        "Manual restart resumes both original chats exactly once and leaves the pending input alone");
+                        "Manual restart requests one initial wake for each eligible chat and leaves the pending input alone");
                     Check(ReferenceEquals(watch, Field("frenzy").GetValue(main)) && main.FrenzyStatus.Visible == withWatch,
                         "A selected account preserves the watch; one-shot resumption does not enable Frenzy");
+                    var nowAfterRestart = DateTimeOffset.UtcNow;
+                    var observed = work with { Turns = [original with { TurnId = "resumed", StartedAt = nowAfterRestart }, blocked, waiting] };
+                    WriteAuthentication(home, "different-account");
+                    main.ObserveSwitchWakes(observed, nowAfterRestart.AddSeconds(16));
+                    WriteAuthentication(home, "b");
+                    main.ObserveSwitchWakes(new(CodexActivityKind.Offline), nowAfterRestart.AddSeconds(17));
+                    Check(wakes.Count == 2, "Never retry when the login has changed or when Codex is offline");
+                    main.ObserveSwitchWakes(observed, nowAfterRestart.AddSeconds(18));
+                    Check(wakes.Count == 3 && wakes.Last() == blocked.ThreadId,
+                        "Retry only the missed wake once the desktop is active on the intended account");
+                    var needsInput = blocked with { Kind = CodexActivityKind.NeedsInput, WaitingForInput = true };
+                    main.ObserveSwitchWakes(observed with { Turns = [observed.Turns[0], needsInput, waiting] }, nowAfterRestart.AddSeconds(50));
+                    Check(wakes.Count == 3, "Stop retrying when a chat needs input");
                     if (withWatch) Check((string?)Field("frenzyExpectedCurrent").GetValue(main) == "b", "Frenzy now monitors the chosen account");
                 }
                 finally
@@ -279,7 +305,7 @@ internal static class SwitchingSmoke
                     return Task.FromResult(new FrenzyDelivery(chats.Select(chat => chat.ThreadId).ToArray(), []));
                 }
             }
-            Console.WriteLine("PASS manual Restart and resume restores desktop work; selected accounts retain Frenzy and ordinary switching stays opt-in");
+            Console.WriteLine("PASS manual restart retries only missing wakes and respects login, desktop and input state");
         }
         finally
         {

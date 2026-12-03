@@ -8,6 +8,19 @@ public sealed class AccountSwitcher(AccountStore store, CodexService? service = 
     public static string CurrentHome => Environment.GetEnvironmentVariable("CODEX_HOME") is { Length: > 0 } path
         ? Path.GetFullPath(path) : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".codex");
 
+    public static bool IsCurrentAccount(string accountId)
+    {
+        try
+        {
+            using var auth = JsonDocument.Parse(File.ReadAllText(Path.Combine(CurrentHome, "auth.json")));
+            return IsAccount(auth.RootElement, accountId);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException) { return false; }
+    }
+
+    private static bool IsAccount(JsonElement auth, string accountId)
+        => auth.Str("auth_mode") == "chatgpt" && auth.TryGetProperty("tokens", out var tokens) && tokens.Str("account_id") == accountId;
+
     public async Task<UsageSnapshot?> SwitchAsync(string cli, AccountRecord target, CancellationToken cancellationToken)
     {
         if (target.IsCurrent) return null;
@@ -45,8 +58,7 @@ public sealed class AccountSwitcher(AccountStore store, CodexService? service = 
             if (expectedCurrentAccountId is not null)
             {
                 using var current = JsonDocument.Parse(await File.ReadAllTextAsync(targetFile, cancellationToken));
-                if (current.RootElement.Str("auth_mode") != "chatgpt" || !current.RootElement.TryGetProperty("tokens", out var currentTokens)
-                    || currentTokens.Str("account_id") != expectedCurrentAccountId)
+                if (!IsAccount(current.RootElement, expectedCurrentAccountId))
                     throw new CodexException("读取时账号发生变化，请刷新后重试。");
             }
             await File.WriteAllTextAsync(temporary, content, new UTF8Encoding(false), cancellationToken);
