@@ -18,12 +18,26 @@ public partial class MainWindow
     private bool taskbarFailureShown;
     private DateTime? taskbarHiddenSince;
     private string? lastTaskbarState;
+    private readonly bool useInstalledWeatherDefault;
     internal event Action? WindowsWidgetsChanged;
     internal bool PreviewWindowsWidgets { get; private set; }
     internal bool ChangingWindowsWidgets { get; private set; }
     internal (bool Visible, WindowsTaskbarSettings.ChangeResult Result)? LastWindowsWidgetsChange { get; private set; }
     internal void OpenTaskbarSettings() => ShowSettingsPage("小组件");
     internal void ShowWidgetAccounts() => taskbarWidget?.ShowAccounts();
+    internal async Task ApplyFreshInstallWeatherDefaultAsync(string installRoot)
+    {
+        if (demo || settings.FirstInstallWeatherDefaultHandled || !WindowsTaskbarSettings.SupportsWidgetsSwitch
+            || !File.Exists(Path.Combine(installRoot, WindowsTaskbarSettings.FreshInstallMarker))) return;
+        // Consume once per profile, even if Windows cannot apply the change. Never retry on subsequent launches.
+        settings.FirstInstallWeatherDefaultHandled = true;
+        if (!SaveSettings() || WindowsTaskbarSettings.WidgetsBlockedByPolicy || WindowsTaskbarSettings.WidgetsVisible != true) return;
+        await SetWindowsWidgetsVisibleAsync(false);
+        if (LastWindowsWidgetsChange is { Result: not WindowsTaskbarSettings.ChangeResult.Applied })
+            ShowNotice(L.F("未能自动关闭任务栏天气。可在「设置 → 小组件」中重试。",
+                "Could not hide taskbar weather automatically. Retry in Settings → Widgets."));
+    }
+
     internal async Task SetWindowsWidgetsVisibleAsync(bool visible)
     {
         if (demo)

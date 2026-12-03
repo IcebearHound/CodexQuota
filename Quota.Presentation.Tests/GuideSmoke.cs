@@ -100,7 +100,7 @@ internal static class GuideSmoke
                     else if (args.Contains("--appearance-smoke")) await AppearanceSmoke.Run((MainWindow)app.MainWindow, args);
                     else if (args.Contains("--account-hover") && demo) { guide.Dismiss(); await AccountHoverSmoke.Run((MainWindow)app.MainWindow, args); }
                     else if (args.Contains("--taskbar-quota-smoke") && demo) { guide.Dismiss(); await TaskbarQuotaSmoke.Run((MainWindow)app.MainWindow); }
-                    else if (weatherWidgets) await WeatherWidgetsSmoke.Run(guide, (MainWindow)app.MainWindow, args);
+                    else if (weatherWidgets) await WeatherWidgetsSmoke.Run(guide, (MainWindow)app.MainWindow, store, args);
                     else if (args.Contains("--settings-smoke") && demo) await SettingsSmoke.Run(guide, (MainWindow)app.MainWindow, store, args);
                     else if (args.Contains("--codex-health-smoke") && demo) await CodexHealthSmoke.Run(guide, (MainWindow)app.MainWindow, store, args);
                     else if (args.Contains("--ui-polish")) await UiPolishSmoke.Run((MainWindow)app.MainWindow);

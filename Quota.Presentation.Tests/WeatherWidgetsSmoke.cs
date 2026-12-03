@@ -5,13 +5,15 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
+using Quota.Core;
 using Quota.Desktop;
 
 internal static class WeatherWidgetsSmoke
 {
-    public static async Task Run(GuideWindow guide, MainWindow main, string[] args)
+    public static async Task Run(GuideWindow guide, MainWindow main, AccountStore store, string[] args)
     {
         Check(WindowsTaskbarSettings.SupportsWidgetsSwitch, "Weather Widgets smoke requires Windows 11");
         var original = WindowsTaskbarSettings.WidgetsVisible
@@ -46,6 +48,27 @@ internal static class WeatherWidgetsSmoke
             Check(Toggle(guide).IsChecked == initial, "Settings changes are reflected in the Guide");
             if (main.GuideDemo)
                 Check(WindowsTaskbarSettings.WidgetsVisible == original, "Demo never changes Windows");
+            else
+            {
+                var install = Directory.CreateDirectory(Path.Combine(store.Root, "test-install")).FullName;
+                var marker = Path.Combine(install, WindowsTaskbarSettings.FreshInstallMarker);
+                if (File.Exists(marker)) File.Delete(marker);
+                main.GuideSettings.FirstInstallWeatherDefaultHandled = false;
+                if (!initial) await Click(guide, true);
+                await main.ApplyFreshInstallWeatherDefaultAsync(install);
+                Check(WindowsTaskbarSettings.WidgetsVisible == true && !store.LoadSettings().FirstInstallWeatherDefaultHandled,
+                    "Portable copies and upgrades without a fresh-install marker do not change the preference");
+                File.WriteAllText(marker, "1");
+                guide.Activate();
+                await main.ApplyFreshInstallWeatherDefaultAsync(install);
+                await CheckVisibility(false);
+                Check(store.LoadSettings().FirstInstallWeatherDefaultHandled && Toggle(guide).IsChecked == false,
+                    "First launch disables weather and persists completion");
+                await Click(guide, true);
+                await main.ApplyFreshInstallWeatherDefaultAsync(install);
+                Check(WindowsTaskbarSettings.WidgetsVisible == true, "Later launches preserve the user's choice to show weather");
+                Console.WriteLine("PASS fresh-install default, and preservation after upgrade or relaunch");
+            }
         }
         finally
         {
@@ -60,6 +83,7 @@ internal static class WeatherWidgetsSmoke
         {
             window.Activate();
             await Settle(window);
+            var foregroundBefore = GetForegroundWindow();
             typeof(ToggleButton).GetMethod("OnClick", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(Toggle(window), null);
             if (!main.GuideDemo)
             {
@@ -67,17 +91,27 @@ internal static class WeatherWidgetsSmoke
                 Check(!main.ChangingWindowsWidgets && main.LastWindowsWidgetsChange ==
                     (desired, WindowsTaskbarSettings.ChangeResult.Applied) && WindowsTaskbarSettings.WidgetsVisible == desired,
                     $"Windows did not apply the requested setting: {main.LastWindowsWidgetsChange}");
-                var taskbarShowsWidgets = await Task.Run(TaskbarShowsWidgets);
-                for (var attempt = 0; taskbarShowsWidgets != desired && attempt < 20; attempt++)
+                await CheckVisibility(desired);
+                if (foregroundBefore == new WindowInteropHelper(window).Handle)
                 {
-                    await Task.Delay(150);
-                    taskbarShowsWidgets = await Task.Run(TaskbarShowsWidgets);
+                    for (var attempt = 0; GetForegroundWindow() != foregroundBefore && attempt < 10; attempt++) await Task.Delay(100);
+                    Check(GetForegroundWindow() == foregroundBefore, "Toggling returns focus to Codex Quota");
                 }
-                Check(taskbarShowsWidgets == desired, "The actual taskbar reflects the requested visibility");
             }
             await Settle(window);
             Check(Toggle(window).IsChecked == desired, "The control shows the applied state");
         }
+    }
+
+    private static async Task CheckVisibility(bool desired)
+    {
+        var visible = await Task.Run(TaskbarShowsWidgets);
+        for (var attempt = 0; visible != desired && attempt < 20; attempt++)
+        {
+            await Task.Delay(150);
+            visible = await Task.Run(TaskbarShowsWidgets);
+        }
+        Check(visible == desired, "The actual taskbar reflects the requested visibility");
     }
 
     private static bool TaskbarShowsWidgets()
@@ -94,6 +128,7 @@ internal static class WeatherWidgetsSmoke
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern nint FindWindow(string className, string? name);
+    [DllImport("user32.dll")] private static extern nint GetForegroundWindow();
 
     private static CheckBox Toggle(Window window) => Descendants<CheckBox>(window).Single(box =>
         AutomationProperties.GetName(box) == L.T(TaskbarWeatherPanel.ToggleLabel));

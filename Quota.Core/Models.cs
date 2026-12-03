@@ -128,6 +128,7 @@ public sealed class WidgetSettings
     public string Language { get; set; } = "zh-CN";
     public bool CcSwitchPromptShown { get; set; }
     public int GuideVersion { get; set; }
+    public bool FirstInstallWeatherDefaultHandled { get; set; }
     public string TaskbarPlacement { get; set; } = "auto";
     public string? CurrentAccountName { get; set; }
     public bool ShowUsed { get; set; }

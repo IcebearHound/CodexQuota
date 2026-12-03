@@ -58,6 +58,7 @@ public partial class MainWindow : Window
         };
         var arguments = Environment.GetCommandLineArgs();
         var dataIndex = Array.IndexOf(arguments, "--data-dir");
+        useInstalledWeatherDefault = !demo && dataIndex < 0 && Array.IndexOf(arguments, "--update-health") < 0;
         var root = dataIndex >= 0 && arguments.Length > dataIndex + 1 ? arguments[dataIndex + 1] : demo ? Path.Combine(Path.GetTempPath(), "CodexQuotaDemo") : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CodexQuotaWidget");
         store = new(root); settings = store.LoadSettings(); service = new(store, proxy: settings.ReadCodexProxy);
         queueFrenzy = (cli, id, chats, cutoff, canStart, token) => CodexContinuation.QueueAsync(cli, id, chats, cutoff, canStart, token,
@@ -98,6 +99,7 @@ public partial class MainWindow : Window
             if (guideRequested && background) deferredStartupGuide = true;
             if (demo) LoadDemo();
             if (guideRequested && !background) ShowUserGuide();
+            if (!background && useInstalledWeatherDefault) _ = ApplyFreshInstallWeatherDefaultAsync(AppContext.BaseDirectory);
             if (!demo)
             {
                 _ = ReadPromotionalResetAsync();
@@ -184,7 +186,12 @@ public partial class MainWindow : Window
         tray.Text = "Codex Quota";
 
     }
-    private void SaveSettings() { try { store.SaveSettings(settings); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { ShowNotice(L.T("设置未能保存，请检查本地文件权限。")); } }
+    private bool SaveSettings()
+    {
+        try { store.SaveSettings(settings); return true; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        { ShowNotice(L.T("设置未能保存，请检查本地文件权限。")); return false; }
+    }
     private void ResizeFocusCard(object sender, SizeChangedEventArgs args)
         => FocusAccount.Height = Math.Min(NormalPanel.ActualHeight, Math.Max(216, OtherAccountList.ActualHeight));
     private void ShowNotice(string message, bool cli = false, bool includeInHistory = true)
@@ -343,6 +350,7 @@ public partial class MainWindow : Window
     {
         Show(); WindowState = WindowState.Normal; WindowPlacementGuard.EnsureVisible(this); Activate();
         if (deferredStartupGuide) { deferredStartupGuide = false; ShowUserGuide(); }
+        if (useInstalledWeatherDefault) _ = ApplyFreshInstallWeatherDefaultAsync(AppContext.BaseDirectory);
         _ = CheckAppUpdateAsync(automatic: true);
     }
     private void DisplaySettingsChanged(object? sender, EventArgs args)

@@ -14,8 +14,8 @@ internal sealed class TaskbarWeatherPanel : ContentControl
         Content = SettingsControls.Card(content);
         var toggle = SettingsControls.CreateToggle(ToggleLabel, "sun", false, main.GuideDemo
             ? L.F("演示模式，仅预览开关，不修改 Windows 设置。", "Demo mode. This switch previews the change without changing Windows settings.")
-            : L.F("显示或隐藏 Windows 任务栏上的天气入口。切换时会打开系统任务栏设置。",
-                "Show or hide the weather entry on the Windows taskbar. Changing this opens Windows Taskbar settings."));
+            : L.F("显示或隐藏 Windows 任务栏上的天气入口。Windows 设置可能会短暂出现。",
+                "Show or hide the weather entry on the Windows taskbar. Windows Settings may appear briefly."));
         content.Children.Add(toggle);
         var feedback = DialogLayout.Text("", 12, true);
         feedback.Margin = new Thickness(25, 4, 0, 0);

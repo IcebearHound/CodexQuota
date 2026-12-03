@@ -76,6 +76,9 @@ Name: "{autoprograms}\Codex Quota"; Filename: "{app}\CodexQuota.exe"; WorkingDir
 [Run]
 Filename: "{app}\CodexQuota.exe"; Parameters: "--refresh-installed-startup"; Flags: runhidden runasoriginaluser; Check: not InteractiveBackend
 
+[UninstallDelete]
+Type: files; Name: "{app}\first-launch-weather-default"
+
 [Code]
 const
   StartupRun = 'Software\Microsoft\Windows\CurrentVersion\Run';
@@ -97,6 +100,9 @@ const
   FileShareAll = 7;
   OpenExisting = 3;
   FileFlagBackupSemantics = $02000000;
+
+var
+  FreshInstall: Boolean;
 
 function SetEnvironmentVariable(Name, Value: String): Integer;
   external 'SetEnvironmentVariableW@kernel32.dll stdcall';
@@ -276,6 +282,7 @@ begin
         ExistingFileAccessDenied(Destination + 'unins000.exe', FileDelete) or
         ExistingFileAccessDenied(Destination + 'unins000.dat', FileWriteData))) then
       Result := ReportFailure('permission', 'AdminNeeded');
+  FreshInstall := (Result = '') and (Registered = '');
 end;
 
 procedure CheckExecutableNotInUse;
@@ -310,7 +317,11 @@ var
   Legacy, Shortcut, Target, LinkPath: String;
   Shell, Link: Variant;
 begin
-  if (Step <> ssPostInstall) or not IsAdminInstallMode then Exit;
+  if Step <> ssPostInstall then Exit;
+  // The signed-in user applies their own preference at first launch, not the setup engine.
+  if FreshInstall and not SaveStringToFile(ExpandConstant('{app}\first-launch-weather-default'), '1', False) then
+    Log('Could not record the fresh-install weather default.');
+  if not IsAdminInstallMode then Exit;
   Legacy := RegisteredAt(HKCU);
   if (Legacy = '') or (CompareText(AddBackslash(Legacy), AddBackslash(ExpandConstant('{app}'))) <> 0) then Exit;
   RegDeleteKeyIncludingSubkeys(HKCU, '{#UninstallKey}');
