@@ -2,6 +2,21 @@
  <Window.Resources>
   <FontFamily x:Key="TaskbarFont">Segoe UI Variable Text, Segoe UI</FontFamily>
   <SolidColorBrush x:Key="TaskbarText" Color="White"/>
+  <SolidColorBrush x:Key="Accent" Color="White"/>
+  <SolidColorBrush x:Key="Warning" Color="#FFC14F"/>
+  <Style x:Key="StripShortcut" TargetType="Button" BasedOn="{StaticResource IconButton}">
+   <Setter Property="Width" Value="16"/>
+   <Setter Property="Height" Value="18"/>
+   <Setter Property="HorizontalAlignment" Value="Left"/>
+   <Setter Property="VerticalAlignment" Value="Top"/>
+   <Setter Property="Foreground" Value="{DynamicResource TaskbarText}"/>
+   <Style.Triggers>
+    <DataTrigger Binding="{Binding Visibility,ElementName=FullPanel}" Value="Visible">
+     <Setter Property="Margin" Value="2,0,0,0"/>
+     <Setter Property="VerticalAlignment" Value="Center"/>
+    </DataTrigger>
+   </Style.Triggers>
+  </Style>
   <Style TargetType="local:StatusLamp">
    <Setter Property="WarningFill" Value="#FFDA00"/>
   </Style>
@@ -17,7 +32,7 @@
    <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
    <Grid x:Name="CompactPanel" Width="40" MaxHeight="40" HorizontalAlignment="Center" VerticalAlignment="Stretch" ToolTip="{Binding TaskbarQuotaTooltip}">
     <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="16"/></Grid.RowDefinitions>
-    <Viewbox MaxWidth="27" MaxHeight="27" Stretch="Uniform"><Grid Width="27" Height="27">
+    <Viewbox MaxWidth="22" MaxHeight="27" Stretch="Uniform"><Grid Width="27" Height="27">
      <local:QuotaRing x:Name="ProgressRing" StrokeThickness="2.2" Value="{Binding CurrentTaskbarWindow.Value,Mode=OneWay}" Foreground="{Binding CurrentTaskbarWindow.Color}" Track="{DynamicResource Track}"/>
      <Viewbox MaxWidth="21" StretchDirection="DownOnly" HorizontalAlignment="Center" VerticalAlignment="Center"><TextBlock x:Name="PercentText" Foreground="{DynamicResource TaskbarText}" Text="{Binding CurrentTaskbarWindow.StripValue,FallbackValue=—,TargetNullValue=—}" FontSize="9.5" FontWeight="Normal"/></Viewbox>
     </Grid></Viewbox>
@@ -31,7 +46,7 @@
     </Viewbox>
     <local:StatusLamp x:Name="RuntimeLamp" Width="5" Height="5" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,1,0,0"/>
    </Grid>
-   <Grid x:Name="FullPanel" Margin="8,0" VerticalAlignment="Center" Visibility="Collapsed" ToolTip="{Binding TaskbarQuotaTooltip}">
+   <Grid x:Name="FullPanel" Margin="20,0,8,0" VerticalAlignment="Center" Visibility="Collapsed" ToolTip="{Binding TaskbarQuotaTooltip}">
     <Grid.RowDefinitions><RowDefinition Height="19"/><RowDefinition Height="7"/></Grid.RowDefinitions>
     <Grid><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="9"/></Grid.ColumnDefinitions>
      <TextBlock x:Name="FullNameText" Text="{Binding DisplayName,FallbackValue=Codex,TargetNullValue=Codex}" FontSize="12" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource TaskbarText}" VerticalAlignment="Center"/>
@@ -49,12 +64,12 @@
     </Grid>
     <ProgressBar x:Name="StatusProgress" Grid.Row="1" Value="{Binding CurrentTaskbarWindow.Value,Mode=OneWay}" Foreground="{Binding Foreground,ElementName=ProgressRing}" Background="{Binding Track,ElementName=ProgressRing}" Height="3"/>
    </Grid>
-   <Button x:Name="StripPromotionBadge" HorizontalAlignment="Left" VerticalAlignment="Top" Width="9" Height="12" Margin="0,1,0,0"
-           Click="OpenNotifications"
+   <Button x:Name="StripPromotionBadge" Click="OpenNotifications"
            ToolTip="{Binding ResetStatus.Tooltip,RelativeSource={RelativeSource AncestorType=local:TaskbarWidget}}"
+           local:NotificationGlyph.State="{Binding Inbox.Badge,RelativeSource={RelativeSource AncestorType=local:TaskbarWidget}}"
            AutomationProperties.Name="{local:Loc 通知中心}">
     <Button.Style>
-     <Style TargetType="Button" BasedOn="{StaticResource IconButton}">
+     <Style TargetType="Button" BasedOn="{StaticResource StripShortcut}">
       <Style.Triggers>
        <DataTrigger Binding="{Binding FrenzyStatus.Visible,RelativeSource={RelativeSource AncestorType=local:TaskbarWidget}}" Value="True">
         <Setter Property="Visibility" Value="Collapsed"/>
@@ -62,14 +77,14 @@
       </Style.Triggers>
      </Style>
     </Button.Style>
-    <local:AppIcon Kind="bell" Width="8" Height="10" Foreground="{DynamicResource TaskbarText}"/>
+    <local:NotificationGlyph Kind="inbox" Width="10" Height="10"/>
    </Button>
-   <Button x:Name="StripFrenzyBadge" HorizontalAlignment="Left" VerticalAlignment="Top" Width="9" Height="12" Margin="0,1,0,0"
-           Style="{StaticResource IconButton}" Click="OpenFrenzy"
+   <Button x:Name="StripFrenzyBadge" Style="{StaticResource StripShortcut}" Click="OpenFrenzy"
            ToolTip="{Binding FrenzyStatus.Tooltip,RelativeSource={RelativeSource AncestorType=local:TaskbarWidget}}"
+           local:NotificationGlyph.State="{Binding Inbox.Badge,RelativeSource={RelativeSource AncestorType=local:TaskbarWidget}}"
            AutomationProperties.Name="{local:Loc 狂暴模式}"
            Visibility="{Binding FrenzyStatus.Visible,RelativeSource={RelativeSource AncestorType=local:TaskbarWidget},Converter={StaticResource Visible},FallbackValue=Collapsed}">
-    <local:AppIcon Kind="flame" Width="8" Height="10" Foreground="{DynamicResource TaskbarText}"/>
+    <local:NotificationGlyph Kind="flame" Width="10" Height="10"/>
    </Button>
    <Border x:Name="StripApi" Grid.Column="1" Width="{x:Static core:TaskbarLayout.WidgetApiWidth}" Visibility="Collapsed"
            BorderBrush="{Binding Track,ElementName=ProgressRing}" BorderThickness="1,0,0,0" Padding="7,0,5,0" VerticalAlignment="Center"

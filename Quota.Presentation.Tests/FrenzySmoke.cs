@@ -96,7 +96,7 @@ internal static class FrenzySmoke
         await Settle(main);
         Capture(main, "frenzy-compact");
         var compact = (Button)main.FindName("CompactNotificationButton");
-        Check(main.Width == 252 && compact.IsVisible && HasIcon(compact, "bell"), "The compact layout keeps a dedicated bell");
+        Check(main.Width == 252 && compact.IsVisible && HasIcon(compact, "inbox"), "The compact layout keeps a dedicated inbox shortcut");
         Click(compact);
         center = Application.Current.Windows.OfType<NotificationCenterWindow>().Single();
         Check(center.IsVisible && Field("settingsWindow").GetValue(main) is null, "The compact bell opens the center directly");
@@ -108,9 +108,9 @@ internal static class FrenzySmoke
         {
             await Settle(widget);
             var strip = (Button)widget.FindName("StripPromotionBadge");
-            Check(strip.Visibility == Visibility.Visible && strip.Width == 9 && HasIcon(strip, "bell")
+            Check(strip.Visibility == Visibility.Visible && strip.Width == 16 && HasIcon(strip, "inbox")
                 && ((Button)widget.FindName("StripFrenzyBadge")).Visibility == Visibility.Collapsed,
-                "The bell uses the single taskbar slot when frenzy is off");
+                "The inbox uses the single taskbar slot when Frenzy is off");
             Click(strip);
             center = Application.Current.Windows.OfType<NotificationCenterWindow>().Single();
             Check(center.IsVisible, "The inactive strip shortcut opens the notification center");
@@ -146,7 +146,7 @@ internal static class FrenzySmoke
                 Click(titleButton);
                 Check(Field("frenzyDialog").GetValue(main) is Window { IsVisible: true }, "Inactive flyout wordmark opens Frenzy, not the dashboard");
                 ((Window)Field("frenzyDialog").GetValue(main)!).Close();
-                Check(flyoutBell.IsVisible && HasIcon(flyoutBell, "bell"), "Taskbar flyout has a dedicated bell");
+                Check(flyoutBell.IsVisible && HasIcon(flyoutBell, "inbox"), "Taskbar flyout has a dedicated inbox shortcut");
                 Capture(flyout, "notifications-flyout");
                 Click(flyoutBell);
                 center = Application.Current.Windows.OfType<NotificationCenterWindow>().Single();

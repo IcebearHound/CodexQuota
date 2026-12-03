@@ -11,11 +11,14 @@ namespace Quota.Desktop;
 internal static class SettingsControls
 {
     internal static Grid Label(string text, string icon, int size = 12)
+        => Label(text, new AppIcon { Kind = icon, HorizontalAlignment = HorizontalAlignment.Left }, size);
+
+    internal static Grid Label(string text, UIElement icon, int size = 12)
     {
         var label = new Grid();
         label.ColumnDefinitions.Add(new() { Width = new GridLength(25) });
         label.ColumnDefinitions.Add(new());
-        label.Children.Add(new AppIcon { Kind = icon, HorizontalAlignment = HorizontalAlignment.Left });
+        label.Children.Add(icon);
         var title = new TextBlock { Text = L.T(text), FontSize = size, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
         title.SetBinding(TextBlock.ForegroundProperty, new Binding("Foreground") { RelativeSource = new RelativeSource(RelativeSourceMode.FindAncestor, typeof(Control), 1) });
         Grid.SetColumn(title, 1); label.Children.Add(title);

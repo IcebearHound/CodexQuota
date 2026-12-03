@@ -4,6 +4,7 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Data;
 using System.Windows.Interop;
 using System.Windows.Media;
 
@@ -17,9 +18,11 @@ public partial class MainWindow
     internal ContextMenu CreateWidgetMenu()
     {
         var menu = new ContextMenu();
-        void Item(string label, string icon, Action action, bool? selected = null)
+        void Item(string label, string icon, Action action, bool? selected = null, bool showsUnread = false)
         {
-            var header = SettingsControls.Label(label, icon);
+            var header = showsUnread
+                ? SettingsControls.Label(label, new NotificationGlyph { Kind = icon, HorizontalAlignment = HorizontalAlignment.Left })
+                : SettingsControls.Label(label, icon);
             if (selected.HasValue)
             {
                 header.ColumnDefinitions.Add(new() { Width = new GridLength(24) });
@@ -29,6 +32,7 @@ public partial class MainWindow
             }
             var item = new MenuItem { Header = header, IsCheckable = selected.HasValue, IsChecked = selected == true, Padding = new Thickness(12, 10, 12, 10), MinWidth = 210 };
             AutomationProperties.SetName(item, label);
+            if (showsUnread) item.SetBinding(NotificationGlyph.StateProperty, new Binding(nameof(NotificationInbox.Badge)) { Source = Inbox });
             item.Click += (_, _) => action(); menu.Items.Add(item);
         }
         Item(L.T("打开额度监控"), "monitor", ShowFromTray);
@@ -36,7 +40,7 @@ public partial class MainWindow
         Item(L.F("异常会话", "Session issues"), "activity", ShowSessionIssues);
         Item(CodexHealthWindow.Caption, "globe", ShowCodexHealth);
         Item(L.T("刷新额度"), "refresh-cw", async () => await RefreshAllAsync());
-        Item(L.T("通知中心"), "bell", ShowNotifications);
+        Item(L.T("通知中心"), "inbox", ShowNotifications, showsUnread: true);
         Item(frenzy is null ? L.F("开启狂暴模式", "Enable frenzy mode") : L.F("查看或停止狂暴模式", "View or stop frenzy"), "flame", ShowFrenzyOptions);
         Item(L.F("任务栏 · 圆环模式", "Taskbar · Ring"), "rotate-cw", () => SetTaskbarLayout(false), !settings.DetailedTaskbar);
         Item(L.F("任务栏 · 状态条模式", "Taskbar · Status bar"), "activity", () => SetTaskbarLayout(true), settings.DetailedTaskbar);

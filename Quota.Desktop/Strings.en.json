@@ -182,6 +182,8 @@
   "同步完成": "Sync complete",
   "通知": "Notifications",
   "通知中心": "Notification Center",
+  "有未读通知": "Unread notifications",
+  "有重要未读通知": "Important unread notifications",
   "通知记录": "Notification history",
   "通知设置": "Notification settings",
   "本机 Codex": "Local Codex",

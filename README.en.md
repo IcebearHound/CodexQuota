@@ -72,7 +72,7 @@ Enable **Start the weekly window after quota recovers** under **Settings → Acc
 
 ### Promotional resets and frenzy mode
 
-Click the bell on the dashboard, widget, or tray menu to open the standalone **Notification Center**. While Frenzy is active, its flame replaces the bell on the taskbar strip; the bell remains in the taskbar flyout. The center shows live local Codex status and public announcements from [codex-reset.com](https://codex-reset.com/) in the Windows local timezone. It retains the latest 200 notifications on this device and lets you filter unread notices, mark them as read, or clear history.
+Open **Notification Center** from the dashboard bell, the widget’s inbox icon, or the tray menu. A dot marks unread notifications, and an amber diamond marks unread warnings or errors. While Frenzy is active, the taskbar flame also shows the unread badge, and the flyout’s inbox still opens Notification Center. The center shows live local Codex status and public announcements from [codex-reset.com](https://codex-reset.com/) in the Windows local timezone. It retains the latest 200 notifications on this device and lets you filter unread notices, mark them as read, or clear history.
 
 Click the **Codex Quota** title in the dashboard or taskbar flyout to open the Frenzy controls. The title turns red and shows a flame while Frenzy is active. Use the monitor icon at the top right of the flyout to open the dashboard instead.
 
@@ -82,7 +82,7 @@ Open **Notification settings** from the center. **Global reset announcements and
 
 When a global reset is announced, the taskbar flyout shows both countdowns on one line. “≈” marks the global estimate. The taskbar strip and simplified widget count down to the earlier reset and identify a global reset with a globe or a “Global” label.
 
-Windows delivers low-quota, API grant and expiry, and reset-card expiry alerts. Select a system notification to open the app's Notification Center. If Windows suppresses banners, use the bell to see the history.
+Windows delivers low-quota, API grant and expiry, and reset-card expiry alerts. Select a system notification to open the app's Notification Center. If Windows suppresses banners, the history is still available in Notification Center.
 
 Under **Settings → Frenzy mode**, choose **Enable frenzy mode** and select your connected accounts. The **Frenzy mode** guide chapter explains how it works and links to the same settings. A banked reset requires redemption in Codex and does not refill quota by itself. Frenzy shows a red warning if there is only a banked reset or no public announcement.
 

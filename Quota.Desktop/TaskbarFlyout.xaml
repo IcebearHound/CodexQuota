@@ -167,7 +167,18 @@
    <Border x:Name="FlyoutBody" Width="332" Background="{DynamicResource Background}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="16" Padding="9" MouseEnter="FlyoutEnter" MouseLeave="LeaveArea">
     <DockPanel>
      <DockPanel DockPanel.Dock="Top" Height="30" Margin="3,0,3,5">
-      <StackPanel DockPanel.Dock="Right" Orientation="Horizontal"><Button x:Name="FlyoutRefreshButton" Click="RefreshAccounts" Style="{StaticResource QuotaRefreshButton}" Content="{Binding RefreshStatus,RelativeSource={RelativeSource AncestorType=local:TaskbarFlyout}}"/><Button x:Name="FlyoutNotificationButton" Click="OpenNotifications" Style="{StaticResource IconButton}" ToolTip="{Binding ResetStatus.Tooltip,RelativeSource={RelativeSource AncestorType=local:TaskbarFlyout}}" AutomationProperties.Name="{local:Loc 通知中心}"><local:AppIcon Kind="bell" Width="14" Height="14"/></Button><Button Click="OpenSettings" Style="{StaticResource IconButton}" ToolTip="{local:Loc 设置}"><local:AppIcon Kind="settings-2" Width="14" Height="14"/></Button><Button Click="OpenMain" Style="{StaticResource IconButton}" ToolTip="{local:Loc 打开额度监控}"><local:AppIcon Kind="monitor" Width="14" Height="14"/></Button><Button Click="ClosePanel" Style="{StaticResource IconButton}" ToolTip="{local:Loc 关闭}"><local:AppIcon Kind="x" Width="14" Height="14"/></Button></StackPanel>
+      <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+       <Button x:Name="FlyoutRefreshButton" Click="RefreshAccounts" Style="{StaticResource QuotaRefreshButton}" Content="{Binding RefreshStatus,RelativeSource={RelativeSource AncestorType=local:TaskbarFlyout}}"/>
+       <Button x:Name="FlyoutNotificationButton" Click="OpenNotifications" Style="{StaticResource IconButton}"
+               ToolTip="{Binding ResetStatus.Tooltip,RelativeSource={RelativeSource AncestorType=local:TaskbarFlyout}}"
+               local:NotificationGlyph.State="{Binding Inbox.Badge,RelativeSource={RelativeSource AncestorType=local:TaskbarFlyout}}"
+               AutomationProperties.Name="{local:Loc 通知中心}">
+        <local:NotificationGlyph Kind="inbox"/>
+       </Button>
+       <Button Click="OpenSettings" Style="{StaticResource IconButton}" ToolTip="{local:Loc 设置}"><local:AppIcon Kind="settings-2" Width="14" Height="14"/></Button>
+       <Button Click="OpenMain" Style="{StaticResource IconButton}" ToolTip="{local:Loc 打开额度监控}"><local:AppIcon Kind="monitor" Width="14" Height="14"/></Button>
+       <Button Click="ClosePanel" Style="{StaticResource IconButton}" ToolTip="{local:Loc 关闭}"><local:AppIcon Kind="x" Width="14" Height="14"/></Button>
+      </StackPanel>
       <Grid HorizontalAlignment="Left" VerticalAlignment="Center">
        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
        <Button x:Name="FlyoutTitleButton" Margin="-4,0,0,0" Style="{StaticResource FrenzyWordmark}" Click="OpenTitle" Content="{Binding FrenzyStatus,RelativeSource={RelativeSource AncestorType=local:TaskbarFlyout}}"/>

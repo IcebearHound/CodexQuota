@@ -65,13 +65,10 @@
     <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
      <Button x:Name="NotificationButton" Click="NotificationsClick" Style="{StaticResource QuietButton}" Padding="7,5" Margin="2,0" VerticalAlignment="Center"
              ToolTip="{Binding ResetStatus.Tooltip,RelativeSource={RelativeSource AncestorType=local:MainWindow}}"
+             local:NotificationGlyph.State="{Binding Inbox.Badge,RelativeSource={RelativeSource AncestorType=local:MainWindow}}"
              AutomationProperties.Name="{local:Loc 通知中心}">
       <StackPanel Orientation="Horizontal">
-       <Grid Width="14" Height="14">
-        <local:AppIcon Kind="bell" Width="14" Height="14"/>
-        <Ellipse Width="5" Height="5" Fill="{DynamicResource Accent}" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-2,-2,0"
-                 Visibility="{Binding Inbox.HasUnread,RelativeSource={RelativeSource AncestorType=local:MainWindow},Converter={StaticResource Visible}}"/>
-       </Grid>
+       <local:NotificationGlyph/>
        <TextBlock Text="{Binding ResetStatus.Label,RelativeSource={RelativeSource AncestorType=local:MainWindow}}" FontSize="11" Margin="4,0,0,0" VerticalAlignment="Center"
                   Visibility="{Binding ResetStatus.Visible,RelativeSource={RelativeSource AncestorType=local:MainWindow},Converter={StaticResource Visible}}"/>
       </StackPanel>
@@ -123,12 +120,9 @@
     <local:StatusLamp x:Name="SimplifiedRuntimeLamp" Grid.Column="1" Width="9" Height="9" Margin="4,0,2,0" VerticalAlignment="Center" Status="{Binding CodexStatus,RelativeSource={RelativeSource AncestorType=local:MainWindow}}"/>
     <ContentControl Grid.Column="2" x:Name="CompactHeaderRates" Style="{StaticResource HeaderRates}" Content="{Binding HeaderMetrics,RelativeSource={RelativeSource AncestorType=local:MainWindow}}"/>
     <Button x:Name="CompactNotificationButton" Grid.Column="3" Click="NotificationsClick" Style="{StaticResource IconButton}" Width="22" Height="21" Margin="2,0,0,0"
+            local:NotificationGlyph.State="{Binding Inbox.Badge,RelativeSource={RelativeSource AncestorType=local:MainWindow}}"
             ToolTip="{Binding ResetStatus.Tooltip,RelativeSource={RelativeSource AncestorType=local:MainWindow}}" AutomationProperties.Name="{local:Loc 通知中心}">
-     <Grid Width="13" Height="13">
-      <local:AppIcon Kind="bell" Width="13" Height="13"/>
-      <Ellipse Width="4" Height="4" Fill="{DynamicResource Accent}" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-2,-2,0"
-               Visibility="{Binding Inbox.HasUnread,RelativeSource={RelativeSource AncestorType=local:MainWindow},Converter={StaticResource Visible}}"/>
-     </Grid>
+     <local:NotificationGlyph Kind="inbox" Width="13" Height="13"/>
     </Button>
    </Grid>
    <ScrollViewer x:Name="SimplifiedPanel" Grid.Row="1" Visibility="Collapsed" Background="Transparent" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" ContextMenuOpening="SimplifiedMenuOpening"><ItemsControl x:Name="SimplifiedAccounts"/></ScrollViewer>

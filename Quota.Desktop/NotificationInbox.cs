@@ -6,6 +6,8 @@ using Quota.Core;
 
 namespace Quota.Desktop;
 
+public enum NotificationBadge { None, Unread, Important }
+
 public sealed class NotificationInbox : Observable
 {
     internal const int Capacity = 200;
@@ -13,6 +15,7 @@ public sealed class NotificationInbox : Observable
     public IReadOnlyList<NotificationEntry> Entries { get; private set; } = [];
     public int UnreadCount { get; private set; }
     public bool HasUnread => UnreadCount > 0;
+    public NotificationBadge Badge { get; private set; }
     public bool Saved { get; private set; } = true;
 
     internal void Load(AccountStore source)
@@ -48,6 +51,8 @@ public sealed class NotificationInbox : Observable
     {
         Entries = entries;
         UnreadCount = entries.Count(entry => !entry.IsRead);
+        Badge = entries.Any(entry => !entry.IsRead && entry.Tone is NotificationTone.Warning or NotificationTone.Error)
+            ? NotificationBadge.Important : HasUnread ? NotificationBadge.Unread : NotificationBadge.None;
         if (save && store is not null)
         {
             try { store.SaveNotificationHistory(entries); Saved = true; }

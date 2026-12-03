@@ -25,6 +25,7 @@ public partial class TaskbarFlyout : Window
     internal bool IsHiding => hiding;
     public CodexStatusViewModel CodexStatus => main.CodexStatus;
     public ResetStatusViewModel ResetStatus => main.ResetStatus;
+    public NotificationInbox Inbox => main.Inbox;
     public FrenzyStatusViewModel FrenzyStatus => main.FrenzyStatus;
     public RefreshStatusViewModel RefreshStatus => main.RefreshStatus;
     internal Border Body => FlyoutBody;

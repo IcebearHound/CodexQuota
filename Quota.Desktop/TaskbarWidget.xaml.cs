@@ -40,6 +40,7 @@ public partial class TaskbarWidget : Window
     public TokenRateViewModel TokenRate => main.TokenRate;
     public ActiveQuotaPaceViewModel ActiveQuotaPace => main.HeaderMetrics.QuotaPace;
     public ResetStatusViewModel ResetStatus => main.ResetStatus;
+    public NotificationInbox Inbox => main.Inbox;
     public FrenzyStatusViewModel FrenzyStatus => main.FrenzyStatus;
     private void OpenNotifications(object sender, RoutedEventArgs args) { CloseAccounts(); main.ShowNotifications(); }
     private void OpenFrenzy(object sender, RoutedEventArgs args) { CloseAccounts(); main.ShowFrenzyOptions(); }
@@ -195,6 +196,9 @@ public partial class TaskbarWidget : Window
         lastTextColor = foreground;
         Foreground = new SolidColorBrush(Color.FromRgb(foreground.Red, foreground.Green, foreground.Blue));
         Resources["TaskbarText"] = Foreground;
+        Resources["Accent"] = Foreground;
+        var warning = ContrastColors.AccentOn(new(255, 193, 79), background, 4.5);
+        Resources["Warning"] = new SolidColorBrush(Color.FromRgb(warning.Red, warning.Green, warning.Blue));
         ProgressRing.Track = new SolidColorBrush(Color.FromArgb(65, foreground.Red, foreground.Green, foreground.Blue));
         var source = (Color)ColorConverter.ConvertFromString(sourceColor);
         var accent = ContrastColors.AccentOn(new(source.R, source.G, source.B), background);

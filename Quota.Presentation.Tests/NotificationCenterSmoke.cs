@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using System.IO;
 using System.Reflection;
 using System.Windows;
@@ -5,6 +6,7 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Media;
 using Ellipse = System.Windows.Shapes.Ellipse;
+using Polygon = System.Windows.Shapes.Polygon;
 using System.Windows.Threading;
 using Quota.Core;
 using Quota.Desktop;
@@ -22,6 +24,7 @@ internal static class NotificationCenterSmoke
         var index = Array.IndexOf(args, "--preview-dir");
         var output = index >= 0 ? args[index + 1] : null;
         if (output is not null) Directory.CreateDirectory(output);
+        await CheckShortcuts(main, store, settings, output);
         var bell = (Button)main.FindName("NotificationButton");
         Click(bell);
         var center = Application.Current.Windows.OfType<NotificationCenterWindow>().Single();
@@ -63,7 +66,7 @@ internal static class NotificationCenterSmoke
         Check(Find<TextBlock>("ResetCaption").Text == "全局重置预告"
             && Find<TextBlock>("ResetTitle").Text.Contains(expected.ToLocalTime().ToString("HH:mm")),
             "The live reset card shows the expected local time");
-        Check(Descendants<Ellipse>(bell).Any(dot => dot.IsVisible), "The bell shows an unread dot");
+        Check(Descendants<Polygon>(bell).Single().IsVisible, "The bell shows the important mark for unread warnings and errors");
         var history = Find<ItemsControl>("HistoryList");
         var firstRow = Descendants<Border>(history).First(border => border.Name == "HistoryRow");
         var title = Descendants<TextBlock>(firstRow).Single(text => text.Name == "HistoryTitle");
@@ -100,7 +103,7 @@ internal static class NotificationCenterSmoke
         Click(Find<Button>("ReadAll"));
         await Settle();
         Check(Find<ItemsControl>("HistoryList").Items.Count == 0 && Find<TextBlock>("EmptyHeading").Text == "没有未读通知"
-            && Descendants<Ellipse>(bell).All(dot => !dot.IsVisible), "Mark all read clears both the unread view and bell dot");
+            && NotificationGlyph.GetState(bell) == NotificationBadge.None, "Mark all read clears both the unread view and the bell badge");
         Find<RadioButton>("ShowAll").IsChecked = true;
         await Settle();
         var restored = new NotificationInbox(); restored.Load(store);
@@ -146,8 +149,8 @@ internal static class NotificationCenterSmoke
         Call("UpdateResetPresentation", now);
         await Settle();
         Check(bell.IsVisible && Equals(bell.ToolTip, "通知中心") && !Descendants<TextBlock>(bell).Any(text => text.IsVisible)
-            && Descendants<Ellipse>(bell).Any(dot => dot.IsVisible) && Find<TextBlock>("ResetTitle").Text == "暂无可核实预告"
-            && main.Inbox.Entries.Single().Title.Contains("重置卡"), "An old banked grant reaches history, leaving just the bell and its unread dot");
+            && NotificationGlyph.GetState(bell) != NotificationBadge.None && Find<TextBlock>("ResetTitle").Text == "暂无可核实预告"
+            && main.Inbox.Entries.Single().Title.Contains("重置卡"), "An old banked grant reaches history, leaving just the bell and its unread badge");
         if (output is not null) ProductScreenshotSmoke.Capture(bell, output, "bell-without-announcement.png", main);
         Call("ApplyResetFeed", banked, now);
         Call("UpdateResetPresentation", now);
@@ -158,12 +161,122 @@ internal static class NotificationCenterSmoke
         for (var i = 0; i <= NotificationInbox.Capacity; i++) bounded.Record(i.ToString(), "", NotificationCategory.Application);
         Check(bounded.Entries.Count == NotificationInbox.Capacity && bounded.Entries[^1].Title == "1", "History retains the newest entries");
         center.Close();
-        Console.WriteLine("PASS notification center opens independently, surfaces live status, collects all alert routes and persists read/clear state");
+        Console.WriteLine("PASS notification center, shared unread badges, important pulse, widget layouts and persisted read/clear state");
 
         T Find<T>(string name) where T : DependencyObject => (T)center.FindName(name);
         void Capture(string name) { if (output is not null) ProductScreenshotSmoke.Capture(center, output, name + ".png"); }
         async Task Settle() { await Dispatcher.Yield(DispatcherPriority.ApplicationIdle); center.UpdateLayout(); }
         object? Call(string method, params object?[] arguments) => typeof(MainWindow).GetMethod(method, BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(main, arguments);
+    }
+
+    private static async Task CheckShortcuts(MainWindow main, AccountStore store, WidgetSettings settings, string? output)
+    {
+        var groups = (ObservableCollection<AccountGroupViewModel>)Field("visibleAccounts").GetValue(main)!;
+        var widget = new TaskbarWidget(main, groups, null);
+        var flyout = new TaskbarFlyout(widget, main, groups);
+        var bar = (Border)widget.Content;
+        var menu = main.CreateWidgetMenu();
+        var menuInbox = menu.Items.OfType<MenuItem>().Single(item => AutomationProperties.GetName(item) == "通知中心");
+        var darkBackground = new RgbColor(36, 39, 44);
+        var host = typeof(TaskbarWidget).GetField("host", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(widget)!;
+        var background = host.GetType().GetField("<BackgroundColor>k__BackingField", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        var updateWidget = typeof(TaskbarWidget).GetMethod("UpdateStatus", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        var bell = (Button)main.FindName("NotificationButton");
+        var compact = (Button)main.FindName("CompactNotificationButton");
+        var shortcut = (Button)widget.FindName("StripPromotionBadge");
+        var flame = (Button)widget.FindName("StripFrenzyBadge");
+        var flyoutInbox = (Button)flyout.FindName("FlyoutNotificationButton");
+        var previousDetailed = settings.DetailedTaskbar;
+        try
+        {
+            flyout.Show();
+            menu.PlacementTarget = main; menu.IsOpen = true;
+            await ArrangeWidget(44, darkBackground);
+            CheckState(NotificationBadge.None);
+            CaptureWidget("taskbar-notifications-idle");
+
+            main.Inbox.Record("常规消息", "", NotificationCategory.Application, NotificationTone.Success);
+            await ArrangeWidget(44, darkBackground);
+            CheckState(NotificationBadge.Unread);
+            CaptureWidget("taskbar-notifications-unread");
+
+            main.Inbox.Record("额度偏低", "", NotificationCategory.Quota, NotificationTone.Warning);
+            var warning = main.Inbox.Entries[0].Id;
+            await ArrangeWidget(44, darkBackground);
+            CheckState(NotificationBadge.Important);
+            var motion = SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast;
+            var halo = Descendants<Ellipse>(bell).First();
+            Check(halo.HasAnimatedProperties == motion, "Only important notifications animate when Windows allows motion");
+            CaptureWidget("taskbar-notifications-important");
+            if (output is not null) ProductScreenshotSmoke.Capture(flyout, output, "flyout-notifications-important.png");
+
+            var restored = new NotificationInbox(); restored.Load(store);
+            Check(restored.Badge == NotificationBadge.Important, "Opening a saved inbox restores unread priority");
+            L.Apply("en"); await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+            Check(AutomationProperties.GetItemStatus(bell) == "Important unread notifications", "The badge state is accessible in English");
+            L.Apply("zh-CN");
+            main.FrenzyStatus.Update("测试");
+            await ArrangeWidget(44, darkBackground);
+            Check(shortcut.Visibility == Visibility.Collapsed && flame.Visibility == Visibility.Visible
+                && Descendants<Polygon>(flame).Single().Visibility == Visibility.Visible,
+                "The existing Frenzy shortcut keeps the same important badge when its inbox glyph is replaced by the flame");
+            CaptureWidget("taskbar-notifications-frenzy");
+
+            main.FrenzyStatus.Update("");
+            settings.DetailedTaskbar = true;
+            var lightBackground = new RgbColor(239, 243, 247);
+            await ArrangeWidget(168, lightBackground);
+            var ink = ((SolidColorBrush)Descendants<Polygon>(shortcut).Single().Fill).Color;
+            var name = (TextBlock)widget.FindName("FullNameText");
+            Check(shortcut.TranslatePoint(new Point(shortcut.ActualWidth, 0), bar).X < name.TranslatePoint(new Point(), bar).X
+                && ContrastColors.Contrast(new(ink.R, ink.G, ink.B), lightBackground) >= 4.5,
+                "The status-bar shortcut has its own space and a contrast-adjusted badge on a light taskbar");
+            CaptureWidget("taskbar-notifications-detailed-light");
+
+            main.Inbox.MarkRead(warning);
+            await ArrangeWidget(168, lightBackground);
+            CheckState(NotificationBadge.Unread);
+            Check(!halo.HasAnimatedProperties, "Reading the last important notification stops its pulse immediately");
+            main.Inbox.MarkAllRead();
+            await ArrangeWidget(168, lightBackground);
+            CheckState(NotificationBadge.None);
+            main.Inbox.Record("同步失败", "", NotificationCategory.Application, NotificationTone.Error);
+            await ArrangeWidget(168, lightBackground);
+            CheckState(NotificationBadge.Important);
+        }
+        finally
+        {
+            menu.IsOpen = false;
+            flyout.Close(); widget.Close();
+            settings.DetailedTaskbar = previousDetailed;
+            main.Inbox.Clear();
+        }
+
+        async Task ArrangeWidget(double width, RgbColor color)
+        {
+            background.SetValue(host, color);
+            updateWidget.Invoke(widget, null);
+            bar.Background = new SolidColorBrush(Color.FromRgb(color.Red, color.Green, color.Blue));
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+            bar.Measure(new Size(width, 48)); bar.Arrange(new Rect(0, 0, width, 48));
+        }
+        void CheckState(NotificationBadge expected)
+        {
+            Check(main.Inbox.Badge == expected, "Inbox derives its badge from the unread messages");
+            foreach (var entry in new FrameworkElement[] { bell, compact, shortcut, flame, flyoutInbox, menuInbox })
+            {
+                var content = (DependencyObject)(entry is Button button ? button.Content : ((MenuItem)entry).Header);
+                var glyph = Descendants<NotificationGlyph>(content).Single();
+                var diamond = Descendants<Polygon>(glyph).Single();
+                var dot = Descendants<Ellipse>(glyph).Last();
+                var description = expected switch { NotificationBadge.Important => "有重要未读通知", NotificationBadge.Unread => "有未读通知", _ => "" };
+                Check(NotificationGlyph.GetState(glyph) == expected && AutomationProperties.GetItemStatus(entry) == description
+                    && (dot.Visibility == Visibility.Visible) == (expected == NotificationBadge.Unread)
+                    && (diamond.Visibility == Visibility.Visible) == (expected == NotificationBadge.Important),
+                    $"{entry.Name}/{entry.GetType().Name} renders and announces the shared state {expected}");
+            }
+        }
+        void CaptureWidget(string name) { if (output is not null) ProductScreenshotSmoke.Capture(bar, output, name + ".png"); }
     }
 
     private static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

@@ -10,7 +10,7 @@ After connecting a backup account, enable **Switch accounts when quota runs out*
 
 When you switch through CodexQuota, missing local project groups are filled in after Codex closes, as long as the destination already has local sidebar settings. Existing assignments take priority. Choose **Restart now** for the most reliable handoff. Turn this off in **Settings → Accounts**.
 
-Click the bell to open **Notification Center** and see local Codex status, reset announcements, and the latest 200 notifications. Use **Notification settings** to change alerts. Frenzy continues across the selected accounts independently of standard automatic switching. While it is active, the flame replaces the bell on the taskbar strip, and the flyout keeps its bell. Hover over an account card in the flyout to see reset cards, expiry, and quota by window.
+Select the dashboard bell or the widget’s inbox icon to open **Notification Center** and see local Codex status, reset announcements, and the latest 200 notifications. A dot marks unread notifications, and an amber diamond marks unread warnings or errors. Use **Notification settings** to change alerts. Frenzy continues across the selected accounts independently of standard automatic switching. While it is active, the taskbar flame also shows the unread badge, and the flyout’s inbox still opens Notification Center. Hover over an account card in the flyout to see reset cards, expiry, and quota by window.
 
 When a global reset is announced, account cards show both countdowns on one line. “≈” marks the global estimate. The taskbar strip and simplified widget count down to the earlier reset and identify it when it is global.
 
