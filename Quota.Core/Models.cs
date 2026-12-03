@@ -176,6 +176,8 @@ public sealed class WidgetSettings
     public string? CodexPath { get; set; }
     public string CodexProxyMode { get; set; } = "automatic";
     public string? CodexProxyAddress { get; set; }
+    public bool WebSocketTunnelAutoStart { get; set; } = true;
+    public string? WebSocketTunnelExecutable { get; set; }
 
     public CodexProxy? ReadCodexProxy() => CodexProxy.Parse(CodexProxyMode, CodexProxyAddress);
     public double Width { get; set; } = 400;

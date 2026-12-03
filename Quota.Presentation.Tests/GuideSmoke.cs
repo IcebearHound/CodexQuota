@@ -103,6 +103,7 @@ internal static class GuideSmoke
                     else if (weatherWidgets) await WeatherWidgetsSmoke.Run(guide, (MainWindow)app.MainWindow, store, args);
                     else if (args.Contains("--settings-smoke") && demo) await SettingsSmoke.Run(guide, (MainWindow)app.MainWindow, store, args);
                     else if (args.Contains("--codex-health-smoke") && demo) await CodexHealthSmoke.Run(guide, (MainWindow)app.MainWindow, store, args);
+                    else if (args.Contains("--websocket-guide") && demo) await CheckWebSocketGuide(guide, store, args);
                     else if (args.Contains("--ui-polish")) await UiPolishSmoke.Run((MainWindow)app.MainWindow);
                     else if (args.Contains("--taskbar-colors")) NativeWindowSmoke.CheckTaskbarPolling((MainWindow)app.MainWindow);
                     else if (args.Contains("--taskbar-recovery")) { guide.Dismiss(); await TaskbarLifecycleSmoke.CheckRecovery((MainWindow)app.MainWindow, args); }
@@ -192,6 +193,53 @@ internal static class GuideSmoke
         Descendants<Button>(guide).Single(button => Equals(button.Content, "Finish")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Check(!guide.IsVisible && store.LoadSettings().GuideVersion == 1, "the last chapter finishes onboarding");
         Console.WriteLine("PASS installer launch opens the guide after previous onboarding, with a startup recommendation");
+    }
+
+    private static async Task CheckWebSocketGuide(GuideWindow guide, AccountStore store, string[] args)
+    {
+        var main = (MainWindow)Application.Current.MainWindow;
+        main.SetGuideLanguage("zh-CN");
+        var chapter = Descendants<RadioButton>(guide).Single(button => AutomationProperties.GetName(button) == "WebSocket 代理");
+        chapter.IsChecked = true;
+        await Settle(guide);
+        var preview = Descendants<WebSocketReconnectPreview>(guide).Single();
+        bool Shows(string state) => Descendants<TextBlock>(preview).Any(text => text.Text == state);
+        var output = Array.IndexOf(args, "--preview-dir");
+        Check(Shows("正在重连 1/5") && Descendants<AppIcon>(preview).Any(icon => icon.Kind == "wifi"),
+            "The chapter plays the Codex reconnect preview with Wi-Fi icon.");
+        if (output >= 0)
+        {
+            await Task.Delay(180);
+            Capture(guide, args[output + 1], "guide-websocket-retry.png");
+        }
+        var toggle = Descendants<CheckBox>(guide).Single();
+        Check(toggle.IsChecked == true && store.LoadSettings().WebSocketTunnelExecutable is null, "On by default, but setup is required.");
+        toggle.IsChecked = false;
+        Check(!store.LoadSettings().WebSocketTunnelAutoStart, "Opt-out persists from the guide.");
+        toggle.IsChecked = true;
+        Check(store.LoadSettings().WebSocketTunnelAutoStart, "The guide restores automatic startup.");
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(7));
+        if (SystemParameters.ClientAreaAnimation)
+        {
+            while (!Shows("正在重连 2/5")) await Task.Delay(30, deadline.Token);
+            while (!Shows("已回退到 HTTPS")) await Task.Delay(30, deadline.Token);
+            while (!Shows("WebSocket 已连接")) await Task.Delay(30, deadline.Token);
+            Descendants<Button>(preview).Single().RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(Shows("正在重连 1/5"), "Replay returns to the first retry.");
+        }
+        preview.ShowFrame(5);
+        Check(Shows("正在重连 5/5"), "The final retry is still shown before fallback.");
+        main.SetGuideLanguage("en");
+        await Settle(guide);
+        preview = Descendants<WebSocketReconnectPreview>(guide).Single();
+        preview.ShowFrame(7);
+        Check(Shows("WebSocket connected") && Shows("Connected through the proxy"), "The success state explains the fix in English.");
+        if (output >= 0)
+        {
+            await Settle(guide);
+            Capture(guide, args[output + 1], "guide-websocket-connected-en.png");
+        }
+        Console.WriteLine("PASS WebSocket guide: separate chapter, Wi-Fi retry animation, HTTPS fallback, proxy success, and persisted default");
     }
 
     private static async Task CheckMonitoring(GuideWindow guide, MainWindow main, AccountStore store, string[] args)
@@ -448,13 +496,13 @@ internal static class GuideSmoke
                 var surface = (Border)guide.Content;
                 Check(surface.CornerRadius == new CornerRadius(8) && surface.Clip is RectangleGeometry { RadiusX: 8, RadiusY: 8 } clip && Math.Abs(clip.Rect.Width - surface.ActualWidth) < 1, "guide corners and content clip stay consistent on every page and size");
                 var navigation = Descendants<RadioButton>(guide).Where(button => button.GroupName == "guide-chapters").ToArray();
-                Check(navigation.Length == 7 && navigation.All(button => AutomationProperties.GetName(button).Length > 0) &&
-                    navigation[page].IsChecked == true && navigation.Count(button => button.IsChecked == true) == 1, "one active chapter and seven accessible names");
+                Check(navigation.Length == GuideWindow.StartupChapter + 1 && navigation.All(button => AutomationProperties.GetName(button).Length > 0) &&
+                    navigation[page].IsChecked == true && navigation.Count(button => button.IsChecked == true) == 1, "one active chapter and an accessible name for every chapter");
                 var close = Descendants<Button>(guide).Single(button => Equals(button.ToolTip, L.T("关闭")));
                 Check(AutomationProperties.GetName(close) == L.T("关闭") && close.Padding == new Thickness(0), "guide close icon has a localized accessible name and centered content");
                 var rail = width >= 680 && size.Height >= 400;
                 Check(rail ? VisualTreeHelper.GetParent(navigation[0]) is StackPanel
-                    : VisualTreeHelper.GetParent(navigation[0]) is UniformGrid { Columns: 7 }
+                    : VisualTreeHelper.GetParent(navigation[0]) is UniformGrid compact && compact.Columns == navigation.Length
                       && navigation.All(button => Equals(button.ToolTip, AutomationProperties.GetName(button))), "wide rail or a single compact row with chapter tooltips");
                 foreach (var button in navigation) CheckInside(button, guide, "chapter bounds");
                 var next = Descendants<Button>(guide).Single(button => Equals(button.Content, page == GuideWindow.StartupChapter ? L.F("完成", "Finish") : L.F("下一步", "Next")));
@@ -471,7 +519,7 @@ internal static class GuideSmoke
                 }
                 if (page == 3) Check(Bounds(scroll, guide).Contains(Bounds(Descendants<StatusLamp>(guide).Single(), guide)), "status preview visible above the fold");
             }
-            Console.WriteLine($"PASS seven {language} guide chapters at {width} × {size.Height} DIP");
+            Console.WriteLine($"PASS all {language} guide chapters at {width} × {size.Height} DIP");
         }
         guide.Width = 360;
         guide.ShowPage(0); await Settle(guide);

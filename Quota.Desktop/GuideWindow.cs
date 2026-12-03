@@ -25,9 +25,10 @@ public sealed class GuideWindow : Window
     private const int ApiCreditChapter = 2;
     private const int PlacementChapter = 4;
     internal const int FrenzyChapter = 5;
-    internal const int StartupChapter = 6;
+    internal const int WebSocketChapter = 6;
+    internal const int StartupChapter = 7;
     private const int LastChapter = StartupChapter;
-    private static readonly string[] ChapterIcons = ["timer", "log-in", "layers", "activity", "monitor", "flame", "power"];
+    private static readonly string[] ChapterIcons = ["timer", "log-in", "layers", "activity", "monitor", "flame", "wifi", "power"];
     private int page;
     private bool busy, closed;
     private (bool Rail, bool Compact, bool Short) layout;
@@ -105,7 +106,8 @@ public sealed class GuideWindow : Window
 
     private static string[] Chapters =>
         [L.T("额度监测"), L.F("连接账号", "Connect accounts"), L.F("API 赠送额度", "API credits"),
-        L.F("状态灯", "Status lights"), L.F("放置小组件", "Widget placement"), L.T("狂暴模式"), L.F("开机自启", "Start with Windows")];
+        L.F("状态灯", "Status lights"), L.F("放置小组件", "Widget placement"), L.T("狂暴模式"),
+        L.F("WebSocket 代理", "WebSocket proxy"), L.F("开机自启", "Start with Windows")];
 
     private (bool Rail, bool Compact, bool Short) GetLayout()
     {
@@ -218,6 +220,7 @@ public sealed class GuideWindow : Window
             case 3: StatusPage(); break;
             case PlacementChapter: PlacementPage(); break;
             case FrenzyChapter: FrenzyPage(); break;
+            case WebSocketChapter: WebSocketPage(); break;
             case StartupChapter: StartupPage(); break;
         }
     }
@@ -360,6 +363,38 @@ public sealed class GuideWindow : Window
     {
         Heading(L.T("狂暴模式"), L.F("额度耗尽时，用选定的备用账号继续原会话。", "Continue the original chat on selected backup accounts when quota runs out."));
         main.BuildFrenzyOptions(body, inGuide: true);
+    }
+
+    private void WebSocketPage()
+    {
+        Heading(L.F("让 Codex 保持连接", "Keep Codex connected"),
+            L.F("普通 HTTPS 能用，不代表 WebSocket 也走了代理。会话回复和远程控制都依赖这种长连接。",
+                "HTTPS can work even when WebSockets bypass the proxy. Codex relies on those long-lived connections for chat and remote control."));
+        body.Children.Add(SettingsControls.Card(new WebSocketReconnectPreview(), 14));
+        body.Children.Add(Text(L.F("绕过代理时，Codex 可能重试五次才回退到 HTTPS，远程控制则可能无法连接。独立 TUN 让这些连接走现有代理。",
+            "Five failed retries can push chat back to HTTPS, but remote control may not connect. The independent tunnel sends these connections through your proxy."), 13, true, 12));
+        var controls = new StackPanel();
+        var title = L.F("打开 CodexQuota 时启动 WebSocket 代理", "Start WebSocket proxy when opening CodexQuota");
+        var toggle = SettingsControls.CreateToggle(title, "wifi", main.GuideSettings.WebSocketTunnelAutoStart,
+            L.F("默认开启。先配置 sing-box 和代理；Windows 启动 TUN 时仍会请求管理员授权。",
+                "On by default. Set up sing-box and a proxy first. Windows still asks for administrator approval."));
+        var changing = false;
+        void Change(bool enabled)
+        {
+            if (changing || main.SetWebSocketAutoStart(enabled)) return;
+            changing = true;
+            toggle.IsChecked = !enabled;
+            changing = false;
+        }
+        toggle.Checked += (_, _) => Change(true);
+        toggle.Unchecked += (_, _) => Change(false);
+        controls.Children.Add(toggle);
+        var actions = new WrapPanel { Margin = new Thickness(0, 10, 0, 0) };
+        var configure = SettingsControls.Action(L.F("配置并启动", "Set up and start"), "zap", () => main.ConfigureWebSocketFromGuide(this), primary: true);
+        var address = SettingsControls.Action(L.F("设置代理地址", "Set proxy address"), "settings-2", main.EditWebSocketProxyFromGuide);
+        configure.IsEnabled = address.IsEnabled = !main.GuideDemo;
+        actions.Children.Add(configure); actions.Children.Add(address); controls.Children.Add(actions);
+        body.Children.Add(SettingsControls.Card(controls, 14));
     }
 
     private void Heading(string title, string description)

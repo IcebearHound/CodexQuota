@@ -126,6 +126,7 @@ CodexQuota 发起重启后会打开最近运行的会话。普通自动切换也
 
 - **开始扫描**：检查官方 HTTPS 服务、Codex 启动、ChatGPT 工作区及本地项目。结果将可尝试修复的问题排在前面；通过项和具体证据在「完整检查报告」中。
 - **WebSocket 代理**：遇到反复重连再回退 HTTPS、云端任务打不开或远程设备连不上时，分别测试 Codex 会话、桌面云端任务和远程控制的 WebSocket。探测不读取账号凭据：HTTP 101 表示升级成功，HTTP 401 只表示到达了需要登录的服务。完全退出桌面端后，可用选定的代理重新启动 Microsoft Store 版 Codex，启动参数和环境变量仅作用于新进程。
+  - **使用导览 → WebSocket 代理**用动画演示五次重连、HTTPS 回退和走代理后的连接。「打开 CodexQuota 时启动 WebSocket 代理」默认开启；首次成功启动独立 TUN 后才会记住 sing-box 路径。之后前台打开 CodexQuota（或从托盘打开）时会检查代理并请求 Windows 管理员授权。可在此页关闭自动启动，已运行的 TUN 在其控制台按 Ctrl+C 停止。
   - 要覆盖不读取代理设置的连接，选择 **启动独立 TUN**，指定可信的 [sing-box](https://sing-box.sagernet.org/installation/)（1.13 或更新）。CodexQuota 检查配置后请求管理员授权，启动独立网卡，再把匹配 Codex、ChatGPT 进程和 OpenAI 域名的 TCP 流量转给你选定的 HTTP、HTTPS 或 SOCKS5 代理。其余流量直出，回环保持直连。由于加密连接无法只按 WebSocket 匹配，同一进程的其他 TCP 请求也可能走代理。
   - 先停用其他 TUN/VPN，保留代理客户端的标准监听端口；只提供私有接口的代理无法作为上游。独立 TUN 不改系统代理设置。启动后测试会话、云端任务和远程控制，在 sing-box 窗口确认命中 `codex-quota-proxy`。在该窗口按 **Ctrl+C** 停止并恢复路由。
 - **一键修复**：重试暂时性故障；如果自定义代理失效，尝试验证自动代理；如果 Codex 程序路径失效，重新查找并验证可用程序。设置通过复查才保存，可在当前窗口撤销。只改 CodexQuota 的设置，不修改 Windows 系统代理、hosts 或环境变量。

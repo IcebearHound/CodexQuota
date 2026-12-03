@@ -101,6 +101,54 @@ internal static class CodexWebSocketRegression
         Check(launch.UseShellExecute && launch.Verb == "runas" && launch.ArgumentList.SequenceEqual(["run", "-c", pathWithSpaces]));
     }
 
+    internal static async Task AutoStart(string root)
+    {
+        var directory = Path.Combine(root, "websocket-startup");
+        var store = new AccountStore(directory);
+        var settings = store.LoadSettings();
+        Check(settings.WebSocketTunnelAutoStart && settings.WebSocketTunnelExecutable is null);
+        var engine = Path.Combine(directory, "sing-box.exe");
+        await File.WriteAllTextAsync(engine, "Fixture. Never executed.");
+        var upstream = CodexProxy.Parse("manual", "http://127.0.0.1:7890")!;
+        var resolutions = 0;
+        var probes = 0;
+        var launches = 0;
+        var alreadyRunning = false;
+        var reachable = true;
+        var turnOffDuringCheck = false;
+        Task<CodexTunnelStart?> Run() => CodexWebSocketTunnel.AutoStartAsync(() => settings, () => alreadyRunning,
+            (_, _) => { resolutions++; return Task.FromResult<CodexProxy?>(upstream); },
+            (_, _) =>
+            {
+                probes++;
+                if (turnOffDuringCheck) settings.WebSocketTunnelAutoStart = false;
+                return Task.FromResult(new[] { new CodexWebSocketCheck(CodexWebSocketTarget.Responses, reachable ? SignInRequired : CodexWebSocketOutcome.Timeout) });
+            },
+            (path, proxy, _) =>
+            {
+                launches++;
+                Check(path == engine && proxy == upstream);
+                return Task.FromResult(CodexTunnelStart.Started);
+            }, CancellationToken.None);
+
+        Check(await Run() is null && resolutions == 0 && launches == 0, "Default preference alone must not request UAC.");
+        settings.WebSocketTunnelExecutable = engine;
+        store.SaveSettings(settings); settings = store.LoadSettings();
+        Check(await Run() == CodexTunnelStart.Started && probes == 1 && launches == 1, "A configured default starts the checked proxy.");
+        alreadyRunning = true;
+        Check(await Run() is null && probes == 1 && launches == 1, "A running tunnel must not be started again.");
+        alreadyRunning = false;
+        reachable = false;
+        Check(await Run() == CodexTunnelStart.ProxyUnavailable && probes == 2 && launches == 1, "An unavailable route must not request UAC.");
+        reachable = true; turnOffDuringCheck = true;
+        Check(await Run() is null && probes == 3 && launches == 1, "Turning off the option during preflight prevents launch.");
+        store.SaveSettings(settings); settings = store.LoadSettings();
+        Check(await Run() is null && probes == 3 && launches == 1, "The opt-out persists.");
+        settings.WebSocketTunnelAutoStart = true;
+        settings.CodexProxyMode = "direct";
+        Check(await Run() is null && probes == 3 && launches == 1, "Explicit direct mode stays direct.");
+    }
+
     private static async Task ThroughProxy(Uri endpoint, Func<StreamReader, NetworkStream, Task> serve, CodexWebSocketOutcome expected,
         int status, CodexWebSocketTarget target = CodexWebSocketTarget.Responses)
     {

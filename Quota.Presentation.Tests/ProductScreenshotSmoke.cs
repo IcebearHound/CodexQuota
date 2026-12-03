@@ -26,13 +26,14 @@ internal static class ProductScreenshotSmoke
             foreach (var language in new[] { "zh-CN", "en" })
             {
                 Method("SetGuideLanguage").Invoke(main, [language]);
-                foreach (var (page, name) in new[] { (0, "quota"), (1, "accounts"), (2, "api-credits"), (3, "status"), (4, "widgets"), (5, "frenzy"), (6, "startup") })
+                foreach (var (page, name) in new[] { (0, "quota"), (1, "accounts"), (2, "api-credits"), (3, "status"), (4, "widgets"), (5, "frenzy"),
+                    (GuideWindow.WebSocketChapter, "websocket"), (GuideWindow.StartupChapter, "startup") })
                 {
                     guide.ShowPage(page); await Settle(guide);
                     Capture(guide, output, "guide-" + name + (language == "en" ? "-en" : "") + ".png");
                 }
             }
-            Console.WriteLine("PASS bilingual screenshots of all seven guide chapters");
+            Console.WriteLine("PASS bilingual screenshots of all guide chapters");
             return;
         }
         guide.Dismiss();

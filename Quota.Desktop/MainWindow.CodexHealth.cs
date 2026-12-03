@@ -12,7 +12,7 @@ public partial class MainWindow
     {
         if (codexHealthWindow is { } open) { open.Activate(); return; }
         var window = new CodexHealthWindow(AccountDialogOwner, demo, ConnectionPreferences, SaveConnectionPreferences,
-            lifetime.Token) { Topmost = Topmost };
+            lifetime.Token, openWebSocket: ShowWebSocketSetup) { Topmost = Topmost };
         codexHealthWindow = window;
         window.Closed += (_, _) => codexHealthWindow = null;
         window.Show();
@@ -35,6 +35,7 @@ public partial class MainWindow
             Set(expected);
             return L.F("未能保存。请检查 CodexQuota 数据目录的写入权限。", "Could not save. Check write access to the CodexQuota data folder.");
         }
+        if (desired.Proxy != expected.Proxy) webSocketAutoStart?.Cancel();
         connectionRetryPending = true;
         QueueSettingsRender();
         return null;

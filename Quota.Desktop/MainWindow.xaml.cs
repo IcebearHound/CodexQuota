@@ -99,6 +99,7 @@ public partial class MainWindow : Window
             if (guideRequested && background) deferredStartupGuide = true;
             if (demo) LoadDemo();
             if (guideRequested && !background) ShowUserGuide();
+            if (!background) _ = TryAutoStartWebSocketAsync();
             if (!background && useInstalledWeatherDefault) _ = ApplyFreshInstallWeatherDefaultAsync(AppContext.BaseDirectory);
             if (!demo)
             {
@@ -350,6 +351,7 @@ public partial class MainWindow : Window
     {
         Show(); WindowState = WindowState.Normal; WindowPlacementGuard.EnsureVisible(this); Activate();
         if (deferredStartupGuide) { deferredStartupGuide = false; ShowUserGuide(); }
+        _ = TryAutoStartWebSocketAsync();
         if (useInstalledWeatherDefault) _ = ApplyFreshInstallWeatherDefaultAsync(AppContext.BaseDirectory);
         _ = CheckAppUpdateAsync(automatic: true);
     }

@@ -4,7 +4,7 @@ using System.Text.Json;
 
 namespace Quota.Core;
 
-public enum CodexTunnelStart { Started, AlreadyRunning, InvalidEngine, Cancelled, Failed }
+public enum CodexTunnelStart { Started, AlreadyRunning, InvalidEngine, Cancelled, Failed, ProxyUnavailable }
 
 public static class CodexWebSocketTunnel
 {
@@ -18,6 +18,33 @@ public static class CodexWebSocketTunnel
         adapter.Name.Equals(AdapterName, StringComparison.OrdinalIgnoreCase) && adapter.OperationalStatus == OperationalStatus.Up);
 
     public static bool IsRunning => Volatile.Read(ref running) is { IsCompleted: false } || IsAdapterUp();
+
+    public static bool IsEngineFile(string? path) => !string.IsNullOrEmpty(path) && Path.IsPathFullyQualified(path)
+        && Path.GetFileName(path).Equals("sing-box.exe", StringComparison.OrdinalIgnoreCase) && File.Exists(path);
+
+    public static Task<CodexTunnelStart?> AutoStartAsync(Func<WidgetSettings> settings, CancellationToken token) =>
+        AutoStartAsync(settings, () => IsRunning, CodexWebSocket.DesktopProxyAsync, CodexWebSocket.CheckAsync, StartAsync, token);
+
+    internal static async Task<CodexTunnelStart?> AutoStartAsync(Func<WidgetSettings> settings, Func<bool> isRunning,
+        Func<CodexProxy, CancellationToken, Task<CodexProxy?>> resolve, Func<CodexProxy, CancellationToken, Task<CodexWebSocketCheck[]>> check,
+        Func<string, CodexProxy, CancellationToken, Task<CodexTunnelStart>> start, CancellationToken token)
+    {
+        (string? Engine, CodexProxy? Proxy) Read()
+        {
+            var current = settings();
+            return current.WebSocketTunnelAutoStart ? (current.WebSocketTunnelExecutable, current.ReadCodexProxy()) : default;
+        }
+        var saved = Read();
+        if (string.IsNullOrEmpty(saved.Engine) || saved.Proxy?.Mode is not (CodexProxyMode.Automatic or CodexProxyMode.Manual) || isRunning())
+            return null;
+        if (!IsEngineFile(saved.Engine)) return CodexTunnelStart.InvalidEngine;
+        var route = await resolve(saved.Proxy, token);
+        if (route is null || !(await check(route, token)).Any(item => item.Target == CodexWebSocketTarget.Responses && item.ReachedService))
+            return CodexTunnelStart.ProxyUnavailable;
+        token.ThrowIfCancellationRequested();
+        if (saved != Read()) return null;
+        return await start(saved.Engine, route, token);
+    }
 
     internal static string Configuration(CodexProxy proxy)
     {

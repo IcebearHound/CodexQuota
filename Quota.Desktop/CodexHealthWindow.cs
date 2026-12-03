@@ -21,6 +21,7 @@ internal sealed partial class CodexHealthWindow : Window
     private readonly CodexHealthWorkflow workflow;
     private readonly Func<CodexConnectionPreferences> readPreferences;
     private readonly Func<CodexConnectionPreferences, CodexConnectionPreferences, string?> savePreferences;
+    private readonly Action<Window, CodexProxy?>? openWebSocket;
     private readonly CancellationTokenSource lifetime;
     private readonly ScrollViewer scroll;
     private readonly StackPanel results = new();
@@ -44,10 +45,11 @@ internal sealed partial class CodexHealthWindow : Window
 
     internal CodexHealthWindow(Window owner, bool demo, Func<CodexConnectionPreferences> readPreferences,
         Func<CodexConnectionPreferences, CodexConnectionPreferences, string?> savePreferences, CancellationToken token,
-        CodexHealthWorkflow? workflow = null)
+        CodexHealthWorkflow? workflow = null, Action<Window, CodexProxy?>? openWebSocket = null)
     {
         this.demo = demo; this.readPreferences = readPreferences; this.savePreferences = savePreferences;
         this.workflow = workflow ?? new();
+        this.openWebSocket = openWebSocket;
         var saved = readPreferences();
         mode = saved.Mode;
         lifetime = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -108,8 +110,8 @@ internal sealed partial class CodexHealthWindow : Window
     private void OpenWebSocketTool()
     {
         if (busy || demo) return;
-        var dialog = new CodexWebSocketWindow(this, Draft.Proxy, lifetime.Token);
-        dialog.ShowDialog();
+        if (openWebSocket is { } open) open(this, Draft.Proxy);
+        else new CodexWebSocketWindow(this, Draft.Proxy, lifetime.Token).ShowDialog();
     }
 
     private Border BuildOptions(CodexConnectionPreferences saved, out Panel modes, out Label label, out TextBox input,
@@ -222,6 +224,13 @@ internal sealed partial class CodexHealthWindow : Window
         if (busy) return;
         advanced.Visibility = advanced.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
         if (advanced.Visibility == Visibility.Visible) advanced.BringIntoView();
+    }
+
+    internal void OpenScanSettings()
+    {
+        if (busy) return;
+        if (advanced.Visibility != Visibility.Visible) ToggleOptions();
+        else advanced.BringIntoView();
     }
 
     private void SaveDraft()

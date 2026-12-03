@@ -18,6 +18,7 @@ internal sealed class CodexWebSocketWindow : Window
     private readonly CodexProxy? proxy;
     private readonly Func<CodexProxy, CancellationToken, Task<CodexWebSocketCheck[]>> check;
     private readonly Func<bool> tunnelReady;
+    private readonly Func<string, bool>? rememberEngine;
     private readonly CancellationTokenSource lifetime;
     private readonly Panel actions = new WrapPanel(), tunActions = new WrapPanel();
     private readonly StackPanel results = new();
@@ -26,11 +27,14 @@ internal sealed class CodexWebSocketWindow : Window
     private string? enginePath;
 
     internal CodexWebSocketWindow(Window owner, CodexProxy? proxy, CancellationToken token,
-        Func<CodexProxy, CancellationToken, Task<CodexWebSocketCheck[]>>? check = null, Func<bool>? tunnelReady = null)
+        Func<CodexProxy, CancellationToken, Task<CodexWebSocketCheck[]>>? check = null, Func<bool>? tunnelReady = null,
+        string? savedEngine = null, Func<string, bool>? rememberEngine = null)
     {
         this.proxy = proxy;
         this.check = check ?? CodexWebSocket.CheckAsync;
         this.tunnelReady = tunnelReady ?? CodexWebSocketTunnel.IsAdapterUp;
+        this.rememberEngine = rememberEngine;
+        enginePath = CodexWebSocketTunnel.IsEngineFile(savedEngine) ? savedEngine : null;
         lifetime = CancellationTokenSource.CreateLinkedTokenSource(token);
         Closed += (_, _) => { closed = true; lifetime.Cancel(); lifetime.Dispose(); };
         DialogLayout.Configure(this, owner, L.F("WebSocket 代理", "WebSocket proxy"), 660);
@@ -67,6 +71,18 @@ internal sealed class CodexWebSocketWindow : Window
         var enable = SettingsControls.Action(L.F("启动独立 TUN", "Start independent TUN"), "zap", async () => await StartTunnelAsync());
         enable.IsEnabled = test.IsEnabled;
         tunActions.Children.Add(enable);
+        if (enginePath is not null)
+        {
+            var change = SettingsControls.Action(L.F("更换 sing-box", "Change sing-box"), "folder-search", async () =>
+            {
+                var previous = enginePath;
+                enginePath = null;
+                await StartTunnelAsync();
+                enginePath ??= previous;
+            });
+            change.IsEnabled = test.IsEnabled;
+            tunActions.Children.Add(change);
+        }
         tunActions.Children.Add(SettingsControls.Action(L.F("TUN 已开启，复查", "Recheck with TUN on"), "activity",
             async () =>
             {
@@ -124,6 +140,11 @@ internal sealed class CodexWebSocketWindow : Window
                 CheckFileExists = true
             };
             if (picker.ShowDialog(this) != true) return;
+            if (!CodexWebSocketTunnel.IsEngineFile(picker.FileName))
+            {
+                feedback.Text = L.F("请选择本机有效的 sing-box.exe。", "Choose a valid local sing-box.exe.");
+                return;
+            }
             enginePath = picker.FileName;
         }
         var executable = enginePath;
@@ -154,8 +175,11 @@ internal sealed class CodexWebSocketWindow : Window
             var start = await CodexWebSocketTunnel.StartAsync(executable, route, token);
             if (closed) return;
             if (start == CodexTunnelStart.InvalidEngine) enginePath = null;
+            var retained = start != CodexTunnelStart.Started || rememberEngine?.Invoke(executable) != false;
             feedback.Text = start switch
             {
+                CodexTunnelStart.Started when !retained => L.F("已启动 sing-box，但未保存下次启动所需的配置。",
+                    "sing-box started, but the configuration for next time could not be saved."),
                 CodexTunnelStart.Started => L.F("已启动 sing-box。待网卡就绪后复查；停止请在它的窗口按 Ctrl+C。",
                     "sing-box started. Recheck once the adapter is up; press Ctrl+C in its console to stop."),
                 CodexTunnelStart.AlreadyRunning => L.F("已有独立 TUN 正在运行。", "The independent tunnel is already running."),

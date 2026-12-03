@@ -15,6 +15,12 @@ public sealed class AppIcon : FrameworkElement
         ["bell-compact"] = [
             IconPath("M3.5 16.5 C6 14.4 6.8 12 6.8 8.8 A5.2 5.2 0 0 1 17.2 8.8 C17.2 12 18 14.4 20.5 16.5 Z"),
             IconPath("M10.1 21 Q12 22.5 13.9 21")
+        ],
+        ["wifi"] = [
+            IconPath("M2 8.8 A15.7 15.7 0 0 1 22 8.8"),
+            IconPath("M5.3 12.3 A10.7 10.7 0 0 1 18.7 12.3"),
+            IconPath("M8.8 15.8 A5 5 0 0 1 15.2 15.8"),
+            IconPath("M12 19.4 h.01")
         ]
     };
     public static readonly DependencyProperty KindProperty = DependencyProperty.Register(nameof(Kind), typeof(string), typeof(AppIcon), new FrameworkPropertyMetadata("info", FrameworkPropertyMetadataOptions.AffectsRender));
