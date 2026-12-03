@@ -9,7 +9,14 @@ namespace Quota.Desktop;
 
 public sealed class AppIcon : FrameworkElement
 {
-    private static readonly Dictionary<string, Geometry[]> Shapes = new();
+    private static readonly Dictionary<string, Geometry[]> Shapes = new()
+    {
+        // Keep the skirt and the clapper separate at the taskbar's 12-DIP size.
+        ["bell-compact"] = [
+            IconPath("M3.5 16.5 C6 14.4 6.8 12 6.8 8.8 A5.2 5.2 0 0 1 17.2 8.8 C17.2 12 18 14.4 20.5 16.5 Z"),
+            IconPath("M10.1 21 Q12 22.5 13.9 21")
+        ]
+    };
     public static readonly DependencyProperty KindProperty = DependencyProperty.Register(nameof(Kind), typeof(string), typeof(AppIcon), new FrameworkPropertyMetadata("info", FrameworkPropertyMetadataOptions.AffectsRender));
     public static readonly DependencyProperty ForegroundProperty = System.Windows.Controls.Control.ForegroundProperty.AddOwner(typeof(AppIcon), new FrameworkPropertyMetadata(Brushes.Gray, FrameworkPropertyMetadataOptions.Inherits | FrameworkPropertyMetadataOptions.AffectsRender));
     public string Kind { get => (string)GetValue(KindProperty); set => SetValue(KindProperty, value); }
@@ -46,5 +53,12 @@ public sealed class AppIcon : FrameworkElement
         var pen = new Pen(Foreground, thickness) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round };
         foreach (var shape in shapes) drawing.DrawGeometry(null, pen, shape);
         drawing.Pop();
+    }
+
+    private static Geometry IconPath(string path)
+    {
+        var geometry = Geometry.Parse(path);
+        geometry.Freeze();
+        return geometry;
     }
 }

@@ -5,17 +5,11 @@
   <SolidColorBrush x:Key="Accent" Color="White"/>
   <SolidColorBrush x:Key="Warning" Color="#FFC14F"/>
   <Style x:Key="StripShortcut" TargetType="Button" BasedOn="{StaticResource IconButton}">
-   <Setter Property="Width" Value="16"/>
-   <Setter Property="Height" Value="18"/>
-   <Setter Property="HorizontalAlignment" Value="Left"/>
-   <Setter Property="VerticalAlignment" Value="Top"/>
+   <Setter Property="Width" Value="Auto"/>
+   <Setter Property="Height" Value="Auto"/>
+   <Setter Property="MaxHeight" Value="18"/>
+   <Setter Property="VerticalAlignment" Value="Stretch"/>
    <Setter Property="Foreground" Value="{DynamicResource TaskbarText}"/>
-   <Style.Triggers>
-    <DataTrigger Binding="{Binding Visibility,ElementName=FullPanel}" Value="Visible">
-     <Setter Property="Margin" Value="2,0,0,0"/>
-     <Setter Property="VerticalAlignment" Value="Center"/>
-    </DataTrigger>
-   </Style.Triggers>
   </Style>
   <Style TargetType="local:StatusLamp">
    <Setter Property="WarningFill" Value="#FFDA00"/>
@@ -30,13 +24,19 @@
   <Border.Style><Style TargetType="Border"><Setter Property="Background" Value="#01000000"/><Style.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="#20808080"/></Trigger></Style.Triggers></Style></Border.Style>
   <Grid>
    <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-   <Grid x:Name="CompactPanel" Width="40" MaxHeight="40" HorizontalAlignment="Center" VerticalAlignment="Stretch" ToolTip="{Binding TaskbarQuotaTooltip}">
+   <Grid MaxHeight="40">
+    <Grid.ColumnDefinitions><ColumnDefinition Width="15"/><ColumnDefinition/></Grid.ColumnDefinitions>
     <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="16"/></Grid.RowDefinitions>
-    <Viewbox MaxWidth="22" MaxHeight="27" Stretch="Uniform"><Grid Width="27" Height="27">
-     <local:QuotaRing x:Name="ProgressRing" StrokeThickness="2.2" Value="{Binding CurrentTaskbarWindow.Value,Mode=OneWay}" Foreground="{Binding CurrentTaskbarWindow.Color}" Track="{DynamicResource Track}"/>
-     <Viewbox MaxWidth="21" StretchDirection="DownOnly" HorizontalAlignment="Center" VerticalAlignment="Center"><TextBlock x:Name="PercentText" Foreground="{DynamicResource TaskbarText}" Text="{Binding CurrentTaskbarWindow.StripValue,FallbackValue=—,TargetNullValue=—}" FontSize="9.5" FontWeight="Normal"/></Viewbox>
-    </Grid></Viewbox>
-    <Viewbox Grid.Row="1" MaxWidth="37" MaxHeight="16" StretchDirection="DownOnly" HorizontalAlignment="Center" VerticalAlignment="Center">
+    <Grid x:Name="CompactPanel" Grid.Column="1" ToolTip="{Binding TaskbarQuotaTooltip}">
+     <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="6"/></Grid.ColumnDefinitions>
+     <Viewbox x:Name="CompactRing" MaxWidth="27" MaxHeight="27" Margin="1,0,0,0" Stretch="Uniform"><Grid Width="27" Height="27">
+      <local:QuotaRing x:Name="ProgressRing" StrokeThickness="2.2" Value="{Binding CurrentTaskbarWindow.Value,Mode=OneWay}" Foreground="{Binding CurrentTaskbarWindow.Color}" Track="{DynamicResource Track}"/>
+      <Viewbox MaxWidth="21" StretchDirection="DownOnly" HorizontalAlignment="Center" VerticalAlignment="Center"><TextBlock x:Name="PercentText" Foreground="{DynamicResource TaskbarText}" Text="{Binding CurrentTaskbarWindow.StripValue,FallbackValue=—,TargetNullValue=—}" FontSize="9.5" FontWeight="Normal"/></Viewbox>
+     </Grid></Viewbox>
+     <local:StatusLamp x:Name="RuntimeLamp" Grid.Column="1" Width="5" Height="5" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="0,1,0,0"/>
+    </Grid>
+    <Viewbox Grid.Row="1" Grid.ColumnSpan="2" MaxWidth="37" MaxHeight="16" Margin="8,0,0,0" StretchDirection="DownOnly" HorizontalAlignment="Center" VerticalAlignment="Center"
+             ToolTip="{Binding TaskbarQuotaTooltip}" Visibility="{Binding Visibility,ElementName=CompactPanel}">
      <StackPanel Orientation="Horizontal">
       <local:AppIcon x:Name="CompactGlobalResetIcon" Kind="globe" Width="9" Height="9" Margin="0,0,2,0" Foreground="{DynamicResource TaskbarText}"
                      Visibility="{Binding TaskbarShowsGlobalReset,Converter={StaticResource Visible}}"/>
@@ -44,48 +44,62 @@
                  AutomationProperties.Name="{Binding LabeledTaskbarResetText}" TextOptions.TextFormattingMode="Display"/>
      </StackPanel>
     </Viewbox>
-    <local:StatusLamp x:Name="RuntimeLamp" Width="5" Height="5" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,1,0,0"/>
-   </Grid>
-   <Grid x:Name="FullPanel" Margin="20,0,8,0" VerticalAlignment="Center" Visibility="Collapsed" ToolTip="{Binding TaskbarQuotaTooltip}">
-    <Grid.RowDefinitions><RowDefinition Height="19"/><RowDefinition Height="7"/></Grid.RowDefinitions>
-    <Grid><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="9"/></Grid.ColumnDefinitions>
-     <TextBlock x:Name="FullNameText" Text="{Binding DisplayName,FallbackValue=Codex,TargetNullValue=Codex}" FontSize="12" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource TaskbarText}" VerticalAlignment="Center"/>
-     <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="6,0,7,0">
-      <local:AppIcon x:Name="DetailedResetIcon" Width="11" Height="11" Foreground="{DynamicResource TaskbarText}">
-       <local:AppIcon.Style><Style TargetType="local:AppIcon">
-        <Setter Property="Kind" Value="rotate-cw"/>
-        <Style.Triggers><DataTrigger Binding="{Binding TaskbarShowsGlobalReset}" Value="True"><Setter Property="Kind" Value="globe"/></DataTrigger></Style.Triggers>
-       </Style></local:AppIcon.Style>
-      </local:AppIcon>
-      <TextBlock x:Name="FullResetText" Text="{Binding LabeledTaskbarResetText,FallbackValue=—,TargetNullValue=—}" FontSize="12" Foreground="{DynamicResource TaskbarText}" Margin="3,0,0,0" VerticalAlignment="Center"/>
-     </StackPanel>
-     <TextBlock x:Name="FullPercentText" Grid.Column="2" Text="{Binding CurrentTaskbarWindow.StripValue,FallbackValue=—,TargetNullValue=—}" FontSize="12" Foreground="{DynamicResource TaskbarText}" VerticalAlignment="Center"/>
-     <local:StatusLamp x:Name="FullRuntimeLamp" Grid.Column="3" Width="5" Height="5" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+    <Grid x:Name="FullPanel" Grid.Column="1" Grid.RowSpan="2" Margin="5,0,8,0" VerticalAlignment="Center" Visibility="Collapsed" ToolTip="{Binding TaskbarQuotaTooltip}">
+     <Grid.RowDefinitions><RowDefinition Height="19"/><RowDefinition Height="7"/></Grid.RowDefinitions>
+     <Grid><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="9"/></Grid.ColumnDefinitions>
+      <TextBlock x:Name="FullNameText" Text="{Binding DisplayName,FallbackValue=Codex,TargetNullValue=Codex}" FontSize="12" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource TaskbarText}" VerticalAlignment="Center"/>
+      <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="6,0,7,0">
+       <local:AppIcon x:Name="DetailedResetIcon" Width="11" Height="11" Foreground="{DynamicResource TaskbarText}">
+        <local:AppIcon.Style><Style TargetType="local:AppIcon">
+         <Setter Property="Kind" Value="rotate-cw"/>
+         <Style.Triggers><DataTrigger Binding="{Binding TaskbarShowsGlobalReset}" Value="True"><Setter Property="Kind" Value="globe"/></DataTrigger></Style.Triggers>
+        </Style></local:AppIcon.Style>
+       </local:AppIcon>
+       <TextBlock x:Name="FullResetText" Text="{Binding LabeledTaskbarResetText,FallbackValue=—,TargetNullValue=—}" FontSize="12" Foreground="{DynamicResource TaskbarText}" Margin="3,0,0,0" VerticalAlignment="Center"/>
+      </StackPanel>
+      <TextBlock x:Name="FullPercentText" Grid.Column="2" Text="{Binding CurrentTaskbarWindow.StripValue,FallbackValue=—,TargetNullValue=—}" FontSize="12" Foreground="{DynamicResource TaskbarText}" VerticalAlignment="Center"/>
+      <local:StatusLamp x:Name="FullRuntimeLamp" Grid.Column="3" Width="5" Height="5" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+     </Grid>
+     <ProgressBar x:Name="StatusProgress" Grid.Row="1" Value="{Binding CurrentTaskbarWindow.Value,Mode=OneWay}" Foreground="{Binding Foreground,ElementName=ProgressRing}" Background="{Binding Track,ElementName=ProgressRing}" Height="3"/>
     </Grid>
-    <ProgressBar x:Name="StatusProgress" Grid.Row="1" Value="{Binding CurrentTaskbarWindow.Value,Mode=OneWay}" Foreground="{Binding Foreground,ElementName=ProgressRing}" Background="{Binding Track,ElementName=ProgressRing}" Height="3"/>
+    <Grid x:Name="StripActions" ClipToBounds="True">
+     <Grid.Style>
+      <Style TargetType="Grid">
+       <Style.Triggers>
+        <DataTrigger Binding="{Binding Visibility,ElementName=FullPanel}" Value="Visible">
+         <Setter Property="Grid.RowSpan" Value="2"/>
+        </DataTrigger>
+       </Style.Triggers>
+      </Style>
+     </Grid.Style>
+     <Button x:Name="StripPromotionBadge" Click="OpenNotifications"
+             ToolTip="{Binding ResetStatus.Tooltip,RelativeSource={RelativeSource AncestorType=local:TaskbarWidget}}"
+             local:NotificationGlyph.State="{Binding Inbox.Badge,RelativeSource={RelativeSource AncestorType=local:TaskbarWidget}}"
+             AutomationProperties.Name="{local:Loc 通知中心}">
+      <Button.Style>
+       <Style TargetType="Button" BasedOn="{StaticResource StripShortcut}">
+        <Style.Triggers>
+         <DataTrigger Binding="{Binding FrenzyStatus.Visible,RelativeSource={RelativeSource AncestorType=local:TaskbarWidget}}" Value="True">
+          <Setter Property="Visibility" Value="Collapsed"/>
+         </DataTrigger>
+        </Style.Triggers>
+       </Style>
+      </Button.Style>
+      <Viewbox StretchDirection="DownOnly">
+       <local:NotificationGlyph Kind="bell-compact" Compact="True" Width="14" Height="16"/>
+      </Viewbox>
+     </Button>
+     <Button x:Name="StripFrenzyBadge" Style="{StaticResource StripShortcut}" Click="OpenFrenzy"
+             ToolTip="{Binding FrenzyStatus.Tooltip,RelativeSource={RelativeSource AncestorType=local:TaskbarWidget}}"
+             local:NotificationGlyph.State="{Binding Inbox.Badge,RelativeSource={RelativeSource AncestorType=local:TaskbarWidget}}"
+             AutomationProperties.Name="{local:Loc 狂暴模式}"
+             Visibility="{Binding FrenzyStatus.Visible,RelativeSource={RelativeSource AncestorType=local:TaskbarWidget},Converter={StaticResource Visible},FallbackValue=Collapsed}">
+      <Viewbox StretchDirection="DownOnly">
+       <local:NotificationGlyph Kind="flame" Compact="True" Width="14" Height="16"/>
+      </Viewbox>
+     </Button>
+    </Grid>
    </Grid>
-   <Button x:Name="StripPromotionBadge" Click="OpenNotifications"
-           ToolTip="{Binding ResetStatus.Tooltip,RelativeSource={RelativeSource AncestorType=local:TaskbarWidget}}"
-           local:NotificationGlyph.State="{Binding Inbox.Badge,RelativeSource={RelativeSource AncestorType=local:TaskbarWidget}}"
-           AutomationProperties.Name="{local:Loc 通知中心}">
-    <Button.Style>
-     <Style TargetType="Button" BasedOn="{StaticResource StripShortcut}">
-      <Style.Triggers>
-       <DataTrigger Binding="{Binding FrenzyStatus.Visible,RelativeSource={RelativeSource AncestorType=local:TaskbarWidget}}" Value="True">
-        <Setter Property="Visibility" Value="Collapsed"/>
-       </DataTrigger>
-      </Style.Triggers>
-     </Style>
-    </Button.Style>
-    <local:NotificationGlyph Kind="inbox" Width="10" Height="10"/>
-   </Button>
-   <Button x:Name="StripFrenzyBadge" Style="{StaticResource StripShortcut}" Click="OpenFrenzy"
-           ToolTip="{Binding FrenzyStatus.Tooltip,RelativeSource={RelativeSource AncestorType=local:TaskbarWidget}}"
-           local:NotificationGlyph.State="{Binding Inbox.Badge,RelativeSource={RelativeSource AncestorType=local:TaskbarWidget}}"
-           AutomationProperties.Name="{local:Loc 狂暴模式}"
-           Visibility="{Binding FrenzyStatus.Visible,RelativeSource={RelativeSource AncestorType=local:TaskbarWidget},Converter={StaticResource Visible},FallbackValue=Collapsed}">
-    <local:NotificationGlyph Kind="flame" Width="10" Height="10"/>
-   </Button>
    <Border x:Name="StripApi" Grid.Column="1" Width="{x:Static core:TaskbarLayout.WidgetApiWidth}" Visibility="Collapsed"
            BorderBrush="{Binding Track,ElementName=ProgressRing}" BorderThickness="1,0,0,0" Padding="7,0,5,0" VerticalAlignment="Center"
            ToolTip="{Binding MetricTooltip}" MouseWheel="CycleApiAccount">

@@ -173,7 +173,7 @@
                ToolTip="{Binding ResetStatus.Tooltip,RelativeSource={RelativeSource AncestorType=local:TaskbarFlyout}}"
                local:NotificationGlyph.State="{Binding Inbox.Badge,RelativeSource={RelativeSource AncestorType=local:TaskbarFlyout}}"
                AutomationProperties.Name="{local:Loc 通知中心}">
-        <local:NotificationGlyph Kind="inbox"/>
+        <local:NotificationGlyph Kind="bell-compact"/>
        </Button>
        <Button Click="OpenSettings" Style="{StaticResource IconButton}" ToolTip="{local:Loc 设置}"><local:AppIcon Kind="settings-2" Width="14" Height="14"/></Button>
        <Button Click="OpenMain" Style="{StaticResource IconButton}" ToolTip="{local:Loc 打开额度监控}"><local:AppIcon Kind="monitor" Width="14" Height="14"/></Button>

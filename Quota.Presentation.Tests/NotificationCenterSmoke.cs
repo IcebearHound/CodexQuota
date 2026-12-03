@@ -176,7 +176,7 @@ internal static class NotificationCenterSmoke
         var flyout = new TaskbarFlyout(widget, main, groups);
         var bar = (Border)widget.Content;
         var menu = main.CreateWidgetMenu();
-        var menuInbox = menu.Items.OfType<MenuItem>().Single(item => AutomationProperties.GetName(item) == "通知中心");
+        var menuBell = menu.Items.OfType<MenuItem>().Single(item => AutomationProperties.GetName(item) == "通知中心");
         var darkBackground = new RgbColor(36, 39, 44);
         var host = typeof(TaskbarWidget).GetField("host", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(widget)!;
         var background = host.GetType().GetField("<BackgroundColor>k__BackingField", BindingFlags.NonPublic | BindingFlags.Instance)!;
@@ -185,7 +185,7 @@ internal static class NotificationCenterSmoke
         var compact = (Button)main.FindName("CompactNotificationButton");
         var shortcut = (Button)widget.FindName("StripPromotionBadge");
         var flame = (Button)widget.FindName("StripFrenzyBadge");
-        var flyoutInbox = (Button)flyout.FindName("FlyoutNotificationButton");
+        var flyoutBell = (Button)flyout.FindName("FlyoutNotificationButton");
         var previousDetailed = settings.DetailedTaskbar;
         try
         {
@@ -193,22 +193,31 @@ internal static class NotificationCenterSmoke
             menu.PlacementTarget = main; menu.IsOpen = true;
             await ArrangeWidget(44, darkBackground);
             CheckState(NotificationBadge.None);
+            CheckRingClearance(shortcut, NotificationBadge.None);
             CaptureWidget("taskbar-notifications-idle");
 
             main.Inbox.Record("常规消息", "", NotificationCategory.Application, NotificationTone.Success);
             await ArrangeWidget(44, darkBackground);
             CheckState(NotificationBadge.Unread);
+            CheckRingClearance(shortcut, NotificationBadge.Unread);
             CaptureWidget("taskbar-notifications-unread");
 
             main.Inbox.Record("额度偏低", "", NotificationCategory.Quota, NotificationTone.Warning);
             var warning = main.Inbox.Entries[0].Id;
             await ArrangeWidget(44, darkBackground);
             CheckState(NotificationBadge.Important);
+            CheckRingClearance(shortcut, NotificationBadge.Important);
             var motion = SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast;
             var halo = Descendants<Ellipse>(bell).First();
             Check(halo.HasAnimatedProperties == motion, "Only important notifications animate when Windows allows motion");
             CaptureWidget("taskbar-notifications-important");
             if (output is not null) ProductScreenshotSmoke.Capture(flyout, output, "flyout-notifications-important.png");
+            foreach (var height in new[] { 32, 40 })
+            {
+                await ArrangeWidget(44, darkBackground, height);
+                CheckRingClearance(shortcut, NotificationBadge.Important);
+            }
+            CaptureWidget("taskbar-notifications-important-40");
 
             var restored = new NotificationInbox(); restored.Load(store);
             Check(restored.Badge == NotificationBadge.Important, "Opening a saved inbox restores unread priority");
@@ -219,7 +228,8 @@ internal static class NotificationCenterSmoke
             await ArrangeWidget(44, darkBackground);
             Check(shortcut.Visibility == Visibility.Collapsed && flame.Visibility == Visibility.Visible
                 && Descendants<Polygon>(flame).Single().Visibility == Visibility.Visible,
-                "The existing Frenzy shortcut keeps the same important badge when its inbox glyph is replaced by the flame");
+                "The Frenzy flame keeps the same important badge when it replaces the bell");
+            CheckRingClearance(flame, NotificationBadge.Important);
             CaptureWidget("taskbar-notifications-frenzy");
 
             main.FrenzyStatus.Update("");
@@ -252,29 +262,58 @@ internal static class NotificationCenterSmoke
             main.Inbox.Clear();
         }
 
-        async Task ArrangeWidget(double width, RgbColor color)
+        async Task ArrangeWidget(double width, RgbColor color, double height = 48)
         {
             background.SetValue(host, color);
             updateWidget.Invoke(widget, null);
             bar.Background = new SolidColorBrush(Color.FromRgb(color.Red, color.Green, color.Blue));
             await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
-            bar.Measure(new Size(width, 48)); bar.Arrange(new Rect(0, 0, width, 48));
+            bar.Measure(new Size(width, height)); bar.Arrange(new Rect(0, 0, width, height));
         }
         void CheckState(NotificationBadge expected)
         {
             Check(main.Inbox.Badge == expected, "Inbox derives its badge from the unread messages");
-            foreach (var entry in new FrameworkElement[] { bell, compact, shortcut, flame, flyoutInbox, menuInbox })
+            foreach (var entry in new FrameworkElement[] { bell, compact, shortcut, flame, flyoutBell, menuBell })
             {
-                var content = (DependencyObject)(entry is Button button ? button.Content : ((MenuItem)entry).Header);
-                var glyph = Descendants<NotificationGlyph>(content).Single();
+                var glyph = Glyph(entry);
                 var diamond = Descendants<Polygon>(glyph).Single();
                 var dot = Descendants<Ellipse>(glyph).Last();
                 var description = expected switch { NotificationBadge.Important => "有重要未读通知", NotificationBadge.Unread => "有未读通知", _ => "" };
-                Check(NotificationGlyph.GetState(glyph) == expected && AutomationProperties.GetItemStatus(entry) == description
+                var expectedIcon = entry == bell ? "bell" : entry == flame ? "flame" : "bell-compact";
+                Check(glyph.Kind == expectedIcon && NotificationGlyph.GetState(glyph) == expected && AutomationProperties.GetItemStatus(entry) == description
                     && (dot.Visibility == Visibility.Visible) == (expected == NotificationBadge.Unread)
                     && (diamond.Visibility == Visibility.Visible) == (expected == NotificationBadge.Important),
                     $"{entry.Name}/{entry.GetType().Name} renders and announces the shared state {expected}");
             }
+        }
+        void CheckRingClearance(Button active, NotificationBadge state)
+        {
+            Rect Bounds(FrameworkElement element) => element.TransformToAncestor(bar).TransformBounds(new Rect(element.RenderSize));
+            var action = Bounds(active);
+            var ring = Bounds((FrameworkElement)widget.FindName("ProgressRing"));
+            var reset = Bounds((FrameworkElement)widget.FindName("ResetText"));
+            Check(ring.Width > 0 && action.Right < ring.Left && action.Bottom <= reset.Top,
+                $"The shortcut and its hit target must stay outside the quota ring and reset text ({action}, {ring}, {reset})");
+            var glyph = Glyph(active);
+            var ink = new List<FrameworkElement> { Descendants<AppIcon>(glyph).Single() };
+            if (state == NotificationBadge.Important)
+            {
+                ink.Add(Descendants<Polygon>(glyph).Single());
+                ink.Add(Descendants<Ellipse>(glyph).First()); // breathing halo
+            }
+            else if (state == NotificationBadge.Unread) ink.Add(Descendants<Ellipse>(glyph).Last());
+            foreach (var element in ink)
+            {
+                var bounds = Bounds(element);
+                var lane = action; lane.Inflate(.25, .25);
+                Check(bounds.Width > 0 && lane.Contains(bounds) && !bounds.IntersectsWith(ring),
+                    $"{element.GetType().Name} must fit the shortcut lane without clipping or touching the ring ({bounds}, {action}, {ring})");
+            }
+        }
+        static NotificationGlyph Glyph(FrameworkElement entry)
+        {
+            var content = entry is Button button ? button.Content : ((MenuItem)entry).Header;
+            return Descendants<NotificationGlyph>((DependencyObject)(content is Viewbox box ? box.Child : content)).Single();
         }
         void CaptureWidget(string name) { if (output is not null) ProductScreenshotSmoke.Capture(bar, output, name + ".png"); }
     }

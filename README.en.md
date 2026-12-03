@@ -72,7 +72,7 @@ Enable **Start the weekly window after quota recovers** under **Settings → Acc
 
 ### Promotional resets and frenzy mode
 
-Open **Notification Center** from the dashboard bell, the widget’s inbox icon, or the tray menu. A dot marks unread notifications, and an amber diamond marks unread warnings or errors. While Frenzy is active, the taskbar flame also shows the unread badge, and the flyout’s inbox still opens Notification Center. The center shows live local Codex status and public announcements from [codex-reset.com](https://codex-reset.com/) in the Windows local timezone. It retains the latest 200 notifications on this device and lets you filter unread notices, mark them as read, or clear history.
+Open **Notification Center** from the bell on the dashboard or widget, or from the tray menu. A dot marks unread notifications, and an amber diamond marks unread warnings or errors. While Frenzy is active, the taskbar flame also shows the unread badge, and the flyout’s bell still opens Notification Center. The center shows live local Codex status and public announcements from [codex-reset.com](https://codex-reset.com/) in the Windows local timezone. It retains the latest 200 notifications on this device and lets you filter unread notices, mark them as read, or clear history.
 
 Click the **Codex Quota** title in the dashboard or taskbar flyout to open the Frenzy controls. The title turns red and shows a flame while Frenzy is active. Use the monitor icon at the top right of the flyout to open the dashboard instead.
 

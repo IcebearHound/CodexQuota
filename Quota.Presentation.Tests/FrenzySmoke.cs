@@ -96,7 +96,7 @@ internal static class FrenzySmoke
         await Settle(main);
         Capture(main, "frenzy-compact");
         var compact = (Button)main.FindName("CompactNotificationButton");
-        Check(main.Width == 252 && compact.IsVisible && HasIcon(compact, "inbox"), "The compact layout keeps a dedicated inbox shortcut");
+        Check(main.Width == 252 && compact.IsVisible && HasIcon(compact, "bell-compact"), "The compact layout keeps a dedicated bell shortcut");
         Click(compact);
         center = Application.Current.Windows.OfType<NotificationCenterWindow>().Single();
         Check(center.IsVisible && Field("settingsWindow").GetValue(main) is null, "The compact bell opens the center directly");
@@ -108,9 +108,9 @@ internal static class FrenzySmoke
         {
             await Settle(widget);
             var strip = (Button)widget.FindName("StripPromotionBadge");
-            Check(strip.Visibility == Visibility.Visible && strip.Width == 16 && HasIcon(strip, "inbox")
+            Check(strip.Visibility == Visibility.Visible && HasIcon(strip, "bell-compact")
                 && ((Button)widget.FindName("StripFrenzyBadge")).Visibility == Visibility.Collapsed,
-                "The inbox uses the single taskbar slot when Frenzy is off");
+                "The bell uses the single taskbar slot when Frenzy is off");
             Click(strip);
             center = Application.Current.Windows.OfType<NotificationCenterWindow>().Single();
             Check(center.IsVisible, "The inactive strip shortcut opens the notification center");
@@ -146,7 +146,7 @@ internal static class FrenzySmoke
                 Click(titleButton);
                 Check(Field("frenzyDialog").GetValue(main) is Window { IsVisible: true }, "Inactive flyout wordmark opens Frenzy, not the dashboard");
                 ((Window)Field("frenzyDialog").GetValue(main)!).Close();
-                Check(flyoutBell.IsVisible && HasIcon(flyoutBell, "inbox"), "Taskbar flyout has a dedicated inbox shortcut");
+                Check(flyoutBell.IsVisible && HasIcon(flyoutBell, "bell-compact"), "Taskbar flyout has a dedicated bell shortcut");
                 Capture(flyout, "notifications-flyout");
                 Click(flyoutBell);
                 center = Application.Current.Windows.OfType<NotificationCenterWindow>().Single();
@@ -202,7 +202,7 @@ internal static class FrenzySmoke
             await Settle(activeWidget);
             var flame = (Button)activeWidget.FindName("StripFrenzyBadge");
             var bell = (Button)activeWidget.FindName("StripPromotionBadge");
-            Check(flame.Visibility == Visibility.Visible && flame.Width == bell.Width && HasIcon(flame, "flame") && bell.Visibility == Visibility.Collapsed,
+            Check(flame.Visibility == Visibility.Visible && HasIcon(flame, "flame") && bell.Visibility == Visibility.Collapsed,
                 "Frenzy takes the only slot even with a reset announcement");
             if (output is not null)
             {
@@ -426,7 +426,8 @@ internal static class FrenzySmoke
         return window.InputHitTest(point) is Visual hit && (hit == button || button.IsAncestorOf(hit));
     }
     private static bool HasIcon(ContentControl control, string kind) => Descendants<AppIcon>(control).Any(icon => icon.Kind == kind)
-        || control.Content is DependencyObject content && Descendants<AppIcon>(content).Any(icon => icon.Kind == kind);
+        || (control.Content is Viewbox viewbox ? viewbox.Child : control.Content) is DependencyObject content
+            && Descendants<AppIcon>(content).Any(icon => icon.Kind == kind);
     private static void Check(bool result, string message) { if (!result) throw new Exception(message); }
     private static async Task Settle(Window window) { await Dispatcher.Yield(DispatcherPriority.ApplicationIdle); window.UpdateLayout(); }
     private static IEnumerable<T> Descendants<T>(DependencyObject root) where T : DependencyObject
