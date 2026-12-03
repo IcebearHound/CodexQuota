@@ -17,7 +17,7 @@ public partial class MainWindow
     private static readonly (string Page, string Icon)[] SettingsPages =
     [
         ("外观", "palette"), ("小组件", "layout-grid"), ("账号", "user-round"), ("通知", "bell"),
-        ("狂暴模式", "flame"), ("状态检测", "activity"), ("额度监测", "timer"), ("通用", "settings-2")
+        ("狂暴模式", "flame"), ("状态检测", "activity"), ("额度监测", "timer"), (TunPage, "wifi"), ("通用", "settings-2")
     ];
     private Window? settingsWindow;
     private string settingsPage = "外观";
@@ -48,6 +48,7 @@ public partial class MainWindow
         settingsWindow = dialog;
         dialog.Closed += (_, _) =>
         {
+            tunDiscoveryStarted = false;
             settingsWindow = null; settingsScroll = null; settingsNavigation = null; renderedSettingsPage = null;
             L.LanguageChanged -= SettingsLanguageChanged;
         };
@@ -107,7 +108,7 @@ public partial class MainWindow
         {
             narrowSettings = narrow;
             settingsChromeLanguage = L.Language;
-            settingsNavigation = new UniformGrid { Columns = narrow ? 4 : 1, VerticalAlignment = VerticalAlignment.Top };
+            settingsNavigation = new UniformGrid { Columns = narrow ? 3 : 1, VerticalAlignment = VerticalAlignment.Top };
             foreach (var (page, _) in SettingsPages)
             {
                 var tab = new RadioButton { Tag = page, GroupName = "settings-pages", Style = (Style)FindResource("SettingsNavigation") };
@@ -129,6 +130,7 @@ public partial class MainWindow
             "狂暴模式" => L.F("额度耗尽时，用选定的备用账号继续原会话。", "Continue the original chat on selected backup accounts when quota runs out."),
             "状态检测" => L.F("选择状态查看灯色、动画与含义。", "Select a state to see its light, animation and meaning."),
             "额度监测" => L.F("通过示例了解额度口径与独立重置窗口。", "Explore quota display and independent reset windows with examples."),
+            TunPage => L.F("让 Codex 会话和远程连接通过你现有的代理。", "Route Codex chat and remote connections through your existing proxy."),
             _ => L.F("语言、刷新频率与 Codex 程序。", "Language, refresh frequency and the Codex executable.")
         };
         var title = DialogLayout.Text(settingsPage, narrow ? 23 : 26);
@@ -145,6 +147,7 @@ public partial class MainWindow
             case "账号": BuildAccountSettings(body); break;
             case "通知": BuildNotificationSettings(body); break;
             case "狂暴模式": BuildFrenzyOptions(body); break;
+            case TunPage: BuildTunSettings(body); break;
             case "状态检测":
                 body.Children.Add(new StatusPreviewPanel());
                 var issues = SettingsControls.Section(body, L.F("会话诊断", "Session diagnostics"), "activity");
@@ -182,6 +185,7 @@ public partial class MainWindow
                 "狂暴模式" => "Frenzy",
                 "状态检测" => "Status",
                 "额度监测" => "Quota",
+                TunPage => "TUN",
                 _ => L.T(page)
             } : L.T(page);
             tab.Content = compact ? SettingsControls.StackedLabel(label, icon, size: 11, iconSize: 14, gap: 3) : SettingsControls.Label(label, icon, 13);

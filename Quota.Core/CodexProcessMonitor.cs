@@ -142,6 +142,13 @@ internal static class CodexProcessMonitor
         finally { Marshal.FreeHGlobal(buffer); }
     }
 
+    internal static int ReadParentId(int processId)
+    {
+        using var handle = OpenProcess(0x1000, false, processId);
+        return !handle.IsInvalid && NtQueryBasicInformation(handle, 0, out var info, Marshal.SizeOf<ProcessBasicInformation>(), out _) >= 0
+            ? (int)info.ParentProcessId : 0;
+    }
+
     [StructLayout(LayoutKind.Sequential)]
     private struct UnicodeString
     {

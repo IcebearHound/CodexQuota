@@ -44,7 +44,7 @@ internal static class SettingsSmoke
         Field("promotionalReset").SetValue(main, global);
         Field("lastResetFeedSuccess").SetValue(main, now);
         Call(main, "UpdateFrenzyPresentation");
-        var labels = new[] { "appearance", "widgets", "accounts", "notifications", "frenzy", "status", "monitoring", "general" };
+        var labels = new[] { "appearance", "widgets", "accounts", "notifications", "frenzy", "status", "monitoring", "tun", "general" };
         foreach (var language in new[] { "zh-CN", "en" })
         {
             Call(main, "SetGuideLanguage", language);
@@ -77,7 +77,7 @@ internal static class SettingsSmoke
                 }
             }
         }
-        Console.WriteLine("PASS eight settings pages in Chinese and English, across wide, medium and minimum widths");
+        Console.WriteLine("PASS nine settings pages in Chinese and English, across wide, medium and minimum widths");
 
         Call(main, "SetGuideLanguage", "zh-CN");
         Call(main, "ShowSettingsPage", "通知");

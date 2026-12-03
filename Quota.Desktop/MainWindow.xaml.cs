@@ -99,7 +99,7 @@ public partial class MainWindow : Window
             if (guideRequested && background) deferredStartupGuide = true;
             if (demo) LoadDemo();
             if (guideRequested && !background) ShowUserGuide();
-            if (!background) _ = TryAutoStartWebSocketAsync();
+            if (!background || settings.LaunchCodexWithTun) _ = TryAutoStartWebSocketAsync();
             if (!background && useInstalledWeatherDefault) _ = ApplyFreshInstallWeatherDefaultAsync(AppContext.BaseDirectory);
             if (!demo)
             {

@@ -257,6 +257,7 @@
   "所选文件没有受支持的 Codex 认证记录。": "The selected file has no supported Codex credentials. Select a Codex authentication JSON file.",
   "认证文件超过读取大小限制。": "The authentication file exceeds the supported size. Select the Codex authentication JSON file from CC Switch.",
   "额度监测": "Quota monitoring",
+  "代理与 TUN": "Proxy & TUN",
   "异常会话": "Session issues",
   "未找到可用的 Codex 注册启动入口，请从开始菜单启动 Codex。": "The registered Codex launch entry is unavailable. Start Codex from the Start menu.",
   "精简模式": "Compact mode",

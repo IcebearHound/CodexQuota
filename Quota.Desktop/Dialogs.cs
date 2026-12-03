@@ -71,12 +71,12 @@ public static class DialogLayout
         block.SetResourceReference(TextBlock.ForegroundProperty, muted ? "Muted" : "Text");
         return block;
     }
-    public static string? AskName(Window owner, string title, string value)
+    public static string? AskName(Window owner, string title, string value, int maxLength = 40)
     {
         var dialog = Create(owner, title);
         var root = new StackPanel { Margin = new Thickness(24, 10, 24, 24) }; Frame(dialog, root);
         root.Children.Add(Text(title, 20));
-        var input = new TextBox { Text = value, MaxLength = 40, Margin = new Thickness(0, 0, 0, 20) }; root.Children.Add(input);
+        var input = new TextBox { Text = value, MaxLength = maxLength, Margin = new Thickness(0, 0, 0, 20) }; root.Children.Add(input);
         var ok = new Button { Content = L.T("保存"), IsDefault = true, HorizontalAlignment = HorizontalAlignment.Right };
         ok.Click += (_, _) => { if (!string.IsNullOrWhiteSpace(input.Text)) dialog.DialogResult = true; };
         root.Children.Add(ok); dialog.Loaded += (_, _) => { input.Focus(); input.SelectAll(); };

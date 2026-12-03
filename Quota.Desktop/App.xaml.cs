@@ -58,6 +58,13 @@ public partial class App : System.Windows.Application
     }
     protected override async void OnStartup(StartupEventArgs e)
     {
+        if (e.Args is ["--codex-tun", "--data-dir", var tunProfile])
+        {
+            base.OnStartup(e);
+            ThemeService.ApplyAppearance("system", "monochrome", "solid");
+            await CodexTunEntry.LaunchAsync(this, tunProfile);
+            return;
+        }
         if (e.Args is ["--setup-ui", var engine, var existing])
         {
             // The bundle is already loaded; child processes should use the caller's normal cache.

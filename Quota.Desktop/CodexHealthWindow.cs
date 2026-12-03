@@ -21,7 +21,6 @@ internal sealed partial class CodexHealthWindow : Window
     private readonly CodexHealthWorkflow workflow;
     private readonly Func<CodexConnectionPreferences> readPreferences;
     private readonly Func<CodexConnectionPreferences, CodexConnectionPreferences, string?> savePreferences;
-    private readonly Action<Window, CodexProxy?>? openWebSocket;
     private readonly CancellationTokenSource lifetime;
     private readonly ScrollViewer scroll;
     private readonly StackPanel results = new();
@@ -32,7 +31,7 @@ internal sealed partial class CodexHealthWindow : Window
     private readonly TextBlock folderText = Copy("", 12, true);
     private readonly Border advanced;
     private readonly ProgressBar progress = new() { Maximum = 4, Height = 4, Visibility = Visibility.Collapsed };
-    private readonly Button scan, offline, webSocketTool, repair, undo, save, browse, clear;
+    private readonly Button scan, offline, repair, undo, save, browse, clear;
     private readonly TextBox address;
     private readonly Label addressLabel;
     private readonly Panel choices;
@@ -45,11 +44,10 @@ internal sealed partial class CodexHealthWindow : Window
 
     internal CodexHealthWindow(Window owner, bool demo, Func<CodexConnectionPreferences> readPreferences,
         Func<CodexConnectionPreferences, CodexConnectionPreferences, string?> savePreferences, CancellationToken token,
-        CodexHealthWorkflow? workflow = null, Action<Window, CodexProxy?>? openWebSocket = null)
+        CodexHealthWorkflow? workflow = null)
     {
         this.demo = demo; this.readPreferences = readPreferences; this.savePreferences = savePreferences;
         this.workflow = workflow ?? new();
-        this.openWebSocket = openWebSocket;
         var saved = readPreferences();
         mode = saved.Mode;
         lifetime = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -58,7 +56,7 @@ internal sealed partial class CodexHealthWindow : Window
         if (Owner is null) ShowInTaskbar = true;
         var body = new StackPanel { Margin = new Thickness(19, 15, 19, 8) };
         scroll = new ScrollViewer { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
-        body.Children.Add(BuildHero(out scan, out offline, out webSocketTool));
+        body.Children.Add(BuildHero(out scan, out offline));
         advanced = BuildOptions(saved, out choices, out addressLabel, out address, out save, out browse, out clear);
         body.Children.Add(advanced);
         body.Children.Add(results);
@@ -70,7 +68,7 @@ internal sealed partial class CodexHealthWindow : Window
         RefreshControls();
     }
 
-    private Border BuildHero(out Button start, out Button local, out Button webSocket)
+    private Border BuildHero(out Button start, out Button local)
     {
         var stack = new StackPanel();
         var top = new Grid();
@@ -94,8 +92,6 @@ internal sealed partial class CodexHealthWindow : Window
         start = ActionButton(L.F("开始扫描", "Start scan"), "activity", async () => await ScanAsync(offlineOnly: false), primary: true);
         local = ActionButton(L.F("仅检查本机", "Local checks only"), "monitor", async () => await ScanAsync(offlineOnly: true));
         actions.Children.Add(start); actions.Children.Add(local);
-        webSocket = ActionButton(L.F("WebSocket 代理", "WebSocket proxy"), "link-2", OpenWebSocketTool);
-        actions.Children.Add(webSocket);
         actions.Children.Add(ActionButton(L.F("扫描设置", "Scan settings"), "settings-2", ToggleOptions));
         stack.Children.Add(actions);
         stack.Children.Add(scanStatus);
@@ -105,13 +101,6 @@ internal sealed partial class CodexHealthWindow : Window
         var card = SettingsControls.Card(stack, 20);
         card.CornerRadius = new CornerRadius(15);
         return card;
-    }
-
-    private void OpenWebSocketTool()
-    {
-        if (busy || demo) return;
-        if (openWebSocket is { } open) open(this, Draft.Proxy);
-        else new CodexWebSocketWindow(this, Draft.Proxy, lifetime.Token).ShowDialog();
     }
 
     private Border BuildOptions(CodexConnectionPreferences saved, out Panel modes, out Label label, out TextBox input,
@@ -181,7 +170,7 @@ internal sealed partial class CodexHealthWindow : Window
         address.Visibility = addressLabel.Visibility = manual ? Visibility.Visible : Visibility.Collapsed;
         address.SetResourceReference(Control.BorderBrushProperty, valid || address.Text.Length == 0 ? "BorderBrush" : "Error");
         choices.IsEnabled = address.IsEnabled = !busy;
-        browse.IsEnabled = offline.IsEnabled = scan.IsEnabled = webSocketTool.IsEnabled = ready;
+        browse.IsEnabled = offline.IsEnabled = scan.IsEnabled = ready;
         clear.Visibility = folder is null ? Visibility.Collapsed : Visibility.Visible;
         clear.IsEnabled = ready;
         save.IsEnabled = ready && valid && DraftEdited;
@@ -224,13 +213,6 @@ internal sealed partial class CodexHealthWindow : Window
         if (busy) return;
         advanced.Visibility = advanced.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
         if (advanced.Visibility == Visibility.Visible) advanced.BringIntoView();
-    }
-
-    internal void OpenScanSettings()
-    {
-        if (busy) return;
-        if (advanced.Visibility != Visibility.Visible) ToggleOptions();
-        else advanced.BringIntoView();
     }
 
     private void SaveDraft()

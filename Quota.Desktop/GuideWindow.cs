@@ -373,28 +373,10 @@ public sealed class GuideWindow : Window
         body.Children.Add(SettingsControls.Card(new WebSocketReconnectPreview(), 14));
         body.Children.Add(Text(L.F("绕过代理时，Codex 可能重试五次才回退到 HTTPS，远程控制则可能无法连接。独立 TUN 让这些连接走现有代理。",
             "Five failed retries can push chat back to HTTPS, but remote control may not connect. The independent tunnel sends these connections through your proxy."), 13, true, 12));
-        var controls = new StackPanel();
-        var title = L.F("打开 CodexQuota 时启动 WebSocket 代理", "Start WebSocket proxy when opening CodexQuota");
-        var toggle = SettingsControls.CreateToggle(title, "wifi", main.GuideSettings.WebSocketTunnelAutoStart,
-            L.F("默认开启。先配置 sing-box 和代理；Windows 启动 TUN 时仍会请求管理员授权。",
-                "On by default. Set up sing-box and a proxy first. Windows still asks for administrator approval."));
-        var changing = false;
-        void Change(bool enabled)
-        {
-            if (changing || main.SetWebSocketAutoStart(enabled)) return;
-            changing = true;
-            toggle.IsChecked = !enabled;
-            changing = false;
-        }
-        toggle.Checked += (_, _) => Change(true);
-        toggle.Unchecked += (_, _) => Change(false);
-        controls.Children.Add(toggle);
-        var actions = new WrapPanel { Margin = new Thickness(0, 10, 0, 0) };
-        var configure = SettingsControls.Action(L.F("配置并启动", "Set up and start"), "zap", () => main.ConfigureWebSocketFromGuide(this), primary: true);
-        var address = SettingsControls.Action(L.F("设置代理地址", "Set proxy address"), "settings-2", main.EditWebSocketProxyFromGuide);
-        configure.IsEnabled = address.IsEnabled = !main.GuideDemo;
-        actions.Children.Add(configure); actions.Children.Add(address); controls.Children.Add(actions);
-        body.Children.Add(SettingsControls.Card(controls, 14));
+        body.Children.Add(SettingsControls.ConnectionCard("wifi", L.F("打开代理与 TUN 设置", "Open Proxy & TUN settings"),
+            L.F("从检测到的代理中选择，然后一键开启 TUN。sing-box 由 CodexQuota 安装。",
+                "Choose a detected proxy and start TUN. CodexQuota installs sing-box for you."),
+            main.ShowTunSettings));
     }
 
     private void Heading(string title, string description)

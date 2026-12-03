@@ -20,7 +20,8 @@ internal static class CodexHealthSmoke
         var preferences = Application.Current.Windows.OfType<Window>().Single(window => window.Title == "Settings");
         Click(Button(preferences, "Proxy & workspace"));
         var demoWindow = Application.Current.Windows.OfType<CodexHealthWindow>().Single();
-        Check(!Button(demoWindow, "Start scan").IsEnabled && !Button(demoWindow, "WebSocket proxy").IsEnabled, "Demo does not probe the network.");
+        Check(!Button(demoWindow, "Start scan").IsEnabled && !Descendants<Button>(demoWindow).Any(button =>
+            AutomationProperties.GetName(button) == "WebSocket proxy"), "TUN configuration is separate from the diagnostics window.");
         demoWindow.Close(); preferences.Close();
 
         var previewIndex = Array.IndexOf(args, "--preview-dir");
@@ -69,10 +70,6 @@ internal static class CodexHealthSmoke
             var window = Open();
             window.Show();
             await Settle(window);
-            var launchTool = CloseOpenedWebSocketTool();
-            Click(Button(window, "WebSocket proxy"));
-            await launchTool;
-            await CheckWebSocketTool(window);
             Check(!Button(window, "Repair automatically").IsEnabled, "No repair is available before scanning.");
             await Capture(window, "health-ready-en");
             Click(Button(window, "Scan settings"));
@@ -123,43 +120,6 @@ internal static class CodexHealthSmoke
             if (output is null) return;
             await Task.Delay(220, deadline.Token); await Settle(window);
             ProductScreenshotSmoke.Capture(window, output, file + ".png");
-        }
-
-        async Task CloseOpenedWebSocketTool()
-        {
-            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
-            Application.Current.Windows.OfType<CodexWebSocketWindow>().Single().Close();
-        }
-
-        async Task CheckWebSocketTool(Window owner)
-        {
-            CodexProxy? checkedRoute = null;
-            var tunUp = false;
-            var tool = new CodexWebSocketWindow(owner, initial.Proxy, deadline.Token, async (route, token) =>
-            {
-                checkedRoute = route;
-                await Task.Delay(90, token);
-                return
-                [
-                    new(CodexWebSocketTarget.Responses, CodexWebSocketOutcome.SignInRequired, 401),
-                    new(CodexWebSocketTarget.CloudTasks, CodexWebSocketOutcome.Upgraded, 101),
-                    new(CodexWebSocketTarget.RemoteControl, CodexWebSocketOutcome.Timeout)
-                ];
-            }, () => tunUp);
-            tool.Show(); await Settle(tool);
-            Click(Button(tool, "Recheck with TUN on"));
-            Check(checkedRoute is null && HasText(tool, "adapter is not up"), "No direct probe is sent when the tunnel adapter is down.");
-            Click(Button(tool, "Test proxy"));
-            Check(!Button(tool, "Start independent TUN").IsEnabled, "The tool keeps route actions stable during diagnosis.");
-            await WaitFor(() => HasText(tool, "Connection timed out"));
-            Check(checkedRoute == initial.Proxy && HasText(tool, "HTTP 401") && HasText(tool, "WebSocket upgraded"), "Distinguish reachability, upgrade, and failure.");
-            await Capture(tool, "health-websocket-en");
-            tunUp = true;
-            Click(Button(tool, "Recheck with TUN on"));
-            await WaitFor(() => HasText(tool, "codex-quota-proxy"));
-            Check(checkedRoute?.Mode == CodexProxyMode.Direct, "TUN recheck disables the application proxy.");
-            tool.Close();
-            Console.WriteLine("PASS WebSocket UI: proxy probe, distinct results, and adapter-gated TUN recheck");
         }
 
         async Task CheckIpv6()

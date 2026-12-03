@@ -212,12 +212,6 @@ internal static class GuideSmoke
             await Task.Delay(180);
             Capture(guide, args[output + 1], "guide-websocket-retry.png");
         }
-        var toggle = Descendants<CheckBox>(guide).Single();
-        Check(toggle.IsChecked == true && store.LoadSettings().WebSocketTunnelExecutable is null, "On by default, but setup is required.");
-        toggle.IsChecked = false;
-        Check(!store.LoadSettings().WebSocketTunnelAutoStart, "Opt-out persists from the guide.");
-        toggle.IsChecked = true;
-        Check(store.LoadSettings().WebSocketTunnelAutoStart, "The guide restores automatic startup.");
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(7));
         if (SystemParameters.ClientAreaAnimation)
         {
@@ -239,7 +233,73 @@ internal static class GuideSmoke
             await Settle(guide);
             Capture(guide, args[output + 1], "guide-websocket-connected-en.png");
         }
-        Console.WriteLine("PASS WebSocket guide: separate chapter, Wi-Fi retry animation, HTTPS fallback, proxy success, and persisted default");
+        Descendants<Button>(guide).Single(button => AutomationProperties.GetName(button) == "Open Proxy & TUN settings")
+            .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        var dialog = Application.Current.Windows.OfType<Window>().Single(window => window.Title == "Settings");
+        await Settle(dialog);
+        RadioButton[] ProxyList() => Descendants<RadioButton>(dialog).Where(button => button.GroupName == "tun-proxies").ToArray();
+        Button ByName(string caption) => Descendants<Button>(dialog).Single(button => AutomationProperties.GetName(button) == caption);
+        var proxies = ProxyList();
+        Check(proxies.Length == 2 && proxies.All(button => button.IsChecked != true) && !ByName("Start TUN").IsEnabled, "Multiple proxies require explicit selection.");
+        proxies[1].IsChecked = true;
+        Check(ByName("Start TUN").IsEnabled, "One-click TUN is ready after choosing a proxy.");
+        ByName("Start TUN").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Settle(dialog);
+        Check(Descendants<TextBlock>(dialog).Any(text => text.Text == "Preview: TUN is ready."), "The settings page reports the one-click result.");
+        var toggle = Descendants<CheckBox>(dialog).Single(box => AutomationProperties.GetName(box) == "Launch Codex through TUN by default");
+        Check(toggle.IsEnabled && toggle.IsChecked == false, "Shortcut changes require enabling the default option.");
+        if (output >= 0) Capture(dialog, args[output + 1], "settings-tun-en.png");
+        main.GuideSettings.WebSocketTunnelExecutable = Path.Combine(store.Root, "legacy", "sing-box.exe");
+        Descendants<RadioButton>(dialog).Single(button => AutomationProperties.GetName(button) == "General").IsChecked = true;
+        Descendants<RadioButton>(dialog).Single(button => AutomationProperties.GetName(button) == "Proxy & TUN").IsChecked = true;
+        await Settle(dialog);
+        var legacy = Descendants<CheckBox>(dialog).Single(box => AutomationProperties.GetName(box) == "Keep legacy TUN auto-start");
+        Check(legacy.IsChecked == true, "Existing TUN setup retains its auto-start setting.");
+        legacy.IsChecked = false;
+        Check(!store.LoadSettings().WebSocketTunnelAutoStart, "Legacy auto-start can be disabled from the new settings tab.");
+        CheckTunLinks(store.Root);
+        Console.WriteLine("PASS WebSocket guide animation and independent TUN settings with proxy selection and guarded launch");
+    }
+
+    private static void CheckTunLinks(string dataRoot)
+    {
+        var top = Directory.CreateDirectory(Path.Combine(dataRoot, "tun-links")).FullName;
+        var desktop = Directory.CreateDirectory(Path.Combine(top, "Desktop")).FullName;
+        var programs = Directory.CreateDirectory(Path.Combine(top, "Start")).FullName;
+        var taskbar = Directory.CreateDirectory(Path.Combine(top, "Taskbar")).FullName;
+        var app = Path.Combine(top, "CodexQuota.exe");
+        var codex = Path.Combine(top, "ChatGPT.exe");
+        File.WriteAllText(app, "test"); File.WriteAllText(codex, "test");
+        var existing = Path.Combine(taskbar, "Codex.lnk");
+        var custom = Path.Combine(programs, "Custom Codex.lnk");
+        dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell", true)!)!;
+        try
+        {
+            void Create(string path, string arguments)
+            {
+                dynamic link = shell.CreateShortcut(path);
+                try { link.TargetPath = codex; link.Arguments = arguments; link.Save(); }
+                finally { System.Runtime.InteropServices.Marshal.FinalReleaseComObject(link); }
+            }
+            Create(existing, "");
+            Create(custom, "--some-custom-context");
+            var original = File.ReadAllBytes(existing);
+            var untouched = File.ReadAllBytes(custom);
+            var folders = new[] { desktop, programs, taskbar };
+            Check(CodexTunShortcuts.Apply(top, app, codex, "OpenAI.Codex_2p2nqsd0c76g0!App", folders) == 3, "Replace an editable taskbar shortcut and add two entry points.");
+            dynamic updated = shell.CreateShortcut(existing);
+            try
+            {
+                Check(string.Equals((string)updated.TargetPath, app, StringComparison.OrdinalIgnoreCase)
+                    && (string)updated.Arguments == CodexTunShortcuts.Arguments(top), "Managed shortcuts invoke the TUN launcher.");
+            }
+            finally { System.Runtime.InteropServices.Marshal.FinalReleaseComObject(updated); }
+            Check(File.ReadAllBytes(custom).SequenceEqual(untouched), "An unrelated launch context is not modified.");
+            Check(CodexTunShortcuts.Restore(top, folders) == 3
+                && File.ReadAllBytes(existing).SequenceEqual(original)
+                && !File.Exists(Path.Combine(desktop, CodexTunShortcuts.LinkName)), "Disabling restores originals and removes generated links.");
+        }
+        finally { System.Runtime.InteropServices.Marshal.FinalReleaseComObject(shell); }
     }
 
     private static async Task CheckMonitoring(GuideWindow guide, MainWindow main, AccountStore store, string[] args)
