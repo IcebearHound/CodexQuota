@@ -68,7 +68,7 @@ When Codex Quota restarts the desktop app, it reopens the most recently running 
 
 ### Start the weekly window after quota recovers
 
-Enable **Start the weekly window after quota recovers** under **Settings → Quota monitoring**. It is off by default. When live readings confirm that the same account's weekly window has renewed and its quota is full, Codex Quota sends one short greeting prompt in a temporary chat on that account. This uses a small amount of quota without switching your sign-in or using any existing chat. A single full-quota reading, a new banked reset card, or a five-hour refresh cannot trigger it.
+Enable **Start the weekly window after quota recovers** under **Settings → Accounts** or **Settings → Quota monitoring**. Both pages control the same setting, which is off by default. When live readings confirm that the same account's weekly window has renewed and its quota is full, Codex Quota sends one short greeting prompt in a temporary chat on that account. This uses a small amount of quota without switching your sign-in or using any existing chat. A single full-quota reading, a new banked reset card, or a five-hour refresh cannot trigger it.
 
 ### Promotional resets and frenzy mode
 

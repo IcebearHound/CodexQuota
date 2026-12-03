@@ -29,23 +29,28 @@ internal static class WeeklyCycleSmoke
         var messages = Path.Combine(home, ".quota-test-weekly-prompts");
         Check(!File.Exists(messages), "Opening with a baseline must not send a prompt");
         type.GetMethod("SetGuideLanguage", flags)!.Invoke(main, ["zh-CN"]);
-        type.GetMethod("ShowSettingsPage", flags)!.Invoke(main, ["额度监测"]);
+        type.GetMethod("ShowSettingsPage", flags)!.Invoke(main, ["账号"]);
         var dialog = (Window)type.GetField("settingsWindow", flags)!.GetValue(main)!;
         dialog.Width = 560;
         dialog.Height = 700;
         await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
         dialog.UpdateLayout();
-        var toggle = FindToggle(dialog);
-        Check(toggle.IsVisible && toggle.IsChecked == false && !store.LoadSettings().AutoStartWeeklyCycle,
-            "The control is visible and defaults off");
-        toggle.IsChecked = true;
-        Check(store.LoadSettings().AutoStartWeeklyCycle, "The control saves the chosen state");
+        var accountToggle = FindToggle(dialog);
+        Check(accountToggle.IsVisible && accountToggle.IsChecked == false && !store.LoadSettings().AutoStartWeeklyCycle,
+            "The Accounts toggle is visible and defaults off");
+        accountToggle.IsChecked = true;
+        Check(store.LoadSettings().AutoStartWeeklyCycle, "The Accounts toggle saves the shared setting");
         var capture = Array.IndexOf(args, "--preview-dir");
         if (capture >= 0)
         {
             Directory.CreateDirectory(args[capture + 1]);
-            ProductScreenshotSmoke.Capture(dialog, args[capture + 1], "weekly-cycle-settings.png");
+            ProductScreenshotSmoke.Capture(dialog, args[capture + 1], "weekly-cycle-accounts.png");
         }
+        await SelectPage("额度监测");
+        var monitoringToggle = FindToggle(dialog);
+        Check(monitoringToggle.IsVisible && monitoringToggle.IsChecked == true,
+            "Quota monitoring reflects the opt-in from Accounts");
+        if (capture >= 0) ProductScreenshotSmoke.Capture(dialog, args[capture + 1], "weekly-cycle-settings.png");
 
         SetQuota(home, 0, DateTimeOffset.UtcNow.AddDays(7));
         await main.RefreshFromWidgetAsync();
@@ -58,10 +63,19 @@ internal static class WeeklyCycleSmoke
         SetQuota(home, 0, DateTimeOffset.UtcNow.AddDays(7));
         await main.RefreshFromWidgetAsync();
         Check(File.ReadAllLines(messages).Length == 1, "Repeated readings do not send again");
-        toggle.IsChecked = false;
-        Check(!store.LoadSettings().AutoStartWeeklyCycle, "The control can be turned back off");
+        monitoringToggle.IsChecked = false;
+        Check(!store.LoadSettings().AutoStartWeeklyCycle, "The Quota monitoring toggle turns off the shared setting");
+        await SelectPage("账号");
+        Check(FindToggle(dialog).IsChecked == false, "Accounts reflects the opt-out from Quota monitoring");
         dialog.Close();
-        Console.WriteLine("PASS weekly quota recovery starts one ephemeral greeting via polling and persists the opt-in");
+        Console.WriteLine("PASS Accounts and Quota monitoring share one weekly quota setting; polling sends one temporary greeting");
+
+        async Task SelectPage(string page)
+        {
+            Controls<RadioButton>(dialog).Single(tab => tab.GroupName == "settings-pages" && Equals(tab.Tag, page)).IsChecked = true;
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+            dialog.UpdateLayout();
+        }
     }
 
     private static void SetQuota(string home, int used, DateTimeOffset end)
@@ -71,14 +85,13 @@ internal static class WeeklyCycleSmoke
     }
 
     private static CheckBox FindToggle(DependencyObject root)
+        => Controls<CheckBox>(root).Single(box => AutomationProperties.GetName(box) == "周额度恢复后自动开始计时");
+
+    private static IEnumerable<T> Controls<T>(DependencyObject root) where T : DependencyObject
     {
-        IEnumerable<CheckBox> Controls(DependencyObject item)
-        {
-            if (item is CheckBox box) yield return box;
-            for (var i = 0; i < VisualTreeHelper.GetChildrenCount(item); i++)
-                foreach (var child in Controls(VisualTreeHelper.GetChild(item, i))) yield return child;
-        }
-        return Controls(root).Single(box => AutomationProperties.GetName(box) == "周额度恢复后自动开始计时");
+        if (root is T control) yield return control;
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+            foreach (var child in Controls<T>(VisualTreeHelper.GetChild(root, i))) yield return child;
     }
 
     private static void Check(bool condition, string message) { if (!condition) throw new InvalidOperationException(message); }

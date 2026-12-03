@@ -245,6 +245,7 @@ public partial class MainWindow
 
     private void BuildAccountSettings(Panel body)
     {
+        BuildWeeklyCycleOptions(body);
         var connections = SettingsControls.Section(body, L.F("连接账号", "Connect accounts"), "log-in");
         connections.Children.Add(SettingsControls.ConnectionCard("download", L.F("从 CC Switch 导入", "Import from CC Switch"), L.F("同步已有认证和原始名称，并保留手动编辑的名称。", "Sync existing credentials and original names, preserving your custom names."), async () => await SettingsConnectionAsync(true)));
         connections.Children.Add(SettingsControls.ConnectionCard("log-in", L.F("原生登录", "Sign in with Codex"), L.F("通过官方浏览器页面登录，为每个账号独立保存认证。", "Sign in through the official browser flow. Each account has its own credentials."), async () => await SettingsConnectionAsync(false)));
