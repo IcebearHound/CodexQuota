@@ -6,7 +6,7 @@ public sealed record UpdatePlan(string InstallRoot, string JobRoot, string Versi
     long ParentStartedUtcTicks, string Nonce, string[] RestartArguments);
 public sealed record UpdateBackup(string Path, bool Existed);
 public sealed record UpdateJournal(UpdateBackup[] Files);
-public sealed record UpdateResult(string Status, string Version, string? Error = null);
+public sealed record UpdateResult(string Status, string Version, string? Error = null, bool PermissionDenied = false);
 
 // All downloaded contents are staged before the UI exits. Only manifest-owned files
 // are replaced; account data and unknown user files never enter this transaction.
@@ -33,11 +33,16 @@ public static class UpdateInstaller
             if ((File.Exists(current) || Directory.Exists(current)) && (File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0)
                 throw new IOException("Updates cannot traverse a symbolic link or junction.");
     }
+    public static bool HasInstallationManifest(string root) =>
+        UpdateInstallAccess.Attributes(Path.Combine(root, "install-files.json")) is { } attributes
+        && (attributes & FileAttributes.Directory) == 0;
+
     public static UpdatePayload Validate(UpdatePlan plan)
     {
         ValidateLocation(plan);
         var version = System.Version.Parse(plan.Version);
-        if (!File.Exists(FileAt(plan.InstallRoot, "CodexQuota.exe"))) throw new IOException("The installed executable is missing.");
+        var executable = FileAt(plan.InstallRoot, "CodexQuota.exe");
+        if (UpdateInstallAccess.Attributes(executable) is null) throw new IOException("The installed executable is missing.");
         var stage = Path.Combine(plan.JobRoot, "stage"); EnsurePhysical(stage);
         var manifest = UpdatePackage.ReadManifest(File.ReadAllText(Path.Combine(stage, "install-files.json")), version);
         var installed = ReadInstalled(plan.InstallRoot);
@@ -45,12 +50,21 @@ public static class UpdateInstaller
         {
             if (!File.Exists(FileAt(stage, file))) throw new InvalidDataException("Incomplete staged update.");
             var target = FileAt(plan.InstallRoot, file);
-            if (File.Exists(target) && !installed.Files.Contains(file, StringComparer.OrdinalIgnoreCase))
+            if (UpdateInstallAccess.Attributes(target) is not null && !installed.Files.Contains(file, StringComparer.OrdinalIgnoreCase))
                 throw new IOException("A new payload file conflicts with an unowned user file: " + file);
         }
+        foreach (var file in installed.Files.Union(manifest.Files, StringComparer.OrdinalIgnoreCase))
+        {
+            var target = FileAt(plan.InstallRoot, file);
+            if (UpdateInstallAccess.Attributes(target) is { } attributes) UpdateInstallAccess.CheckFile(target, attributes);
+            if (manifest.Files.Contains(file, StringComparer.OrdinalIgnoreCase))
+                UpdateInstallAccess.CheckDestination(Path.GetDirectoryName(target)!);
+        }
         var probe = Path.Combine(plan.InstallRoot, ".codexquota-write-test-" + plan.Nonce);
-        using (new FileStream(probe, FileMode.CreateNew, FileAccess.Write, FileShare.None)) { }
-        File.Delete(probe);
+        UpdateInstallAccess.At(probe, () =>
+        {
+            using var stream = new FileStream(probe, FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096, FileOptions.DeleteOnClose);
+        });
         return manifest;
     }
     private static void ValidateLocation(UpdatePlan plan)
@@ -69,7 +83,7 @@ public static class UpdateInstaller
         var manifest = Validate(plan);
         for (var retry = 0; ; retry++)
         {
-            try { using (new FileStream(FileAt(plan.InstallRoot, "CodexQuota.exe"), FileMode.Open, FileAccess.ReadWrite, FileShare.None)) { } break; }
+            try { CheckExecutableUnlocked(plan); break; }
             catch (IOException error) when ((error.HResult & 0xffff) is 32 or 33 && retry < 49) { await Task.Delay(100); }
         }
         var old = ReadInstalled(plan.InstallRoot);
@@ -89,21 +103,23 @@ public static class UpdateInstaller
         {
             foreach (var file in manifest.Files)
                 Replace(FileAt(Path.Combine(plan.JobRoot, "stage"), file), FileAt(plan.InstallRoot, file));
-            foreach (var file in old.Files.Except(manifest.Files, StringComparer.OrdinalIgnoreCase)) File.Delete(FileAt(plan.InstallRoot, file));
+            foreach (var file in old.Files.Except(manifest.Files, StringComparer.OrdinalIgnoreCase)) DeleteInstalledFile(FileAt(plan.InstallRoot, file));
             if (!await acceptCandidate()) throw new IOException("The new version did not pass its startup health check.");
             result = new("success", plan.Version);
         }
         catch (Exception error)
         {
-            try { Restore(plan); result = new("rolled-back", plan.Version, error.Message); }
-            catch (Exception recovery) { result = new("recovery-needed", plan.Version, error.Message + " / Rollback: " + recovery.Message); }
+            try { Restore(plan); result = new("rolled-back", plan.Version, error.Message, error is UpdateInstallAccessException); }
+            catch (Exception recovery)
+            { result = new("recovery-needed", plan.Version, error.Message + " / Rollback: " + recovery.Message, recovery is UpdateInstallAccessException); }
         }
         Write(Path.Combine(plan.JobRoot, "result.json"), result);
         return result;
     }
     private static UpdatePayload ReadInstalled(string root)
     {
-        var json = File.ReadAllText(FileAt(root, "install-files.json"));
+        var path = FileAt(root, "install-files.json");
+        var json = UpdateInstallAccess.At(path, () => File.ReadAllText(path));
         var old = JsonSerializer.Deserialize<UpdatePayload>(json) ?? throw new InvalidDataException("Missing installed manifest.");
         if (!System.Version.TryParse(old.Version, out var version)) throw new InvalidDataException("Invalid installed version.");
         return UpdatePackage.ReadManifest(json, version);
@@ -115,8 +131,16 @@ public static class UpdateInstaller
         {
             var target = FileAt(plan.InstallRoot, entry.Path);
             if (entry.Existed) Replace(FileAt(Path.Combine(plan.JobRoot, "backup"), entry.Path), target);
-            else File.Delete(target);
+            else DeleteInstalledFile(target);
         }
+    }
+
+    public static void CheckExecutableUnlocked(UpdatePlan plan, bool allowMissing = false)
+    {
+        var path = FileAt(plan.InstallRoot, "CodexQuota.exe");
+        if (allowMissing && UpdateInstallAccess.Attributes(path) is null) return;
+        EnsureReplaceable(path);
+        using var handle = UpdateInstallAccess.At(path, () => File.OpenHandle(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None));
     }
     internal static UpdateJournal ReadBackup(UpdatePlan plan)
     {
@@ -136,9 +160,29 @@ public static class UpdateInstaller
     }
     private static void Replace(string source, string destination)
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+        var directory = Path.GetDirectoryName(destination)!;
+        UpdateInstallAccess.At(directory, () => Directory.CreateDirectory(directory));
         var temporary = destination + "." + Guid.NewGuid().ToString("N") + ".update";
-        try { File.Copy(source, temporary, false); File.Move(temporary, destination, true); }
-        finally { if (File.Exists(temporary)) File.Delete(temporary); }
+        try
+        {
+            using var input = File.OpenRead(source);
+            UpdateInstallAccess.At(temporary, () => File.Copy(source, temporary, false));
+            EnsureReplaceable(destination);
+            UpdateInstallAccess.At(destination, () => File.Move(temporary, destination, true));
+        }
+        finally { if (File.Exists(temporary)) DeleteInstalledFile(temporary); }
+    }
+
+    private static void DeleteInstalledFile(string path)
+    {
+        EnsureReplaceable(path);
+        UpdateInstallAccess.At(path, () => File.Delete(path));
+    }
+
+    private static void EnsureReplaceable(string path)
+    {
+        if (UpdateInstallAccess.Attributes(path) is { } attributes
+            && (attributes & (FileAttributes.ReadOnly | FileAttributes.Directory)) != 0)
+            throw new IOException("An installed file is read-only or is a directory: " + path);
     }
 }

@@ -9,6 +9,7 @@ namespace Quota.Desktop;
 
 internal static class UpdateRunner
 {
+    internal const int RecoveryPermissionDenied = 2;
     private static Semaphore OpenInstallationLock() => new(1, 1, @"Local\CodexQuota.Update.Install");
     internal static string JobsRoot => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CodexQuotaUpdater", "jobs");
     internal static string EventName(string nonce, string suffix) => @"Local\CodexQuota.Update." + nonce + "." + suffix;
@@ -31,8 +32,7 @@ internal static class UpdateRunner
             if (recover)
             {
                 // Windows refuses the exclusive write probe if the application is still running.
-                var executable = UpdateInstaller.FileAt(plan.InstallRoot, "CodexQuota.exe");
-                if (File.Exists(executable)) { using (new FileStream(executable, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) { } }
+                UpdateInstaller.CheckExecutableUnlocked(plan, allowMissing: true);
                 UpdateInstaller.Restore(plan);
                 UpdateInstaller.Write(Path.Combine(plan.JobRoot, "result.json"), new UpdateResult("rolled-back", plan.Version, "Manual recovery."));
                 Start(plan, false); return 0;
@@ -44,7 +44,7 @@ internal static class UpdateRunner
                 || !Path.GetFullPath(parent.MainModule!.FileName).Equals(UpdateInstaller.FileAt(plan.InstallRoot, "CodexQuota.exe"), StringComparison.OrdinalIgnoreCase))
                 throw new IOException("The update parent process no longer matches.");
             using (var self = Process.GetCurrentProcess())
-                UpdateInstaller.Write(Path.Combine(plan.InstallRoot, UpdateMaintenance.Marker), new UpdateLease(self.Id, self.StartTime.ToUniversalTime().Ticks, plan.Nonce, plan.JobRoot));
+                UpdateMaintenance.WriteLease(plan.InstallRoot, new UpdateLease(self.Id, self.StartTime.ToUniversalTime().Ticks, plan.Nonce, plan.JobRoot));
             ownsLease = true;
             using (var ready = EventWaitHandle.OpenExisting(EventName(plan.Nonce, "Ready"))) ready.Set();
             using (var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30))) await parent.WaitForExitAsync(timeout.Token);
@@ -73,13 +73,15 @@ internal static class UpdateRunner
                 jobLock.Dispose();
                 UpdateCleanup.PruneJobs(JobsRoot, plan.JobRoot, plan.InstallRoot, plan.Version);
             }
-            return result.Status == "success" ? 0 : 1;
+            return result.Status switch { "success" => 0, "recovery-needed" when result.PermissionDenied => RecoveryPermissionDenied, _ => 1 };
         }
         catch (Exception error)
         {
             if (plan is not null && Directory.Exists(plan.JobRoot))
             {
-                try { UpdateInstaller.Write(Path.Combine(plan.JobRoot, "result.json"), new UpdateResult("failed", plan.Version, error.GetType().Name + ": " + error.Message)); }
+                var permissionDenied = error is UpdateInstallAccessException;
+                try { UpdateInstaller.Write(Path.Combine(plan.JobRoot, "result.json"), new UpdateResult(recover && permissionDenied ? "recovery-needed" : "failed",
+                    plan.Version, error.GetType().Name + ": " + error.Message, permissionDenied)); }
                 catch (Exception failure) when (failure is IOException or UnauthorizedAccessException) { }
                 if (parentExited && !File.Exists(Path.Combine(plan.JobRoot, "transaction.json")))
                 {
@@ -87,7 +89,7 @@ internal static class UpdateRunner
                     catch (Exception failure) when (failure is IOException or System.ComponentModel.Win32Exception) { }
                 }
             }
-            return 1;
+            return recover && error is UpdateInstallAccessException ? RecoveryPermissionDenied : 1;
         }
         finally { if (ownsLease && plan is not null) ReleaseLease(plan); if (acquired) installation.Release(); }
     }

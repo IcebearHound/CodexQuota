@@ -39,7 +39,7 @@ internal sealed class UpdatePromptWindow : Window
     }
 
     internal UpdatePromptWindow(Window owner, Version current, AppUpdate update, AppUpdateState state,
-        Func<Task> install, Action skip, Action neverRemind, Action cancel)
+        Func<Task> install, Action skip, Action neverRemind, Action cancel, Action openDownloads)
     {
         DialogLayout.Configure(this, owner, L.F("发现新版本", "Update available"), 476);
         ShowActivated = false;
@@ -106,11 +106,11 @@ internal sealed class UpdatePromptWindow : Window
         var neverButton = new Button { Content = L.F("永不提醒", "Never remind me"), Margin = new Thickness(0, 0, 8, 0) };
         neverButton.SetResourceReference(StyleProperty, "QuietButton");
         neverButton.Click += (_, _) => { if (ConfirmNeverRemind()) neverRemind(); };
-        VisibleWhen(neverButton, nameof(AppUpdateState.CanCheck));
+        VisibleWhen(neverButton, nameof(AppUpdateState.CanManageReminders));
         actions.Children.Add(neverButton);
         var skipButton = new Button { Content = L.F("跳过本次更新", "Skip this update"), Margin = new Thickness(0, 0, 8, 0) };
         skipButton.Click += (_, _) => { skip(); Close(); };
-        VisibleWhen(skipButton, nameof(AppUpdateState.CanCheck));
+        VisibleWhen(skipButton, nameof(AppUpdateState.CanManageReminders));
         actions.Children.Add(skipButton);
         var updateButton = new Button { Content = L.F("下载并更新", "Download and update"), FontWeight = FontWeights.SemiBold };
         updateButton.SetResourceReference(Control.BackgroundProperty, "SelectedFill");
@@ -119,6 +119,12 @@ internal sealed class UpdatePromptWindow : Window
         updateButton.Click += async (_, _) => await install();
         VisibleWhen(updateButton, nameof(AppUpdateState.CanInstall));
         actions.Children.Add(updateButton);
+        var downloadInstaller = new Button { Content = L.F("打开 GitHub 下载页", "Open GitHub downloads"), FontWeight = FontWeights.SemiBold };
+        downloadInstaller.SetResourceReference(Control.ForegroundProperty, "Accent");
+        downloadInstaller.SetResourceReference(Control.BorderBrushProperty, "Accent");
+        downloadInstaller.Click += (_, _) => openDownloads();
+        VisibleWhen(downloadInstaller, nameof(AppUpdateState.NeedsAdministrator));
+        actions.Children.Add(downloadInstaller);
         var cancelButton = new Button { Content = L.F("取消下载", "Cancel download") };
         cancelButton.Click += (_, _) => cancel();
         VisibleWhen(cancelButton, nameof(AppUpdateState.CanCancel));

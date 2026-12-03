@@ -1,6 +1,8 @@
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using Quota.Core;
 
 internal static class UpdateLifecycleSmoke
@@ -17,11 +19,13 @@ internal static class UpdateLifecycleSmoke
         Directory.CreateDirectory(directory);
         await Scenario(directory, previous, app, "success", false, true);
         await Scenario(directory, previous, app, "rollback", true, false);
+        await Scenario(directory, app, app, "permission-denied", false, false, denyInstallation: true);
         if (options.Count > 0) await Scenario(directory, previous, app, "health-failure", false, false, Path.GetFullPath(options[0]));
         Console.WriteLine("PASS real executable handoff, original-directory replacement, healthy restart, independent recovery and failed-launch rollback");
         return 0;
     }
-    private static async Task Scenario(string directory, string previous, string app, string name, bool broken, bool recover, string? healthFailure = null)
+    private static async Task Scenario(string directory, string previous, string app, string name, bool broken, bool recover, string? healthFailure = null,
+        bool denyInstallation = false)
     {
         var root = Path.Combine(directory, name, "install"); var job = Path.Combine(directory, name, "job"); var profile = Path.Combine(directory, name, "profile");
         Directory.CreateDirectory(root); Directory.CreateDirectory(Path.Combine(job, "stage"));
@@ -64,6 +68,33 @@ internal static class UpdateLifecycleSmoke
         using var ready = new EventWaitHandle(false, EventResetMode.ManualReset, Event(nonce, "Ready"));
         var helperStart = new ProcessStartInfo(Path.Combine(job, "Updater.exe")) { UseShellExecute = false, CreateNoWindow = true };
         helperStart.ArgumentList.Add("--apply-update"); helperStart.ArgumentList.Add(planPath);
+        if (denyInstallation)
+        {
+            var target = new DirectoryInfo(root);
+            using var identity = WindowsIdentity.GetCurrent();
+            var original = target.GetAccessControl();
+            var denied = target.GetAccessControl();
+            denied.AddAccessRule(new FileSystemAccessRule(identity.User!, FileSystemRights.CreateFiles, AccessControlType.Deny));
+            target.SetAccessControl(denied);
+            try
+            {
+                using var blocked = Process.Start(helperStart)!;
+                await blocked.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(25));
+                var refused = UpdateInstaller.Read<UpdateResult>(Path.Combine(job, "result.json"));
+                Check(blocked.ExitCode != 0 && refused.Status == "failed" && refused.PermissionDenied, "the helper persists a permission-specific result");
+                Check(!ready.WaitOne(0) && !parent.HasExited && !File.Exists(Path.Combine(root, UpdateMaintenance.Marker)),
+                    "a denied upgrade does not release the parent or publish a maintenance lease");
+                Check(File.ReadAllText(Path.Combine(root, "README.md")) == "old readme"
+                    && !File.Exists(Path.Combine(job, "transaction.json")), "a denied upgrade does not start replacing files");
+            }
+            finally
+            {
+                target.SetAccessControl(original);
+                if (!parent.HasExited) { parentStop.Set(); await parent.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(15)); }
+            }
+            Console.WriteLine("PASS external updater reports access denial without closing the running application");
+            return;
+        }
         using var helper = Process.Start(helperStart)!;
         Check(await Task.Run(() => ready.WaitOne(TimeSpan.FromSeconds(25))), "external updater validates and signals readiness");
         Check(UpdateMaintenance.BlocksStartup(root) && !UpdateMaintenance.BlocksStartup(root, nonce), "update lease prevents accidental old-app relaunch but permits the health candidate");

@@ -78,7 +78,13 @@ public partial class App : System.Windows.Application
         }
         if (e.Args.Length == 2 && e.Args[0] is "--apply-update" or "--recover-update")
         {
-            Shutdown(await System.Threading.Tasks.Task.Run(() => UpdateRunner.RunAsync(e.Args[1], e.Args[0] == "--recover-update"))); return;
+            var result = await System.Threading.Tasks.Task.Run(() => UpdateRunner.RunAsync(e.Args[1], e.Args[0] == "--recover-update"));
+            if (result == UpdateRunner.RecoveryPermissionDenied)
+            {
+                L.Apply(System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "zh" ? "zh-CN" : "en");
+                MessageBox.Show(AppUpdateState.RecoveryPermissionMessage, "Codex Quota", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+            Shutdown(result); return;
         }
         if (e.Args is ["--unregister-startup"] or ["--refresh-installed-startup"])
         {

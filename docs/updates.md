@@ -10,6 +10,8 @@
 
 在「设置 → 通用 → 版本与更新」仍可手动检查和更新，也可重新开启自动检查。
 
+如果 Windows 拒绝读写安装文件，更新弹窗和设置会提示权限不足，并提供「打开 GitHub 下载页」。下载安装程序后，按安装向导提示选择「以管理员身份重试」。便携版也可把新版完整 ZIP 解压到当前用户可写的目录。内置更新不会直接提权。
+
 自更新从 2.3 完整便携版开始支持。2.2 及旧 Win+W 包没有自更新入口，应手动下载当前正式版的完整便携包。2.3 起不再支持 Windows 内置小组件，更新不再进行 Appx/COM 扩展注册；任务栏小组件继续支持。
 
 GitHub API 限流时，更新器改从同一正式版的 `CodexQuota-update.json` 附件读取版本和校验信息。自动检查通过备用清单发现新版时，仍显示同样的更新弹窗；若附件没有更新摘要，可点击弹窗中的 GitHub 链接查看完整说明。手动检查遇到限流时，弹窗会提供「前往 GitHub」入口；备用清单确认有新版时，也可在「版本与更新」中安装。
@@ -25,7 +27,7 @@ GitHub API 限流时，更新器改从同一正式版的 `CodexQuota-update.json
 5. 启动新程序，等待界面加载确认，并检查两秒内未退出。失败时关闭此次启动的候选进程、恢复旧文件并重新启动旧版。维护租约阻止更新过程中误开旧程序，过期租约不会阻挡启动。
 6. 新版通过启动检查且回滚备份完整后，删除下载 ZIP、解压暂存和该安装目录的旧更新任务，只保留本次的独立回滚。新版后台清理不再使用的 CodexQuota .NET 解包缓存；使用中的文件会保留，后续启动可以重试清理。
 
-账号数据、设置和安装目录中的未知文件不参与覆盖或删除。受保护或不可写的安装目录需要手动升级，不会自动提权。校验或准备失败时正在运行的程序不退出。多个更新或恢复任务不能同时安装。
+账号数据、设置和安装目录中的未知文件不参与覆盖或删除。校验或准备失败（包括安装文件权限不足）时，正在运行的程序不退出。多个更新或恢复任务不能同时安装。
 
 ## 异常中断后的独立恢复
 
@@ -37,7 +39,7 @@ GitHub API 限流时，更新器改从同一正式版的 `CodexQuota-update.json
 ./Updater.exe --recover-update ./plan.json
 ```
 
-恢复器不依赖安装目录中的 EXE 完整，也不需要重新下载。若仍有程序占用文件，先退出该程序再恢复。每个安装目录只保留最近一次成功更新的完整回滚；未完成的新任务不会挤掉这份备份。
+恢复器不依赖安装目录中的 EXE 完整，也不需要重新下载。若仍有程序占用文件，先退出该程序再恢复；若 Windows 拒绝访问安装文件，请让管理员检查安装目录权限，再按恢复说明重试。每个安装目录只保留最近一次成功更新的完整回滚；未完成的新任务不会挤掉这份备份。
 
 ## 发布约定
 
@@ -62,6 +64,8 @@ dotnet run --project Quota.Presentation.Tests -c Release -- --update-lifecycle a
 ## English
 
 The app checks stable releases in the background the first time it opens each day. A tray-only launch can check for updates, but waits for an app window before showing the popup. The popup shows the version, a short changelog and the download size. **Download and update** starts the download, which you can cancel. **Skip this update** suppresses reminders for that version only. **Never remind me** warns that you could miss bug fixes and critical security updates; it turns off automatic checks only after you confirm. Use **Settings → General → Version and updates** to check manually or turn automatic checks back on.
+
+If Windows denies access to the installed files, the update popup and settings offer **Open GitHub downloads**. Download the Windows installer and choose **Retry as administrator** when prompted. For the portable version, you can extract the full ZIP into a writable folder instead. The in-app updater does not elevate.
 
 In-app updates are supported from the complete 2.3 portable build onward. Users of 2.2 and older Win+W packages should download the current stable portable ZIP manually. Windows Widgets Board support and Appx/COM registration are retired; the ordinary taskbar widget remains supported.
 

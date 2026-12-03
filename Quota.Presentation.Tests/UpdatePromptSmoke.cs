@@ -140,6 +140,12 @@ internal static class UpdatePromptSmoke
         setPhase.Invoke(state, ["downloading", null]); await Settle(prompt);
         Check(Action(prompt, "取消下载").IsVisible && Descendants<ProgressBar>(prompt).Single().IsVisible
             && !update.IsVisible && !skip.IsVisible && !never.IsVisible, "download progress and cancellation replace the decision actions");
+        updateState.Set(AppUpdateState.OutcomePhase(new("failed", next.Version.ToString(), PermissionDenied: true)));
+        await Settle(prompt);
+        Check(Action(prompt, "打开 GitHub 下载页").IsVisible && !update.IsVisible && !never.IsVisible
+            && Descendants<TextBlock>(prompt).Any(text => text.Text.Contains("以管理员身份重试")),
+            "a permission failure explains the administrator-assisted update and offers the official download");
+        Capture(prompt, "update-permission.png");
         setPhase.Invoke(state, ["available", null]); await Settle(prompt);
         Click(skip);
         Check(Prompt() is null && store.LoadSettings().SkippedUpdateVersion == next.Version.ToString(), "skip closes the prompt and persists its exact version");
@@ -206,6 +212,15 @@ internal static class UpdatePromptSmoke
         Check(!attempted && Prompt() is null, "Never remind suppresses automatic checks even on a later day");
         await Found(newerRelease, automatic: false);
         Check(SettingsAction(preferences, "Download and update").IsVisible && Prompt() is null, "manual checks can still expose an update");
+        updateState.Set(AppUpdateState.OutcomePhase(new("rolled-back", newerRelease.Version.ToString(), PermissionDenied: true)));
+        await Settle(preferences);
+        Check(SettingsAction(preferences, "Open GitHub downloads").IsVisible
+            && !SettingsAction(preferences, "Download and update").IsVisible
+            && Descendants<TextBlock>(preferences).Any(text => text.Text.Contains("Retry as administrator")),
+            "settings present the same permission-specific action in English");
+        Check(AppUpdateState.OutcomePhase(new("rolled-back", newerRelease.Version.ToString())) == "rolled-back"
+            && AppUpdateState.OutcomePhase(new("recovery-needed", newerRelease.Version.ToString(), PermissionDenied: true)) == "recovery-permission-required",
+            "permission recovery stays distinct from generic rollback");
         await Fetch(false, _ => Task.FromResult<AppUpdate?>(null));
         Check((string)state.GetType().GetField("Phase", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(state)! == "current",
             "manual checks still work with automatic checks disabled");

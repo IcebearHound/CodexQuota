@@ -1,6 +1,8 @@
 using System.IO.Compression;
 using System.Net;
+using System.Security.AccessControl;
 using System.Security.Cryptography;
+using System.Security.Principal;
 using System.Text;
 using System.Text.Json;
 using Quota.Core;
@@ -161,6 +163,42 @@ internal static class AppUpdateSmoke
             Check(result.Status == "success" && File.ReadAllText(Path.Combine(plan.InstallRoot, "settings.json")) == "private data");
             Check(!File.Exists(Path.Combine(plan.InstallRoot, "README.en.md")) && File.Exists(Path.Combine(plan.InstallRoot, "LICENSE.txt")));
             Check(File.ReadAllText(Path.Combine(plan.InstallRoot, "user-file.txt")) == "user file");
+        });
+        await test("an unwritable installation fails before backup or replacement", async () =>
+        {
+            if (!OperatingSystem.IsWindows()) return;
+            var plan = Plan(root, "denied-update-directory");
+            var directory = new DirectoryInfo(plan.InstallRoot);
+            using var identity = WindowsIdentity.GetCurrent();
+            var original = directory.GetAccessControl();
+            var denied = directory.GetAccessControl();
+            denied.AddAccessRule(new FileSystemAccessRule(identity.User!, FileSystemRights.CreateFiles, AccessControlType.Deny));
+            directory.SetAccessControl(denied);
+            try { await Throws<UpdateInstallAccessException>(() => UpdateInstaller.ApplyAsync(plan, () => Task.FromResult(true))); }
+            finally { directory.SetAccessControl(original); }
+            Check(!File.Exists(Path.Combine(plan.JobRoot, "transaction.json")) && !Directory.EnumerateFiles(plan.InstallRoot, ".codexquota-write-test-*").Any());
+            AssertRestored(plan);
+        });
+        await test("owned file access denial is distinct from a read-only attribute", async () =>
+        {
+            if (!OperatingSystem.IsWindows()) return;
+            var plan = Plan(root, "denied-update-file");
+            var file = new FileInfo(Path.Combine(plan.InstallRoot, "README.en.md"));
+            using var identity = WindowsIdentity.GetCurrent();
+            var original = file.GetAccessControl();
+            var denied = file.GetAccessControl();
+            denied.AddAccessRule(new FileSystemAccessRule(identity.User!, FileSystemRights.ReadData, AccessControlType.Deny));
+            file.SetAccessControl(denied);
+            try { await Throws<UpdateInstallAccessException>(() => UpdateInstaller.ApplyAsync(plan, () => Task.FromResult(true))); }
+            finally { file.SetAccessControl(original); }
+            file.IsReadOnly = true;
+            try
+            {
+                try { await UpdateInstaller.ApplyAsync(plan, () => Task.FromResult(true)); }
+                catch (IOException error) when (error is not UpdateInstallAccessException) { AssertRestored(plan); return; }
+                throw new InvalidOperationException("Expected a non-permission failure for a read-only file.");
+            }
+            finally { file.IsReadOnly = false; }
         });
         await test("failed candidate startup rolls back replaced added and removed payload files", async () =>
         {

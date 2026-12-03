@@ -23,7 +23,12 @@ internal sealed class AppUpdateState : Observable
     public bool CanCheck => !Busy;
     public bool CanInstall => Phase == "available";
     public bool CanCancel => Phase == "downloading";
-    public bool CanOpenRelease => Phase is "rate-limited" or "check-error" or "error";
+    public bool NeedsAdministrator => Phase == "permission-required";
+    public bool CanManageReminders => CanCheck && !NeedsAdministrator;
+    public bool CanOpenRelease => NeedsAdministrator || Phase is "rate-limited" or "check-error" or "error";
+    internal static string RecoveryPermissionMessage => L.F(
+        "当前权限无法恢复安装文件。请让管理员检查安装目录的权限，再按更新记录里的 RECOVERY.txt 恢复。",
+        "The current account cannot restore the installed files. Ask an administrator to check permissions on the installation folder, then follow RECOVERY.txt in the update history.");
     public string PromptMessage => CanInstall
         ? L.F("下载并校验后，应用会短暂重启；账号和设置将保留。", "After download and verification, the app will restart. Accounts and settings are kept.")
         : Message;
@@ -37,6 +42,10 @@ internal sealed class AppUpdateState : Observable
         "rate-limited" => L.F("GitHub 暂时限制更新检查。可以打开下载页，或稍后再试。", "GitHub is rate limiting update checks. Open the download page or try again later."),
         "check-error" => L.F("无法检查更新。请稍后重试，或打开 GitHub 下载页。", "Could not check for updates. Try again later or open the GitHub download page."),
         "error" => L.F("更新未完成，请查看更新记录后重试；校验失败不会关闭原程序。", "Update incomplete. Check update history before retrying; failed verification does not close the app."),
+        "permission-required" => L.F(
+            "当前权限无法读写安装文件。请在 GitHub 下载 Windows 安装程序，按提示以管理员身份重试。便携版也可解压到可写目录。",
+            "Your current permissions don’t allow access to the installed files. Download the Windows installer from GitHub and choose Retry as administrator when prompted. For the portable version, you can extract the ZIP into a writable folder instead."),
+        "recovery-permission-required" => RecoveryPermissionMessage,
         "failed" => L.F("更新未能完成，当前版本仍可使用；请查看更新记录。", "The update did not complete. The current version remains usable; check update history."),
         "rolled-back" => L.F("已恢复上一版本。详情请查看更新记录。", "The previous version was restored. See update history for details."),
         "recovery-needed" => L.F("更新未完成，请打开更新记录，按恢复说明处理。", "Update incomplete. Open update history and follow the recovery instructions."),
@@ -46,8 +55,10 @@ internal sealed class AppUpdateState : Observable
     internal void Set(string phase, string? version = null)
     {
         Phase = phase; if (version is not null) Version = version;
-        foreach (var name in new[] { nameof(Message), nameof(PromptMessage), nameof(Busy), nameof(CanCheck), nameof(CanInstall), nameof(CanCancel), nameof(CanOpenRelease) }) Raise(name);
+        foreach (var name in new[] { nameof(Message), nameof(PromptMessage), nameof(Busy), nameof(CanCheck), nameof(CanInstall), nameof(CanCancel), nameof(NeedsAdministrator), nameof(CanManageReminders), nameof(CanOpenRelease) }) Raise(name);
     }
+    internal static string OutcomePhase(UpdateResult result) => !result.PermissionDenied ? result.Status
+        : result.Status == "recovery-needed" ? "recovery-permission-required" : "permission-required";
 }
 
 public partial class MainWindow
@@ -90,7 +101,8 @@ public partial class MainWindow
             try
             {
                 var result = UpdateInstaller.Read<UpdateResult>(Path.Combine(job, "result.json"));
-                appUpdateState.Set(result.Status); if (result.Status != "success") ShowNotice(appUpdateState.Message);
+                appUpdateState.Set(AppUpdateState.OutcomePhase(result), result.Version);
+                if (result.Status != "success") ShowNotice(appUpdateState.Message);
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Text.Json.JsonException) { appUpdateState.Set("recovery-needed"); }
         }
@@ -195,6 +207,11 @@ public partial class MainWindow
         }
         finally { if (automatic) automaticUpdateCheck = null; }
         availableUpdate = update;
+        if (automatic && previousPhase == "permission-required" && update?.Version.ToString() == appUpdateState.Version)
+        {
+            appUpdateState.Set(previousPhase);
+            return;
+        }
         appUpdateState.Set(update is null ? "current" : "available", update?.Version.ToString());
         if (automatic && update is not null)
         {
@@ -225,7 +242,7 @@ public partial class MainWindow
                 async () => await InstallAppUpdateAsync(confirmed: true),
                 () => { settings.SkippedUpdateVersion = update!.Version.ToString(); SaveSettings(); },
                 () => { SetAutoCheckUpdates(false); QueueSettingsRender(); },
-                () => updateDownload?.Cancel());
+                () => updateDownload?.Cancel(), OpenUpdateDownloads);
         updatePrompt = prompt;
         void OwnerVisibilityChanged(object sender, DependencyPropertyChangedEventArgs args)
         {
@@ -250,10 +267,23 @@ public partial class MainWindow
         var owner = confirmed ? updatePrompt ?? AccountDialogOwner : AccountDialogOwner;
         var executable = Environment.ProcessPath!;
         var root = AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar);
-        if (!Path.GetFileName(executable).Equals("CodexQuota.exe", StringComparison.OrdinalIgnoreCase) || !File.Exists(Path.Combine(root, "install-files.json")))
+        try
         {
-            DialogLayout.Alert(owner, L.F("原地更新不可用", "In-place update unavailable"),
-                L.F("请使用 2.3 或之后版本的完整便携版目录。源码运行或旧版 Windows 小组件包不支持原地更新。", "Use the complete portable folder from version 2.3 or later. Source builds and old Windows Widgets packages do not support in-place updates.")); return;
+            if (!Path.GetFileName(executable).Equals("CodexQuota.exe", StringComparison.OrdinalIgnoreCase) || !UpdateInstaller.HasInstallationManifest(root))
+            {
+                DialogLayout.Alert(owner, L.F("原地更新不可用", "In-place update unavailable"),
+                    L.F("请使用 2.3 或之后版本的完整便携版目录。源码运行或旧版 Windows 小组件包不支持原地更新。", "Use the complete portable folder from version 2.3 or later. Source builds and old Windows Widgets packages do not support in-place updates.")); return;
+            }
+        }
+        catch (UpdateInstallAccessException)
+        {
+            appUpdateState.Set("permission-required", update.Version.ToString());
+            return;
+        }
+        catch (IOException)
+        {
+            appUpdateState.Set("error");
+            return;
         }
         if (UpdateWouldInterruptAccountChanges)
         {
@@ -292,7 +322,9 @@ public partial class MainWindow
             using var parent = Process.GetCurrentProcess();
             var plan = new UpdatePlan(root, job, update.Version.ToString(), parent.Id, parent.StartTime.ToUniversalTime().Ticks, Guid.NewGuid().ToString("N"), restart.ToArray());
             await Task.Run(() => { File.Copy(executable, Path.Combine(job, "Updater.exe")); UpdateInstaller.Write(Path.Combine(job, "plan.json"), plan); _ = UpdateInstaller.Validate(plan); });
-            File.WriteAllText(Path.Combine(job, "RECOVERY.txt"), "Exit CodexQuota before recovery. / 恢复前请退出 CodexQuota。\r\n& \"" + Path.Combine(job, "Updater.exe") + "\" --recover-update \"" + Path.Combine(job, "plan.json") + "\"\r\n");
+            File.WriteAllText(Path.Combine(job, "RECOVERY.txt"), "Exit CodexQuota before recovery. / 恢复前请退出 CodexQuota。\r\n& \"" + Path.Combine(job, "Updater.exe") + "\" --recover-update \"" + Path.Combine(job, "plan.json") + "\"\r\n"
+                + "If Windows denies access to the installed files, ask an administrator to check the installation folder permissions before you retry.\r\n"
+                + "如果 Windows 拒绝访问安装文件，请先让管理员检查安装目录的权限，再重试。\r\n");
             settings.LastUpdateJob = job; SaveSettings();
             using var ready = new EventWaitHandle(false, EventResetMode.ManualReset, UpdateRunner.EventName(plan.Nonce, "Ready"));
             var start = new ProcessStartInfo(Path.Combine(job, "Updater.exe")) { UseShellExecute = false, CreateNoWindow = true };
@@ -300,10 +332,24 @@ public partial class MainWindow
             using var helper = Process.Start(start) ?? throw new IOException("The updater did not start.");
             var readiness = Task.Run(() => ready.WaitOne(TimeSpan.FromSeconds(20)));
             await Task.WhenAny(readiness, helper.WaitForExitAsync());
-            if (!ready.WaitOne(0) || helper.HasExited) throw new IOException("The updater could not prepare the installation.");
+            if (!ready.WaitOne(0) || helper.HasExited)
+            {
+                if (helper.HasExited && ReadPermissionFailure(job, plan.Version) is { } result)
+                {
+                    appUpdateState.Set(AppUpdateState.OutcomePhase(result), result.Version);
+                    return;
+                }
+                throw new IOException("The updater could not prepare the installation.");
+            }
             Exit();
         }
         catch (OperationCanceledException) { if (!exiting) appUpdateState.Set("available"); }
+        catch (UpdateInstallAccessException error)
+        {
+            appUpdateState.Set("permission-required", update.Version.ToString());
+            try { UpdateInstaller.Write(Path.Combine(job, "result.json"), new UpdateResult("failed", update.Version.ToString(), error.Message, PermissionDenied: true)); }
+            catch (Exception failure) when (failure is IOException or UnauthorizedAccessException) { }
+        }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or HttpRequestException or System.Text.Json.JsonException or System.ComponentModel.Win32Exception or InvalidOperationException)
         {
             appUpdateState.Set("error");
@@ -314,6 +360,15 @@ public partial class MainWindow
             updateDownload?.Dispose(); updateDownload = null;
             if (!exiting) { IsEnabled = true; if (settingsWindow is { } preferences) preferences.IsEnabled = true; if (taskbarWidget is { } strip) strip.IsEnabled = true; if (guideWindow is { } guide) guide.IsEnabled = true; }
         }
+    }
+    private static UpdateResult? ReadPermissionFailure(string job, string version)
+    {
+        try
+        {
+            var result = UpdateInstaller.Read<UpdateResult>(Path.Combine(job, "result.json"));
+            return result.PermissionDenied && result.Version == version ? result : null;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Text.Json.JsonException) { return null; }
     }
     private bool UpdateWouldInterruptAccountChanges => loggingIn || switching || apiLoginWindow is not null || frenzyPausingWork;
 

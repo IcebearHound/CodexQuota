@@ -6,6 +6,13 @@ public sealed record UpdateLease(int ProcessId, long StartedUtcTicks, string Non
 public static class UpdateMaintenance
 {
     public const string Marker = ".codexquota-update.json";
+    public static void WriteLease(string installRoot, UpdateLease lease)
+    {
+        var path = Path.Combine(installRoot, Marker);
+        UpdateInstaller.EnsurePhysical(path);
+        UpdateInstallAccess.At(path, () => UpdateInstaller.Write(path, lease));
+    }
+
     public static bool BlocksStartup(string installRoot, string? healthNonce = null)
     {
         var path = Path.Combine(installRoot, Marker);
