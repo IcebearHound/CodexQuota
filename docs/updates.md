@@ -2,7 +2,7 @@
 
 ## 使用
 
-每天首次打开时在后台检查固定 GitHub 仓库 `IcebearHound/CodexQuota` 的较新正式版。托盘后台启动也会检查，发现新版时等到应用窗口打开再提示。弹窗上方显示版本、更新摘要和下载大小，下方有三个选项：
+每天首次打开时在后台检查固定 GitHub 仓库 `IcebearHound/CodexQuota` 的较新正式版。若已是最新版（包括通过备用清单确认），只更新设置中的状态，不弹窗。托盘后台启动也会检查，发现新版时等到应用窗口打开再提示。弹窗上方显示版本、更新摘要和下载大小，下方有三个选项：
 
 - **下载并更新**：开始下载，下载期间可取消；校验通过后应用会重启完成更新。
 - **跳过本次更新**：不再自动提醒这个版本，新版本仍会提醒。
@@ -65,7 +65,7 @@ dotnet run --project Quota.Presentation.Tests -c Release -- --update-lifecycle a
 
 ## English
 
-The app checks stable releases in the background the first time it opens each day. A tray-only launch can check for updates, but waits for an app window before showing the popup. The popup shows the version, a short changelog and the download size. **Download and update** starts the download, which you can cancel. **Skip this update** suppresses reminders for that version only. **Never remind me** warns that you could miss bug fixes and critical security updates; it turns off automatic checks only after you confirm. Use **Settings → General → Version and updates** to check manually or turn automatic checks back on.
+The app checks stable releases in the background the first time it opens each day. If you're up to date, it updates the status in settings without showing a popup, even when it uses the fallback feed. A tray-only launch can check for updates, but waits for an app window before showing the popup. The popup shows the version, a short changelog and the download size. **Download and update** starts the download, which you can cancel. **Skip this update** suppresses reminders for that version only. **Never remind me** warns that you could miss bug fixes and critical security updates; it turns off automatic checks only after you confirm. Use **Settings → General → Version and updates** to check manually or turn automatic checks back on.
 
 If Windows denies access to installed files, choose **Retry as administrator** in the update popup or settings. Windows asks for approval before anything closes. Canceling keeps the app and the verified ZIP, and retries reuse it while it still matches the release. Only the file replacement worker elevates; the app restarts as the original user. **Open GitHub downloads** remains available for manual updates.
 

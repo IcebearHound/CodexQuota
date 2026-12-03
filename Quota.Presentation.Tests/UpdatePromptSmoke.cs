@@ -263,11 +263,23 @@ internal static class UpdatePromptSmoke
         await Fetch(false, _ => Task.FromResult<AppUpdate?>(null));
         AutoToggle().IsChecked = true;
         Check(store.LoadSettings().AutoCheckUpdates, "re-enabling automatic checks saves the opt-in");
+        foreach (var rateLimited in new[] { false, true })
+        {
+            Tomorrow();
+            await Fetch(true, _ => Task.FromResult<AppUpdate?>(null), rateLimited);
+            await Settle(preferences);
+            Check(Prompt() is null && Descendants<TextBlock>(preferences).Any(text => text.Text == "You are running the latest stable release."),
+                $"an automatic up-to-date result only updates the settings status (API rate limited: {rateLimited})");
+        }
         Tomorrow();
         await Fetch(true, _ => throw new HttpRequestException("offline fixture"));
         Check(Prompt() is null && Equals(state.GetType().GetField("Phase", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(state), "current"),
             "an automatic network failure leaves the UI undisturbed");
         preferences.Close(); main.Hide(); Tomorrow();
+        await Fetch(true, _ => Task.FromResult<AppUpdate?>(null), rateLimited: true);
+        Check(Prompt() is null && Field("pendingRateLimitPrompt").GetValue(main) is false,
+            "an up-to-date fallback does not queue a reminder while the app is in the tray");
+        Tomorrow();
         await Fetch(true, _ => throw new UpdateRateLimitedException());
         Check(Prompt() is null && Field("pendingRateLimitPrompt").GetValue(main) is true,
             "background rate limiting queues the reminder without summoning a tray-only window");
@@ -278,7 +290,7 @@ internal static class UpdatePromptSmoke
         Check(limited.Owner == main && Action(limited, "前往 GitHub").IsVisible, "reopening the app shows the localized manual update action");
         if (preview >= 0) ProductScreenshotSmoke.Capture(limited, args[preview + 1], "update-rate-limited-zh.png");
         limited.Close();
-        Console.WriteLine("PASS update summary, install action, version skip, Never remind confirmation, daily opt-out, background deferral, and rate-limit reminders");
+        Console.WriteLine("PASS update summary, install action, version skip, Never remind confirmation, daily opt-out, silent automatic up-to-date checks, background deferral, and rate-limit reminders");
     }
 
     private static FieldInfo Field(string name) => typeof(MainWindow).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!;

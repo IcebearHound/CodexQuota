@@ -226,7 +226,7 @@ public partial class MainWindow
             pendingUpdatePrompt = update;
             TryShowUpdatePrompt();
         }
-        else if (wasRateLimited?.Invoke() == true) QueueRateLimitPrompt();
+        else if (!automatic && wasRateLimited?.Invoke() == true) QueueRateLimitPrompt();
     }
     private void QueueRateLimitPrompt()
     {
