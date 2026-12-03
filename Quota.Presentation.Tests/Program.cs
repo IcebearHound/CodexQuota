@@ -3,9 +3,9 @@ using Quota.Desktop;
 
 if (args.FirstOrDefault() == "--update-lifecycle") { Environment.ExitCode = await UpdateLifecycleSmoke.Run(args); return; }
 if (args.FirstOrDefault() == "--close-update-fixture") { await UpdateLifecycleSmoke.CloseFixture(args[1]); return; }
-if (args is ["--setup-ui", _, ""])
+if (args is ["--setup-ui", var setupEngine, ""])
 {
-    Environment.ExitCode = InstallerFlowSmoke.Run(); return;
+    Environment.ExitCode = InstallerFlowSmoke.Run(setupEngine); return;
 }
 
 if (args.FirstOrDefault() == "--external-parent") { ExternalHostSmoke.RunParent(); return; }

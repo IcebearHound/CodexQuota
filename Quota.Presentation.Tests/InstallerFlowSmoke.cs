@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO;
 using System.Reflection;
 using System.Security.AccessControl;
@@ -10,12 +11,13 @@ using Quota.Desktop;
 
 internal static class InstallerFlowSmoke
 {
-    public static int Run()
+    public static int Run(string engine)
     {
         var fixture = Path.GetFullPath(Environment.GetEnvironmentVariable("QUOTA_SETUP_TEST_ROOT") ?? throw new ArgumentException("Set an isolated setup fixture path."));
         var output = Path.GetFullPath(Environment.GetEnvironmentVariable("QUOTA_SETUP_TEST_PREVIEW") ?? throw new ArgumentException("Set a screenshot output folder."));
         if (Directory.Exists(fixture)) throw new IOException("Choose a fresh installer fixture directory.");
         Directory.CreateDirectory(fixture);
+        Directory.CreateDirectory(output);
         var result = 1;
         var thread = new Thread(() =>
         {
@@ -84,6 +86,8 @@ internal static class InstallerFlowSmoke
                     Check(File.Exists(Path.Combine(chosen, "install-files.json")) && File.Exists(Path.Combine(chosen, "CodexQuota.exe")), "custom UI installed the selected path via the silent backend");
                     Check(Find<CheckBox>("OpenGuide").IsChecked == true, "finish defaults to opening the guide");
                     ProductScreenshotSmoke.Capture(window, output, "setup-finish-light.png");
+                    if (Environment.GetEnvironmentVariable("QUOTA_SETUP_TEST_PREVIOUS") is { Length: > 0 } previous)
+                        await CheckUpgrade(window, engine, chosen, fixture, output, previous);
                     Find<CheckBox>("OpenGuide").IsChecked = false;
                     Click("ContinueButton");
                     Check(!window.IsVisible, "finishing closes the installer");
@@ -96,7 +100,79 @@ internal static class InstallerFlowSmoke
             app.Run();
         }) { IsBackground = true };
         thread.SetApartmentState(ApartmentState.STA); thread.Start();
-        return thread.Join(TimeSpan.FromSeconds(65)) ? result : 1;
+        return thread.Join(TimeSpan.FromSeconds(100)) ? result : 1;
+    }
+
+    private static async Task CheckUpgrade(Window owner, string engine, string installed, string fixture, string output, string previous)
+    {
+        var executable = Path.Combine(installed, "CodexQuota.exe");
+        var current = typeof(MainWindow).Assembly.GetName().Version!;
+        var old = FileVersionInfo.GetVersionInfo(previous);
+        var oldVersion = new Version(old.FileMajorPart, old.FileMinorPart, old.FileBuildPart, old.FilePrivatePart);
+        Check(oldVersion < current, "use an older CodexQuota release as the upgrade fixture");
+        // Leave the package's registry version untouched: detection must use the program actually installed.
+        File.Copy(previous, executable, overwrite: true);
+        var unknown = Path.Combine(installed, "user-file.txt"); File.WriteAllText(unknown, "keep this file");
+        var profile = new AccountStore(Path.Combine(fixture, "profile"));
+        Directory.CreateDirectory(profile.Root);
+        profile.SaveSettings(new() { CloseToTray = true, GuideVersion = 1, LayoutVersion = 4, TaskbarVersion = 1,
+            TaskbarWidgetEnabled = false, AutoCheckUpdates = false, LowQuotaThreshold = 12.5 });
+        var sentinel = Path.Combine(profile.Root, "account-sentinel.txt"); File.WriteAllText(sentinel, "keep account data");
+        var nonce = Guid.NewGuid().ToString("N");
+        using var stop = new EventWaitHandle(false, EventResetMode.ManualReset, UpdateRunner.EventName(nonce, "Stop"));
+        using var healthy = new EventWaitHandle(false, EventResetMode.ManualReset, UpdateRunner.EventName(nonce, "Health"));
+        var start = new ProcessStartInfo(executable) { UseShellExecute = false };
+        foreach (var arg in new[] { "--demo", "--background", "--data-dir", profile.Root, "--update-health", nonce }) start.ArgumentList.Add(arg);
+        using var oldApp = Process.Start(start) ?? throw new InvalidOperationException("Could not start the old fixture.");
+        try
+        {
+            Check(await Task.Run(() => healthy.WaitOne(TimeSpan.FromSeconds(20))), "the old executable reached its rendered UI");
+            oldApp.Refresh();
+            Check(!oldApp.HasExited && oldApp.MainWindowHandle == 0, "keep the previous copy running in the tray");
+
+            var upgrade = new InstallerWindow(engine, installed) { Owner = owner };
+            upgrade.Show();
+            T Find<T>(Window window, string name) where T : FrameworkElement => (T)window.FindName(name);
+            void Click(Window window, string name) => Find<Button>(window, name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+            var versions = Find<TextBlock>(upgrade, "VersionText").Text;
+            Check(Find<TextBox>(upgrade, "ParentBox").IsReadOnly && Find<TextBlock>(upgrade, "DestinationText").Text == installed,
+                "an existing installation retains its path");
+            Check(Equals(Find<Button>(upgrade, "ContinueButton").Content, "升级") && versions.Contains(oldVersion.ToString(3)) && versions.Contains(current.ToString(3)),
+                "the installer shows the running version and package version with an Upgrade action");
+            Check(!oldApp.HasExited, "opening the installer does not close the running copy before confirmation");
+            ProductScreenshotSmoke.Capture(upgrade, output, "setup-upgrade-light.png");
+            Click(upgrade, "ContinueButton");
+            await WaitFor(() => Find<Border>(upgrade, "ReadyCard").IsVisible, () => Find<TextBlock>(upgrade, "Feedback").Text);
+            Check(oldApp.HasExited && FileVersionInfo.GetVersionInfo(executable).ProductVersion == current.ToString(3),
+                "the old tray process closes automatically and the version changes on disk");
+            Check(File.ReadAllText(unknown) == "keep this file" && File.ReadAllText(sentinel) == "keep account data"
+                && profile.LoadSettings().LowQuotaThreshold == 12.5, "upgrading retains user files, accounts and settings");
+            Check(Equals(Find<CheckBox>(upgrade, "OpenGuide").Content, "启动 Codex Quota"), "launch after upgrading does not reopen onboarding");
+            Find<CheckBox>(upgrade, "OpenGuide").IsChecked = false;
+            Click(upgrade, "ContinueButton");
+
+            var reinstall = new InstallerWindow(engine, installed) { Owner = owner };
+            reinstall.Show();
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+            Check(Equals(Find<Button>(reinstall, "ContinueButton").Content, "覆盖安装"), "the same version offers to reinstall");
+            var readme = Path.Combine(installed, "README.md"); File.WriteAllText(readme, "stale managed file");
+            Click(reinstall, "ContinueButton");
+            await WaitFor(() => Find<Border>(reinstall, "ReadyCard").IsVisible, () => Find<TextBlock>(reinstall, "Feedback").Text);
+            Check(File.ReadAllText(readme) != "stale managed file" && File.ReadAllText(unknown) == "keep this file",
+                "same-version reinstall refreshes managed files without removing unrelated files");
+            Find<CheckBox>(reinstall, "OpenGuide").IsChecked = false;
+            Click(reinstall, "ContinueButton");
+            Console.WriteLine("PASS detecting the executable version, closing a tray-only previous version, in-place upgrade, and same-version overwrite");
+        }
+        finally
+        {
+            if (!oldApp.HasExited)
+            {
+                stop.Set();
+                await oldApp.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(10));
+            }
+        }
     }
 
     private static async Task WaitFor(Func<bool> predicate, Func<string>? details = null)

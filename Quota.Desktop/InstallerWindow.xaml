@@ -49,12 +49,13 @@
       <Border x:Name="PathCard" Style="{StaticResource InstallerCard}">
        <StackPanel>
         <TextBlock x:Name="ParentLabel" FontSize="12" FontWeight="SemiBold" Margin="0,0,0,8"/>
-        <DockPanel>
+        <DockPanel x:Name="ParentPicker">
          <Button x:Name="BrowseButton" DockPanel.Dock="Right" Click="Browse" Margin="8,0,0,0" MinWidth="72"/>
          <TextBox x:Name="ParentBox" TextChanged="ParentChanged" Padding="9,6" FontSize="13" VerticalContentAlignment="Center"/>
         </DockPanel>
         <TextBlock x:Name="DestinationLabel" FontSize="11" Foreground="{DynamicResource Muted}" Margin="0,15,0,3"/>
         <TextBlock x:Name="DestinationText" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"/>
+        <TextBlock x:Name="VersionText" FontSize="12" Foreground="{DynamicResource Muted}" Margin="0,8,0,0" TextWrapping="Wrap" Visibility="Collapsed"/>
        </StackPanel>
       </Border>
       <Border x:Name="ProgressCard" Style="{StaticResource InstallerCard}" Visibility="Collapsed">

@@ -33,7 +33,9 @@ PrivilegesRequiredOverridesAllowed=commandline
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0
-CloseApplications=no
+CloseApplications=yes
+CloseApplicationsFilter=CodexQuota.exe
+RestartApplications=no
 UninstallDisplayIcon={app}\CodexQuota.exe
 ; Do not carry forward per-user uninstall actions into an elevated uninstall.
 UninstallLogMode=overwrite
@@ -50,6 +52,8 @@ Name: "zh"; MessagesFile: "compiler:Languages\ChineseSimplified.isl"
 [CustomMessages]
 en.AppRunning=Quit Codex Quota from its tray menu, then try again.
 zh.AppRunning=请从托盘菜单退出 Codex Quota 后重试。
+en.AppStillInUse=Setup could not close Codex Quota. Quit it from the tray menu, then try again.
+zh.AppStillInUse=安装程序无法自动关闭 Codex Quota。请从托盘菜单退出后重试。
 en.StartFailed=Could not open the Codex Quota installer.
 zh.StartFailed=未能打开 Codex Quota 安装界面。
 en.AdminNeeded=The current account cannot write the installation files or update the system-wide installation. Retry with administrator rights or choose a writable folder.
@@ -63,7 +67,7 @@ zh.NewerVersionInstalled=此目录已安装更新版本的 Codex Quota。
 
 [Files]
 ; The same executable renders the branded frontend and is installed as the app.
-Source: "{#PayloadDir}\CodexQuota.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#PayloadDir}\CodexQuota.exe"; DestDir: "{app}"; Flags: ignoreversion; BeforeInstall: CheckExecutableNotInUse
 Source: "{#PayloadDir}\*"; DestDir: "{app}"; Excludes: "CodexQuota.exe"; Flags: ignoreversion recursesubdirs
 
 [Icons]
@@ -80,6 +84,8 @@ const
   NotificationIdentity = 'Software\Classes\AppUserModelId\IcebearHound.CodexQuota.Notifications';
 
   ErrorAccessDenied = 5;
+  ErrorSharingViolation = 32;
+  ErrorLockViolation = 33;
   ErrorPrivilegeNotHeld = 1314;
   FileAddFile = 2;
   FileAddSubdirectory = 4;
@@ -251,11 +257,6 @@ var
   InstalledVersion, SetupVersion: Int64;
 begin
   Result := '';
-  if CheckForMutexes('{#AppInstanceMutex}') then
-  begin
-    Result := ReportFailure('running', 'AppRunning');
-    Exit;
-  end;
   Destination := AddBackslash(ExpandConstant('{app}'));
   Registered := RegisteredLocation;
   if Registered <> '' then
@@ -275,6 +276,27 @@ begin
         ExistingFileAccessDenied(Destination + 'unins000.exe', FileDelete) or
         ExistingFileAccessDenied(Destination + 'unins000.dat', FileWriteData))) then
       Result := ReportFailure('permission', 'AdminNeeded');
+end;
+
+procedure CheckExecutableNotInUse;
+var
+  Exe: String;
+  Handle: NativeInt;
+  ErrorCode: Cardinal;
+begin
+  // Restart Manager has already requested a graceful shutdown. Do not copy any
+  // payload files if a process still has the executable open for execution.
+  Exe := ExpandConstant('{app}\CodexQuota.exe');
+  if not FileExists(Exe) then Exit;
+  Handle := OpenPath(Exe, FileWriteData, FileShareAll, 0, OpenExisting, 0, 0);
+  if Handle <> -1 then
+    CloseHandle(Handle)
+  else
+  begin
+    ErrorCode := DLLGetLastError;
+    if (ErrorCode = ErrorSharingViolation) or (ErrorCode = ErrorLockViolation) then
+      RaiseException(ReportFailure('running', 'AppStillInUse'));
+  end;
 end;
 
 function InitializeUninstall: Boolean;

@@ -13,8 +13,12 @@ namespace Quota.Desktop;
 internal partial class InstallerWindow : Window
 {
     private enum Stage { Location, Installing, Ready }
+    private enum InstallAction { Install, Upgrade, Overwrite, Repair, Newer }
+    private static readonly Version SetupVersion = typeof(InstallerWindow).Assembly.GetName().Version!;
     private readonly string engine;
     private readonly string? registeredLocation;
+    private Version? installedVersion;
+    private InstallAction action;
     private Stage stage;
     private bool needsElevation;
     private string? destination, failure, log;
@@ -23,6 +27,7 @@ internal partial class InstallerWindow : Window
     {
         this.engine = engine;
         this.registeredLocation = registeredLocation;
+        RefreshInstalledVersion();
         InitializeComponent();
         MaxWidth = Math.Max(1, SystemParameters.WorkArea.Width - 24);
         MaxHeight = Math.Max(1, SystemParameters.WorkArea.Height - 24);
@@ -42,7 +47,7 @@ internal partial class InstallerWindow : Window
         LanguageButton.Content = L.IsEnglish ? "中文" : "English";
         CloseButton.ToolTip = L.T("关闭");
         SidebarLabel.Text = L.F("安装向导", "SETUP");
-        BuildLabel.Text = $"Windows x64  ·  {System.Reflection.Assembly.GetExecutingAssembly().GetName().Version!.ToString(3)}";
+        BuildLabel.Text = $"Windows x64  ·  {DisplayVersion(SetupVersion)}";
         LocationStep.Text = L.F("01    安装位置", "01    Destination");
         CopyStep.Text = L.F("02    安装文件", "02    Installation");
         ReadyStep.Text = L.F("03    开始使用", "03    Get started");
@@ -53,23 +58,38 @@ internal partial class InstallerWindow : Window
         }
         (Heading.Text, Description.Text) = stage switch
         {
-            Stage.Installing => (L.F("正在安装 Codex Quota", "Installing Codex Quota"), L.F("正在写入程序文件和开始菜单快捷方式，请稍候。", "Copying program files and creating a Start menu shortcut.")),
-            Stage.Ready => (L.F("安装完成", "Ready to go"), L.F("打开使用导览，连接账号并按需设置开机启动。", "Open the guide to connect your accounts and choose whether to start with Windows.")),
-            _ => (L.F("选择安装位置", "Choose where to install"), registeredLocation is null
-                ? L.F("选择上级目录。安装程序会自动创建 CodexQuota 子文件夹。", "Choose a parent folder. Setup adds a CodexQuota subfolder automatically.")
-                : L.F("沿用已有安装位置。若要更换，请先卸载；账号和设置会保留。", "Setup will use the existing location. Uninstall before changing it; your accounts and settings will be kept."))
+            Stage.Installing => action == InstallAction.Install
+                ? (L.F("正在安装 Codex Quota", "Installing Codex Quota"), L.F("正在写入程序文件和开始菜单快捷方式，请稍候。", "Copying program files and creating a Start menu shortcut."))
+                : (L.F("正在更新程序文件", "Updating program files"), L.F("若 Codex Quota 正在运行，安装程序会先关闭它，再替换程序文件。", "If Codex Quota is running, Setup closes it before replacing the program files.")),
+            Stage.Ready => action == InstallAction.Install
+                ? (L.F("安装完成", "Ready to go"), L.F("打开使用导览，连接账号并按需设置开机启动。", "Open the guide to connect your accounts and choose whether to start with Windows."))
+                : (action == InstallAction.Upgrade ? L.F("升级完成", "Upgrade complete") : L.F("安装完成", "Installation complete"),
+                    L.F("程序文件已更新，可以用原有账号和设置继续使用。", "The program files are up to date. Keep using your existing accounts and preferences.")),
+            _ => action switch
+            {
+                InstallAction.Install => (L.F("选择安装位置", "Choose where to install"), L.F("选择上级目录。安装程序会自动创建 CodexQuota 子文件夹。", "Choose a parent folder. Setup adds a CodexQuota subfolder automatically.")),
+                InstallAction.Newer => (L.F("已安装较新版本", "A newer version is installed"), L.F("此安装包不会降级。请使用相同或更新版本的安装包。", "Setup won’t downgrade your installation. Use an installer for the same or a newer version.")),
+                _ => ($"{ActionLabel()} Codex Quota", L.F("使用现有安装位置。确认后会先退出正在运行的 Codex Quota，再替换程序文件。", "Setup uses the existing location and closes Codex Quota if it’s running before replacing program files."))
+            }
         };
         PathCard.Visibility = stage == Stage.Location ? Visibility.Visible : Visibility.Collapsed;
         ProgressCard.Visibility = stage == Stage.Installing ? Visibility.Visible : Visibility.Collapsed;
         ReadyCard.Visibility = stage == Stage.Ready ? Visibility.Visible : Visibility.Collapsed;
         InstallProgress.IsIndeterminate = stage == Stage.Installing;
-        ParentLabel.Text = registeredLocation is null ? L.F("上级目录", "Parent folder") : L.F("已有安装", "Existing installation");
+        ParentLabel.Text = L.F("上级目录", "Parent folder");
+        ParentLabel.Visibility = ParentPicker.Visibility = registeredLocation is null ? Visibility.Visible : Visibility.Collapsed;
         AutomationProperties.SetName(ParentBox, ParentLabel.Text);
         BrowseButton.Content = L.F("浏览…", "Browse…");
-        DestinationLabel.Text = L.F("最终安装位置", "Install location");
+        DestinationLabel.Text = registeredLocation is null ? L.F("最终安装位置", "Install location") : L.F("已有安装位置", "Existing installation");
+        DestinationLabel.Margin = new Thickness(0, registeredLocation is null ? 15 : 0, 0, 3);
+        VersionText.Visibility = registeredLocation is null ? Visibility.Collapsed : Visibility.Visible;
+        VersionText.Text = L.F("当前：{0}　安装包：{1}", "Installed: {0}   ·   Installer: {1}",
+            installedVersion is null ? L.F("无法读取", "Unavailable") : DisplayVersion(installedVersion), DisplayVersion(SetupVersion));
         InstallingPath.Text = destination;
         InstalledLocation.Text = destination;
-        OpenGuide.Content = L.F("启动 Codex Quota 并打开使用导览", "Launch Codex Quota and open the guide");
+        OpenGuide.Content = action == InstallAction.Install
+            ? L.F("启动 Codex Quota 并打开使用导览", "Launch Codex Quota and open the guide")
+            : L.F("启动 Codex Quota", "Launch Codex Quota");
         LogButton.Content = L.F("查看安装日志", "View setup log");
         CancelButton.Content = L.F("取消", "Cancel");
         CancelButton.Visibility = stage == Stage.Ready ? Visibility.Collapsed : Visibility.Visible;
@@ -78,11 +98,46 @@ internal partial class InstallerWindow : Window
         {
             Stage.Ready => L.F("完成", "Finish"),
             Stage.Installing => L.F("正在安装…", "Installing…"),
-            _ => needsElevation ? L.F("以管理员身份重试", "Retry as administrator") : L.F("安装", "Install")
+            _ => needsElevation ? L.F("以管理员身份重试", "Retry as administrator") : ActionLabel()
         };
         FooterNote.Text = L.F("账号和设置单独保存，不会被覆盖。", "Accounts and preferences are kept separately.");
         UpdateDestination();
     }
+
+    private string ActionLabel() => action switch
+    {
+        InstallAction.Upgrade => L.F("升级", "Upgrade"),
+        InstallAction.Overwrite => L.F("覆盖安装", "Reinstall"),
+        InstallAction.Repair => L.F("修复安装", "Repair"),
+        InstallAction.Newer => L.F("保留当前版本", "Keep installed version"),
+        _ => L.F("安装", "Install")
+    };
+
+    private void RefreshInstalledVersion()
+    {
+        if (registeredLocation is null) return;
+        installedVersion = ReadVersion(registeredLocation);
+        action = installedVersion is null ? InstallAction.Repair : installedVersion.CompareTo(SetupVersion) switch
+        {
+            < 0 => InstallAction.Upgrade,
+            > 0 => InstallAction.Newer,
+            _ => InstallAction.Overwrite
+        };
+    }
+
+    private static Version? ReadVersion(string location)
+    {
+        var executable = Path.Combine(location, "CodexQuota.exe");
+        try
+        {
+            var info = FileVersionInfo.GetVersionInfo(executable);
+            return string.IsNullOrWhiteSpace(info.FileVersion) ? null
+                : new Version(info.FileMajorPart, info.FileMinorPart, info.FileBuildPart, info.FilePrivatePart);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    private static string DisplayVersion(Version value) => value.ToString(value.Revision > 0 ? 4 : 3);
 
     private void UpdateDestination()
     {
@@ -92,7 +147,7 @@ internal partial class InstallerWindow : Window
             DestinationText.Text = destination ?? "—";
         }
         var missingDrive = destination is not null && !Directory.Exists(Path.GetPathRoot(destination));
-        ContinueButton.IsEnabled = stage == Stage.Ready || stage == Stage.Location && destination is not null && !missingDrive;
+        ContinueButton.IsEnabled = stage == Stage.Ready || stage == Stage.Location && action != InstallAction.Newer && destination is not null && !missingDrive;
         var message = failure is not null ? FailureText(failure) : stage != Stage.Location ? null : destination is null
             ? L.F("请输入完整的安装路径。", "Enter an absolute installation path.")
             : missingDrive ? L.F("此盘符或共享位置不可用，请选择其他目录。", "This drive or share is unavailable. Choose a different folder.") : null;
@@ -116,20 +171,26 @@ internal partial class InstallerWindow : Window
 
     private async void ContinueClick(object sender, RoutedEventArgs args)
     {
-        if (stage == Stage.Installing || destination is not { } path) return;
+        if (!ContinueButton.IsEnabled || destination is not { } path) return;
         if (stage == Stage.Ready)
         {
             if (OpenGuide.IsChecked != true) { Close(); return; }
             try
             {
                 var launch = new ProcessStartInfo(Path.Combine(path, "CodexQuota.exe")) { UseShellExecute = false, WorkingDirectory = path };
-                launch.ArgumentList.Add("--guide");
+                if (action == InstallAction.Install) launch.ArgumentList.Add("--guide");
                 Process.Start(launch)?.Dispose();
                 Close();
             }
             catch (Exception error) when (error is Win32Exception or InvalidOperationException)
             { failure = "launch"; UpdateDestination(); }
             return;
+        }
+        var shownVersion = installedVersion;
+        RefreshInstalledVersion();
+        if (installedVersion != shownVersion)
+        {
+            needsElevation = false; failure = "version-changed"; log = null; Render(); return;
         }
         var elevatedRetry = needsElevation;
         failure = null; log = null;
@@ -160,7 +221,7 @@ internal partial class InstallerWindow : Window
             using var process = Process.Start(start) ?? throw new InvalidOperationException();
             await process.WaitForExitAsync();
             var executable = Path.Combine(path, "CodexQuota.exe");
-            if (process.ExitCode == 0 && File.Exists(executable))
+            if (process.ExitCode == 0 && ReadVersion(path) == SetupVersion)
             {
                 stage = Stage.Ready;
                 try { new StartupRegistration(executable).RefreshRegisteredPath(installedCopyOnly: true); }
@@ -173,6 +234,7 @@ internal partial class InstallerWindow : Window
             {
                 failure = outcome is not null && File.Exists(outcome) ? (await File.ReadAllTextAsync(outcome)).Trim() : "failed";
                 if (failure == "permission") needsElevation = true;
+                if (failure == "newer") RefreshInstalledVersion();
             }
         }
         catch (Win32Exception error) when (elevatedRetry && error.NativeErrorCode == 1223)
@@ -184,10 +246,11 @@ internal partial class InstallerWindow : Window
 
     private string FailureText(string error) => error switch
     {
-        "running" => L.F("Codex Quota 正在运行。请从托盘菜单退出后重试。", "Codex Quota is running. Quit it from the tray, then try again."),
+        "running" => L.F("无法自动退出 Codex Quota。请从托盘菜单退出后重试。", "Setup couldn’t close Codex Quota automatically. Quit it from the tray, then try again."),
         "occupied" => L.F("目标目录非空。请选择新目录或空目录。", "The destination is not empty. Choose a new or empty folder."),
         "location" => L.F("已有安装位于其他目录。请关闭并重新打开安装程序。", "An installation already exists elsewhere. Close and reopen Setup."),
         "newer" => L.F("已安装更新版本，不会覆盖。", "A newer version is installed. Setup did not replace it."),
+        "version-changed" => L.F("本机版本刚刚发生变化，请核对后继续。", "The installed version just changed. Review it before continuing."),
         "permission" => registeredLocation is null
             ? L.F("当前权限无法写入此目录。请以管理员身份重试，或选择可写目录。", "This folder is not writable with your current permissions. Retry as administrator or choose a writable folder.")
             : L.F("更新此安装需要管理员权限。", "Administrator rights are needed to update this installation."),

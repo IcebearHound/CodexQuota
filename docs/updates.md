@@ -47,9 +47,11 @@ GitHub API 限流时，更新器改从同一正式版的 `CodexQuota-update.json
 
 发布安装版时向同一脚本传入 `-InstallerCompiler`，将生成的 `CodexQuota-<版本>-win-x64-setup.exe` 作为额外附件。安装版仍下载同名便携 ZIP 原地更新；安装程序的卸载器和开始菜单快捷方式不属于 ZIP 清单。卸载保留账号和设置。
 
-安装向导以当前用户权限打开。首次安装默认 `D:\Program Files\CodexQuota`，可更换上级目录；已注册的安装沿用原目录。普通权限足够时只为当前用户安装；如果目标不可写或已有系统级安装，点击「以管理员身份重试」才会弹出 Windows 用户账户控制（UAC）。从向导启动主程序仍使用打开向导的用户身份。
+安装向导以当前用户权限打开。首次安装默认 `D:\Program Files\CodexQuota`，可更换上级目录。若已登记安装，向导会读取实际程序版本并沿用原目录：旧版可升级、同版可覆盖、程序缺失时可修复，较新的版本不会被降级。确认后会先正常关闭正在运行的 Codex Quota（包括托盘实例），再更新文件。若仍有进程占用程序文件，退出后可以重试。账号和设置保留。
 
-自动部署可用 `/VERYSILENT /NORESTART /DIR="D:\Program Files\CodexQuota"`，其中 `/DIR` 是确切的最终目录。需要系统级安装时，从已提权的进程再加 `/ALLUSERS`。静默安装不会自动申请提权，也不会打开导览。
+普通权限足够时只为当前用户安装；如果目标不可写或已有系统级安装，点击「以管理员身份重试」才会弹出 Windows 用户账户控制（UAC）。从向导启动主程序仍使用打开向导的用户身份。
+
+自动部署可用 `/VERYSILENT /NORESTART /DIR="D:\Program Files\CodexQuota"`，其中 `/DIR` 是确切的最终目录。静默升级也会正常关闭目标安装中运行的程序；传入 `/NOCLOSEAPPLICATIONS` 可禁用自动退出，此时若程序仍在运行，安装会停止。需要系统级安装时，从已提权的进程再加 `/ALLUSERS`。静默安装不会自动申请提权，也不会打开导览。
 
 发布前可用上一版的便携 EXE 做跨版本验收，测试只替换新建临时目录中的副本：
 
@@ -74,3 +76,5 @@ After a healthy restart and verification of the recovery backup, the updater rem
 Recovery jobs live in `%LOCALAPPDATA%\CodexQuotaUpdater\jobs`. After exiting CodexQuota, follow the job's `RECOVERY.txt`, or run `./Updater.exe --recover-update ./plan.json` from that directory. A complete backup is represented by `transaction.json`. Recovery works without the installed EXE or another download. Each installation keeps the latest successful recovery job; an incomplete update does not replace it.
 
 Publish with `Publish-Release.ps1`, preserving the versioned ZIP root and `install-files.json`. Upload the matching x64 ZIP and the generated `CodexQuota-update.json` as separate assets on the same stable `vMAJOR.MINOR.PATCH` GitHub release. The static feed must match GitHub's ZIP size and SHA-256 digest. Missing digests, unsupported package formats and unexpected payload files are rejected.
+
+The Windows installer checks the actual version of a registered installation. It offers an in-place upgrade, a same-version reinstall or a repair if the executable is missing. It blocks downgrades. After you confirm, Setup closes the running copy (including a tray-only instance) before replacing program files. If the executable is still in use, close the app and retry. Accounts and settings are preserved.
