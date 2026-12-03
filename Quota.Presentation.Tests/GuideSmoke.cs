@@ -104,7 +104,7 @@ internal static class GuideSmoke
                     else if (args.Contains("--settings-smoke") && demo) await SettingsSmoke.Run(guide, (MainWindow)app.MainWindow, store, args);
                     else if (args.Contains("--codex-health-smoke") && demo) await CodexHealthSmoke.Run(guide, (MainWindow)app.MainWindow, store, args);
                     else if (args.Contains("--websocket-guide") && demo) await CheckWebSocketGuide(guide, store, args);
-                    else if (args.Contains("--ui-polish")) await UiPolishSmoke.Run((MainWindow)app.MainWindow);
+                    else if (args.Contains("--ui-polish")) await UiPolishSmoke.Run((MainWindow)app.MainWindow, args);
                     else if (args.Contains("--taskbar-colors")) NativeWindowSmoke.CheckTaskbarPolling((MainWindow)app.MainWindow);
                     else if (args.Contains("--taskbar-recovery")) { guide.Dismiss(); await TaskbarLifecycleSmoke.CheckRecovery((MainWindow)app.MainWindow, args); }
                     else if (args.Contains("--taskbar-performance")) await TaskbarPerformanceSmoke.Run((MainWindow)app.MainWindow);

@@ -12,10 +12,11 @@ using Quota.Desktop;
 
 internal static class UiPolishSmoke
 {
-    public static async Task Run(MainWindow main)
+    public static async Task Run(MainWindow main, string[] args)
     {
         await CheckSettings(main);
-        await CheckAccountLayouts(main);
+        var preview = Array.IndexOf(args, "--preview-dir");
+        await CheckAccountLayouts(main, preview >= 0 ? args[preview + 1] : null);
     }
 
     private static async Task CheckSettings(MainWindow main)
@@ -70,18 +71,19 @@ internal static class UiPolishSmoke
         finally { dialog.Close(); }
     }
 
-    private static async Task CheckAccountLayouts(MainWindow main)
+    private static async Task CheckAccountLayouts(MainWindow main, string? previewDir)
     {
         var settings = (WidgetSettings)Field("settings").GetValue(main)!;
         var groups = (ObservableCollection<AccountGroupViewModel>)Field("visibleAccounts").GetValue(main)!;
         var sources = (ObservableCollection<AccountViewModel>)Field("accounts").GetValue(main)!;
-        var original = (settings.Compact, settings.DetailedTaskbar, main.Width);
+        var original = (settings.Compact, settings.DetailedTaskbar, main.Width, main.Height);
         var account = sources.First();
         var originalName = account.Name;
         account.Rename("very-long-account-name-for-testing-ellipsis@example.test");
         settings.Compact = true;
         settings.DetailedTaskbar = false;
         main.Width = main.MinWidth;
+        main.Height = main.MinHeight;
         Method("ApplySettings").Invoke(main, null);
         var widget = new TaskbarWidget(main, groups, null);
         var flyout = new TaskbarFlyout(widget, main, groups)
@@ -93,11 +95,35 @@ internal static class UiPolishSmoke
         {
             await Settle(main);
             var compact = (ItemsControl)main.FindName("AccountList");
-            foreach (var card in Cards(compact))
+            var scroll = (ScrollViewer)main.FindName("CompactPanel");
+            var narrow = CardBounds();
+            Check(narrow.Length >= 3 && Math.Abs(narrow[0].Top - narrow[1].Top) < 1 && narrow[2].Top >= narrow[0].Bottom,
+                "square cards form two columns at the minimum window width");
+            Check(scroll.ScrollableHeight > 0 && scroll.ScrollableWidth == 0 && narrow.All(card => card.Right <= scroll.ViewportWidth + 1),
+                "all cards fit horizontally while extra rows are scrollable");
+            Check(narrow.All(card => Math.Abs(card.Width - card.Height) < 1 && SameSize(card, narrow[0])),
+                "all account cards are equal squares");
+            Capture("main-cards-narrow.png");
+            scroll.ScrollToEnd(); await Settle(main);
+            Check(Bounds(AccountCard(Cards(compact)[^1]), scroll).Bottom <= scroll.ViewportHeight + 1,
+                "scrolling reaches the last account card");
+
+            main.Width = 700; main.Height = original.Height;
+            await Settle(main);
+            var wide = CardBounds();
+            Check(wide.All(card => Math.Abs(card.Top - wide[0].Top) < 1 && SameSize(card, narrow[0])),
+                "widening the window adds columns without resizing cards");
+            foreach (var item in Cards(compact))
             {
+                var card = AccountCard(item);
+                var ring = Descendants<QuotaRing>(card).Single();
+                var metric = Descendants<FrameworkElement>(card).Single(element => element.Name == "CompactMetric");
+                Check(Bounds(ring, metric).Top >= -1 && Bounds(ring, metric).Bottom <= metric.ActualHeight + 1,
+                    "quota ring fits its reserved row");
                 AssertBefore(card, "CompactMetric", "CompactReset");
                 AssertBefore(card, "CompactPlan", "CompactStatus", horizontal: true);
             }
+            Capture("main-cards-wide.png");
 
             flyout.Show(); await Settle(flyout);
             var cards = (ItemsControl)flyout.FindName("AccountCards");
@@ -118,16 +144,26 @@ internal static class UiPolishSmoke
             Check(Bounds(rows[0], cards).Bottom <= Bounds(rows[1], cards).Top, "bar accounts form a single column");
             var label = Descendants<ContentControl>(rows[1]).Single(control => control.Name == "BarAccountName");
             Check(!Descendants<Button>(label).Any(), "bar account names no longer replace the logged-in quota");
-            Console.WriteLine("PASS non-overlapping ring cards, long-name layout and single-column taskbar bars");
+            Console.WriteLine("PASS fixed square main cards, wrapping and scrolling, long-name layout and single-column taskbar bars");
+
+            Rect[] CardBounds() => Cards(compact).Select(item => Bounds(AccountCard(item), scroll)).ToArray();
+            void Capture(string name)
+            {
+                if (previewDir is null) return;
+                System.IO.Directory.CreateDirectory(previewDir);
+                ProductScreenshotSmoke.Capture(main, previewDir, name);
+            }
         }
         finally
         {
             flyout.Close(); widget.Close(); account.Rename(originalName);
-            (settings.Compact, settings.DetailedTaskbar, main.Width) = original;
+            (settings.Compact, settings.DetailedTaskbar, main.Width, main.Height) = original;
             Method("ApplySettings").Invoke(main, null);
         }
     }
 
+    private static Border AccountCard(FrameworkElement item) => Descendants<Border>(item).Single(border => border.Name == "CompactAccountCard");
+    private static bool SameSize(Rect first, Rect second) => Math.Abs(first.Width - second.Width) < 1 && Math.Abs(first.Height - second.Height) < 1;
     private static void Wheel(UIElement target, int delta) => target.RaiseEvent(new MouseWheelEventArgs(Mouse.PrimaryDevice, Environment.TickCount, delta) { RoutedEvent = UIElement.PreviewMouseWheelEvent });
     private static FrameworkElement[] Cards(ItemsControl control) => Enumerable.Range(0, control.Items.Count)
         .Select(index => (FrameworkElement)control.ItemContainerGenerator.ContainerFromIndex(index)).ToArray();
