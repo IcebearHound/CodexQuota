@@ -1,4 +1,6 @@
 {
+  "Codex 代理设置无效，请在连接检查中修正。": "Invalid Codex proxy. Correct it in Proxy & workspace.",
+  "Codex 的 .env 可能覆盖代理设置。请检查其中的代理变量，或改用自动模式。": "Codex's .env may override the proxy. Check its proxy variables or use Automatic.",
   "使用统计": "Usage statistics",
   "设置": "Settings",
   "小组件": "Widgets",

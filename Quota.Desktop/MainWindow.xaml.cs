@@ -59,7 +59,9 @@ public partial class MainWindow : Window
         var arguments = Environment.GetCommandLineArgs();
         var dataIndex = Array.IndexOf(arguments, "--data-dir");
         var root = dataIndex >= 0 && arguments.Length > dataIndex + 1 ? arguments[dataIndex + 1] : demo ? Path.Combine(Path.GetTempPath(), "CodexQuotaDemo") : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CodexQuotaWidget");
-        store = new(root); service = new(store); settings = store.LoadSettings();
+        store = new(root); settings = store.LoadSettings(); service = new(store, proxy: settings.ReadCodexProxy);
+        queueFrenzy = (cli, id, chats, cutoff, canStart, token) => CodexContinuation.QueueAsync(cli, id, chats, cutoff, canStart, token,
+            settings.ReadCodexProxy() ?? throw new CodexException("Codex 代理设置无效，请在连接检查中修正。"));
         usageStatistics = demo ? DemoStatistics(DateTime.Now) : UsageStatistics.Load(store, DateTimeOffset.UtcNow);
         accountQuotaHistory = demo ? new() : AccountQuotaHistory.Load(store, DateTimeOffset.UtcNow);
         if (!demo) Inbox.Load(new AccountStore(root));

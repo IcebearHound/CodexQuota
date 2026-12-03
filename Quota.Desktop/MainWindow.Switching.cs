@@ -181,7 +181,7 @@ public partial class MainWindow
                 {
                     await Task.WhenAll(accountRefreshes.Where(pair => pair.Key.Record.IsCurrent || ReferenceEquals(pair.Key, target)).Select(pair => pair.Value).ToArray());
                     var previousAccount = local?.Snapshot?.AccountId;
-                    var verified = await new AccountSwitcher(store).SwitchAsync(cli!, target.Record, lifetime.Token);
+                    var verified = await new AccountSwitcher(store, service).SwitchAsync(cli!, target.Record, lifetime.Token);
                     accountChanged = true;
                     newIdentity = verified?.AccountId;
                     if (originalWatch is { } watch && SameWatch(watch) && newIdentity is not null

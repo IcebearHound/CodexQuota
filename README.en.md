@@ -120,6 +120,12 @@ The quota example switches between remaining and used quota and explains indepen
 
 After a network or Windows system proxy change, accounts that are not synced retry without waiting for the next scheduled refresh. A timeout marks previously read quota as **Stale**. Other failures show **Action needed** with the reason. Stale quota for an inactive account does not turn the status light red.
 
+If Codex cannot connect or a workspace will not open, choose **Proxy & workspace** from the tray menu or **Settings → General**:
+
+- **Proxy**: Automatic preserves Codex's existing behavior. You can also choose Direct or enter an HTTP, HTTPS, or SOCKS5 proxy, such as `http://127.0.0.1:7890`. Test the draft before saving. This setting applies to the checks and to new Codex processes started by CodexQuota, not to Windows or running Codex sessions.
+- **Inspect local network settings**: Read Windows manual proxy, PAC, auto-detect and static WinHTTP settings offline. See relevant hosts mappings and the names of network variables in the process, user, system and `CODEX_HOME/.env` scopes. If `.env` may override an explicit route, review the file or use Automatic.
+- **Run checks**: Check official HTTPS endpoints, Codex startup, the current ChatGPT workspace, and registered local folders separately. For a moved project, verify and copy the new folder path, then re-add it in Codex. If a different executable passes startup, you can save that path. The checks do not edit the hosts file, system proxy, environment, or Codex project index.
+
 Two rates appear beside the status heartbeat by default. Turn either off in the guide’s **Quota monitoring** chapter or **Settings → Quota monitoring**:
 
 - **Local output rate (TPS)**: The dashboard shows the average output tokens per second logged by local Codex sessions over the last 60 seconds. Logs update in batches, so this is not live generation speed.

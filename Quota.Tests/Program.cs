@@ -73,6 +73,11 @@ JsonElement Json(string text) => JsonDocument.Parse(text).RootElement.Clone();
 CodexClient Client(string mode = "normal", string? profile = null) => new(Environment.ProcessPath!, profile, ["--fake", mode]);
 var testRoot = Path.Combine(Path.GetTempPath(), "CodexQuotaTests-" + Guid.NewGuid().ToString("N"));
 Directory.CreateDirectory(testRoot);
+await Test("proxy launch options are isolated and an overriding Codex .env is detected", () => CodexHealthRegression.Proxy(testRoot));
+await Test("probes distinguish proxy authentication, DNS, TLS, timeout, and endpoint status", CodexHealthRegression.Network);
+await Test("network audit distinguishes saved env, live env, and hosts aliases without exposing secrets", CodexHealthRegression.Audit);
+await Test("local projects identify moved folders and invalid catalogs without writing the index", () => CodexHealthRegression.Projects(testRoot));
+await Test("workspace checks distinguish project config and account routing", () => CodexHealthRegression.Server(testRoot));
 await Test("promotional feed recognizes dated global, banked, and non-announcements", FrenzyRegression.Announcements);
 await Test("a late observation of the previous global reset preserves the next announcement", FrenzyRegression.OverlappingAnnouncements);
 await Test("the feed exposes a missed global rollout separately from the next forecast", FrenzyDeliveryRegression.ForecastAndObservation);
@@ -1396,7 +1401,13 @@ static async Task Fake(string mode)
             case "delay": _ = Task.Run(async () => { await Task.Delay(p.Int("ms") ?? 20); await Send(new { id, result = p }); }); break;
             case "echo": await Send(new { id, result = p }); break;
             case "env": await Send(new { id, result = new { profile = Environment.GetEnvironmentVariable("CODEX_HOME"), key = Environment.GetEnvironmentVariable("OPENAI_API_KEY") } }); break;
+            case "config/read":
+                if (p.Str("cwd") is not null && mode == "bad-project")
+                    await Send(new { id, error = new { message = "failed to load config: config.toml (private content)" } });
+                else await Send(new { id, result = new { config = new { } } });
+                break;
             case "account/read":
+                if (mode == "workspace-routing-error") { await Send(new { id, error = new { message = "workspace routing: accounts/check failed (private data)" } }); break; }
                 if (mode == "switch-race") { await Send(new { id, result = new { account = new { type = "chatgpt", email = switchAccount + "@example.com" }, workspaceRouting = new { chatgptAccountId = switchAccount } } }); break; }
                 if (mode == "malformed-login") await Send(new { id, result = new[] { "invalid-account" } });
                 else if (mode == "logged-out") await Send(new { id, result = new { account = (object?)null } });

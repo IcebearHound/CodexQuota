@@ -3,9 +3,11 @@ using System.Text.Json;
 
 namespace Quota.Core;
 
-public sealed class CodexService(AccountStore store, Func<string, string?, CodexClient>? factory = null, Action<Uri>? openBrowser = null)
+public sealed class CodexService(AccountStore store, Func<string, string?, CodexClient>? factory = null, Action<Uri>? openBrowser = null,
+    Func<CodexProxy?>? proxy = null)
 {
-    private CodexClient CreateClient(string cli, string? profile) => factory is null ? new CodexClient(cli, profile) : factory(cli, profile);
+    private CodexProxy? Proxy() => proxy is null ? null : proxy() ?? throw new CodexException("Codex 代理设置无效，请在连接检查中修正。");
+    private CodexClient CreateClient(string cli, string? profile) => factory is null ? new CodexClient(cli, profile, proxy: Proxy()) : factory(cli, profile);
     public async Task<UsageSnapshot> RefreshAsync(string cli, AccountRecord account, CancellationToken ct)
     {
         if (account.IsApi) throw new CodexException("API 额度账号通过 OpenAI Platform 账单刷新。");
@@ -22,7 +24,7 @@ public sealed class CodexService(AccountStore store, Func<string, string?, Codex
         var directory = Directory.CreateDirectory(Path.Combine(store.Root, "quota-cycle")).FullName;
         await using var client = factory is null ? new CodexClient(cli, profile,
             ["app-server", "-c", "features.hooks=false", "-c", "features.shell_tool=false", "-c", "features.plugins=false",
-                "-c", "features.apps=false", "-c", "web_search=\"disabled\""], chatGptOnly: true) : factory(cli, profile);
+                "-c", "features.apps=false", "-c", "web_search=\"disabled\""], chatGptOnly: true, proxy: Proxy()) : factory(cli, profile);
         return await CodexQuotaPrimer.RunAsync(client, recovery, directory, canStart, ct);
     }
     public async Task<string?> LoginAsync(string cli, string profileId, Action<string> progress, CancellationToken ct)

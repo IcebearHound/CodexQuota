@@ -8,6 +8,7 @@ namespace Quota.Core;
 public sealed class CodexException(string message, bool isTimeout = false) : Exception(message)
 {
     public bool IsTimeout { get; } = isTimeout;
+    internal CodexDiagnosticCode Diagnostic { get; init; }
 }
 
 public sealed class CodexClient : IAsyncDisposable
@@ -19,17 +20,26 @@ public sealed class CodexClient : IAsyncDisposable
     private readonly SemaphoreSlim writer = new(1, 1);
     private readonly CancellationTokenSource lifetime = new();
     private readonly Task reader;
+    private readonly Task errors;
+    private readonly bool diagnoseStartup;
+    private int startupDiagnostic;
     private long nextId;
     private bool disposed;
     private readonly EventHandler onHostExit;
     public Task Completion => reader;
     public event Action<string, JsonElement>? Notification;
     public event Action? ServerRequest;
-    public CodexClient(string executable, string? profile, IEnumerable<string>? launchArguments = null, bool chatGptOnly = false)
+    public CodexClient(string executable, string? profile, IEnumerable<string>? launchArguments = null, bool chatGptOnly = false, CodexProxy? proxy = null)
+        : this(executable, profile, launchArguments, chatGptOnly, proxy, diagnoseStartup: false) { }
+
+    internal CodexClient(string executable, string? profile, IEnumerable<string>? launchArguments, bool chatGptOnly, CodexProxy? proxy,
+        bool diagnoseStartup, string? codexHome = null)
     {
+        this.diagnoseStartup = diagnoseStartup;
         var start = new ProcessStartInfo(executable) { RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true, StandardInputEncoding = new UTF8Encoding(false), StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8 };
         foreach (var arg in launchArguments ?? ["app-server"]) start.ArgumentList.Add(arg);
-        if (profile is not null) start.Environment["CODEX_HOME"] = profile;
+        if ((profile ?? codexHome) is { } home) start.Environment["CODEX_HOME"] = home;
+        proxy?.Apply(start, profile ?? codexHome);
         if (profile is not null || chatGptOnly)
         {
             foreach (var key in new[] { "OPENAI_API_KEY", "CODEX_API_KEY", "OPENAI_BASE_URL", "OPENAI_ORG_ID", "OPENAI_PROJECT_ID" }) start.Environment.Remove(key);
@@ -40,10 +50,26 @@ public sealed class CodexClient : IAsyncDisposable
         onHostExit = (_, _) => StopProcess();
         AppDomain.CurrentDomain.ProcessExit += onHostExit;
         // Drain stderr without saving potentially sensitive diagnostics.
-        _ = DrainErrorsAsync();
+        errors = DrainErrorsAsync();
         reader = ReadLoopAsync();
     }
-    private async Task DrainErrorsAsync() { try { while (await process.StandardError.ReadLineAsync(lifetime.Token) is not null) { } } catch (Exception e) when (e is OperationCanceledException or IOException or ObjectDisposedException) { } }
+    private async Task DrainErrorsAsync()
+    {
+        try
+        {
+            while (await process.StandardError.ReadLineAsync(lifetime.Token) is { } line)
+                if (diagnoseStartup && CodexHealth.ClassifyMessage(line) is var issue && issue != CodexDiagnosticCode.Unclassified)
+                    Interlocked.CompareExchange(ref startupDiagnostic, (int)issue, 0);
+        }
+        catch (Exception e) when (e is OperationCanceledException or IOException or ObjectDisposedException) { }
+    }
+    private async Task<CodexException> ClosedAsync(string message)
+    {
+        if (diagnoseStartup)
+            try { await errors.WaitAsync(TimeSpan.FromMilliseconds(250), lifetime.Token); }
+            catch (Exception e) when (e is TimeoutException or OperationCanceledException) { }
+        return new(message) { Diagnostic = (CodexDiagnosticCode)Volatile.Read(ref startupDiagnostic) };
+    }
     private async Task ReadLoopAsync()
     {
         try
@@ -61,14 +87,17 @@ public sealed class CodexClient : IAsyncDisposable
                     if (root.Str("method") is not null && root.TryGetProperty("id", out _)) { ServerRequest?.Invoke(); continue; }
                     if (root.TryGetProperty("id", out var id) && id.ValueKind == JsonValueKind.Number && id.TryGetInt64(out var n) && pending.TryRemove(n, out var completion))
                     {
-                        if (root.TryGetProperty("error", out var error)) completion.TrySetException(new CodexException(TranslateError(error)));
+                        if (root.TryGetProperty("error", out var error))
+                            completion.TrySetException(new CodexException(TranslateError(error)) {
+                                Diagnostic = error.Int("code") == -32601 ? CodexDiagnosticCode.Unsupported : CodexHealth.ClassifyMessage(error.Str("message") ?? "")
+                            });
                         else if (root.TryGetProperty("result", out var result)) completion.TrySetResult(result.Clone());
                         else completion.TrySetException(new CodexException("Codex 返回了无效响应。"));
                     }
                     else if (root.Str("method") is { } method && root.TryGetProperty("params", out var p)) Notification?.Invoke(method, p.Clone());
                 }
             }
-            FailPending(new CodexException("Codex 连接已结束，请重试。"));
+            FailPending(await ClosedAsync("Codex 连接已结束，请重试。"));
         }
         catch (Exception e) when (e is OperationCanceledException or IOException or ObjectDisposedException or CodexException) { FailPending(new CodexException("Codex 连接中断，请重试。")); }
     }
@@ -96,11 +125,11 @@ public sealed class CodexClient : IAsyncDisposable
             return await completion.Task.WaitAsync(deadline.Token);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && !lifetime.IsCancellationRequested) { throw new CodexException("读取超时。保留上次额度，稍后可重试。", isTimeout: true); }
-        catch (IOException) { throw new CodexException("Codex 连接中断，请重试。"); }
+        catch (IOException) { throw await ClosedAsync("Codex 连接中断，请重试。"); }
         finally { pending.TryRemove(id, out _); }
     }
     public Task InitializeAsync(CancellationToken ct) => InitializeAsync(ct, experimentalApi: false);
-    private async Task InitializeAsync(CancellationToken ct, bool experimentalApi)
+    internal async Task InitializeAsync(CancellationToken ct, bool experimentalApi)
     {
         var clientInfo = new { name = "codex_quota_widget", title = "Codex Quota", version = "2.0.0" };
         await RequestAsync("initialize", experimentalApi ? new { clientInfo, capabilities = new { experimentalApi } } : new { clientInfo }, ct);

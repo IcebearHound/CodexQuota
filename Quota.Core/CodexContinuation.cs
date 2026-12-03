@@ -12,11 +12,15 @@ public static class CodexContinuation
 {
     public static async Task<FrenzyDelivery> QueueAsync(string cli, string accountId, IReadOnlyList<FrenzyChat> chats,
         DateTimeOffset closedAt, Func<UsageSnapshot, bool> canStart, CancellationToken token)
+        => await QueueAsync(cli, accountId, chats, closedAt, canStart, token, null);
+
+    public static async Task<FrenzyDelivery> QueueAsync(string cli, string accountId, IReadOnlyList<FrenzyChat> chats,
+        DateTimeOffset closedAt, Func<UsageSnapshot, bool> canStart, CancellationToken token, CodexProxy? proxy)
     {
         var home = AccountSwitcher.CurrentHome;
         var catalog = new CodexSessionCatalog(home);
         catalog.Refresh();
-        await using var client = new CodexClient(cli, null, chatGptOnly: true);
+        await using var client = new CodexClient(cli, null, chatGptOnly: true, proxy: proxy);
         return await QueueAsync(client, accountId, chats, closedAt, canStart, catalog.ResolveThreadId,
             chat => FrenzyHandoff.GoalStatus(home, chat, chat.InterruptedAt ?? closedAt), token);
     }

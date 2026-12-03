@@ -1,9 +1,9 @@
 using System;
 using System.Net.NetworkInformation;
-using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Threading;
+using Quota.Core;
 
 namespace Quota.Desktop;
 
@@ -50,37 +50,4 @@ public partial class MainWindow
         connectionRetryPending = false;
         await RefreshQuotasAsync(unsyncedOnly: true);
     }
-}
-
-internal sealed record WindowsProxySettings(bool AutoDetect, string? Script, string? Server, string? Bypass)
-{
-    internal static WindowsProxySettings? Read()
-    {
-        var success = WinHttpGetIEProxyConfigForCurrentUser(out var config);
-        var error = Marshal.GetLastPInvokeError();
-        try
-        {
-            if (!success) return error == 2 ? new(false, null, null, null) : null; // No configured proxy settings.
-            return new(config.AutoDetect, Marshal.PtrToStringUni(config.Script), Marshal.PtrToStringUni(config.Server), Marshal.PtrToStringUni(config.Bypass));
-        }
-        finally
-        {
-            if (config.Script != 0) GlobalFree(config.Script);
-            if (config.Server != 0) GlobalFree(config.Server);
-            if (config.Bypass != 0) GlobalFree(config.Bypass);
-        }
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct ProxyConfig
-    {
-        [MarshalAs(UnmanagedType.Bool)] public bool AutoDetect;
-        public nint Script, Server, Bypass;
-    }
-
-    [DllImport("winhttp.dll", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool WinHttpGetIEProxyConfigForCurrentUser(out ProxyConfig config);
-    [DllImport("kernel32.dll")]
-    private static extern nint GlobalFree(nint memory);
 }

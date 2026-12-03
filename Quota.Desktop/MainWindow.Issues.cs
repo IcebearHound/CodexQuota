@@ -42,6 +42,8 @@ public partial class MainWindow
                 root.Children.Add(actions);
             }
         }
+        if (groups.Any(group => !group.IsApi))
+            root.Children.Add(SettingsControls.Action(CodexHealthWindow.Caption, "globe", () => { dialog.Close(); ShowCodexHealth(); }));
         dialog.ShowDialog();
     }
     internal void RenameAccountGroup(AccountGroupViewModel group, string name)

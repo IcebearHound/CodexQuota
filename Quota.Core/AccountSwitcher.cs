@@ -3,7 +3,7 @@ using System.Text.Json;
 
 namespace Quota.Core;
 
-public sealed class AccountSwitcher(AccountStore store)
+public sealed class AccountSwitcher(AccountStore store, CodexService? service = null)
 {
     public static string CurrentHome => Environment.GetEnvironmentVariable("CODEX_HOME") is { Length: > 0 } path
         ? Path.GetFullPath(path) : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".codex");
@@ -11,7 +11,7 @@ public sealed class AccountSwitcher(AccountStore store)
     public async Task<UsageSnapshot?> SwitchAsync(string cli, AccountRecord target, CancellationToken cancellationToken)
     {
         if (target.IsCurrent) return null;
-        var usage = await new CodexService(store).RefreshAsync(cli, target, cancellationToken);
+        var usage = await (service ?? new CodexService(store)).RefreshAsync(cli, target, cancellationToken);
         await CommitVerifiedAsync(target, usage, cancellationToken);
         return usage;
     }

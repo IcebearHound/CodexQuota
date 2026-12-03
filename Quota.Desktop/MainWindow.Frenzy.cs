@@ -35,7 +35,7 @@ public partial class MainWindow
     private Window? frenzyDialog;
     private static readonly TimeSpan FrenzyQuotaAge = TimeSpan.FromMinutes(3);
     private Func<string, string, IReadOnlyList<FrenzyChat>, DateTimeOffset, Func<UsageSnapshot, bool>, CancellationToken, Task<FrenzyDelivery>>
-        queueFrenzy = CodexContinuation.QueueAsync;
+        queueFrenzy;
     private Func<CancellationToken, Task<CodexActivitySnapshot>>? frenzyActivityReader = null;
     private async Task<CodexActivitySnapshot> ReadFrenzyActivityAsync(CancellationToken token, DateTimeOffset? since = null)
     {

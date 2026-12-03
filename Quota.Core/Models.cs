@@ -172,6 +172,10 @@ public sealed class WidgetSettings
     public bool CloseToTray { get; set; } = true;
     public int RefreshMinutes { get; set; } = 5;
     public string? CodexPath { get; set; }
+    public string CodexProxyMode { get; set; } = "automatic";
+    public string? CodexProxyAddress { get; set; }
+
+    public CodexProxy? ReadCodexProxy() => CodexProxy.Parse(CodexProxyMode, CodexProxyAddress);
     public double Width { get; set; } = 400;
     public double Height { get; set; } = 464;
     public double? Left { get; set; }

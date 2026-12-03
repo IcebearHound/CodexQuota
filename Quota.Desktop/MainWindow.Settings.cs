@@ -363,6 +363,9 @@ public partial class MainWindow
         var behavior = SettingsControls.Section(body, L.F("窗口行为", "Window behavior"), "layout-grid");
         SettingsControls.Toggle(behavior, "关闭窗口时收起到托盘", "inbox", settings.CloseToTray, value => { settings.CloseToTray = value; CommitSettings(); });
         BuildStartupSetting(behavior);
+        var connection = SettingsControls.Section(body, L.F("连接与故障排查", "Connection & troubleshooting"), "globe",
+            L.F("设置 Codex 代理，检查账号工作区和本地项目是否能加载。", "Set a Codex proxy and check whether account workspaces and local projects can load."));
+        connection.Children.Add(SettingsControls.Action(CodexHealthWindow.Caption, "folder-search", ShowCodexHealth));
         var cli = SettingsControls.Section(body, "Codex 程序", "folder-search");
         cli.Children.Add(DialogLayout.Text(Quota.Core.CliLocator.Find(settings.CodexPath) ?? L.T("未找到程序，请手动选择。"), 11, true));
         var actions = new WrapPanel();

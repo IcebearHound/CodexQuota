@@ -2,6 +2,11 @@ using System.Runtime.InteropServices;
 
 namespace Quota.Core;
 
+internal sealed class CodexDatabaseException(int code) : IOException($"Codex local database returned SQLite status {code}.")
+{
+    public int Code { get; } = code;
+}
+
 internal sealed class CodexLocalDatabase : IDisposable
 {
     private nint db;
@@ -48,7 +53,7 @@ internal sealed class CodexLocalDatabase : IDisposable
         return statement;
     }
 
-    private static IOException Error(int code) => new($"Codex local database returned SQLite status {code}.");
+    private static CodexDatabaseException Error(int code) => new(code);
     public void Dispose() { if (db != 0) { sqlite3_close(db); db = 0; } }
 
     [DllImport("winsqlite3.dll", CallingConvention = CallingConvention.Cdecl)] private static extern int sqlite3_open_v2([MarshalAs(UnmanagedType.LPUTF8Str)] string path, out nint db, int flags, nint vfs);
