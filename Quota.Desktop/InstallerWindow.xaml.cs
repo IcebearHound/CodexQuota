@@ -15,13 +15,15 @@ internal partial class InstallerWindow : Window
     private enum Stage { Location, Installing, Ready }
     private readonly string engine;
     private readonly string? registeredLocation;
+    private readonly string? handoff;
     private Stage stage;
     private string? destination, failure, log;
 
-    internal InstallerWindow(string engine, string? registeredLocation)
+    internal InstallerWindow(string engine, string? registeredLocation, string? handoff)
     {
         this.engine = engine;
         this.registeredLocation = registeredLocation;
+        this.handoff = handoff;
         InitializeComponent();
         MaxWidth = Math.Max(1, SystemParameters.WorkArea.Width - 24);
         MaxHeight = Math.Max(1, SystemParameters.WorkArea.Height - 24);
@@ -119,11 +121,16 @@ internal partial class InstallerWindow : Window
             if (OpenGuide.IsChecked != true) { Close(); return; }
             try
             {
-                var launch = new ProcessStartInfo(Path.Combine(path, "CodexQuota.exe")) { UseShellExecute = false, WorkingDirectory = path };
-                launch.ArgumentList.Add("--guide");
-                Process.Start(launch)?.Dispose(); Close();
+                if (handoff is not null) RecordInstall(path, openGuide: true);
+                else
+                {
+                    var launch = new ProcessStartInfo(Path.Combine(path, "CodexQuota.exe")) { UseShellExecute = false, WorkingDirectory = path };
+                    launch.ArgumentList.Add("--guide");
+                    Process.Start(launch)?.Dispose();
+                }
+                Close();
             }
-            catch (Exception error) when (error is Win32Exception or InvalidOperationException)
+            catch (Exception error) when (error is Win32Exception or InvalidOperationException or IOException or UnauthorizedAccessException)
             { failure = "launch"; UpdateDestination(); }
             return;
         }
@@ -138,11 +145,13 @@ internal partial class InstallerWindow : Window
             var start = new ProcessStartInfo(engine) { UseShellExecute = false, CreateNoWindow = true };
             foreach (var arg in new[] { "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", L.IsEnglish ? "/LANG=en" : "/LANG=zh", $"/DIR={path}", $"/LOG={log}", $"/CQRESULT={outcome}" })
                 start.ArgumentList.Add(arg);
+            if (handoff is not null) start.ArgumentList.Add("/CQINTERACTIVE=yes");
             using var process = Process.Start(start) ?? throw new InvalidOperationException();
             await process.WaitForExitAsync();
             if (process.ExitCode == 0 && File.Exists(Path.Combine(path, "CodexQuota.exe")))
             {
                 stage = Stage.Ready;
+                if (handoff is not null) RecordInstall(path, openGuide: false);
                 try { File.Delete(log); File.Delete(outcome); job.Delete(); }
                 catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
                 log = null;
@@ -150,9 +159,13 @@ internal partial class InstallerWindow : Window
             else failure = File.Exists(outcome) ? (await File.ReadAllTextAsync(outcome)).Trim() : "failed";
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or Win32Exception or InvalidOperationException)
-        { failure = "failed"; }
+        { failure = stage == Stage.Ready ? "launch" : "failed"; }
         finally { if (stage == Stage.Installing) stage = Stage.Location; Render(); }
     }
+
+    // The installer consumes this after the window closes and launches as the original user.
+    private void RecordInstall(string path, bool openGuide) =>
+        File.WriteAllLines(handoff!, [openGuide ? "guide" : "installed", path], new System.Text.UTF8Encoding(true));
 
     private static string FailureText(string error) => error switch
     {

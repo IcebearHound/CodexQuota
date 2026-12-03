@@ -58,12 +58,13 @@ public partial class App : System.Windows.Application
     }
     protected override async void OnStartup(StartupEventArgs e)
     {
-        if (e.Args is ["--setup-ui", var engine, var existing])
+        if (e.Args is ["--setup-ui", var engine, var existing, ..] && e.Args.Length is 3 or 4)
         {
             base.OnStartup(e);
             L.Apply(System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "zh" ? "zh-CN" : "en");
             ThemeService.ApplyAppearance("system", "monochrome", "solid");
-            var installer = new InstallerWindow(engine, string.IsNullOrWhiteSpace(existing) ? null : existing);
+            var installer = new InstallerWindow(engine, string.IsNullOrWhiteSpace(existing) ? null : existing,
+                e.Args.Length == 4 ? e.Args[3] : null);
             MainWindow = installer;
             installer.Closed += (_, _) => Shutdown();
             installer.Show();

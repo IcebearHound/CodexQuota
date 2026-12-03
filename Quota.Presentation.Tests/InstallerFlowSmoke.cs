@@ -8,7 +8,7 @@ using Quota.Desktop;
 
 internal static class InstallerFlowSmoke
 {
-    public static int Run()
+    public static int Run(string? handoff)
     {
         var fixture = Path.GetFullPath(Environment.GetEnvironmentVariable("QUOTA_SETUP_TEST_ROOT") ?? throw new ArgumentException("Set an isolated setup fixture path."));
         var output = Path.GetFullPath(Environment.GetEnvironmentVariable("QUOTA_SETUP_TEST_PREVIEW") ?? throw new ArgumentException("Set a screenshot output folder."));
@@ -57,9 +57,14 @@ internal static class InstallerFlowSmoke
                     Check(File.Exists(Path.Combine(chosen, "install-files.json")) && File.Exists(Path.Combine(chosen, "CodexQuota.exe")), "custom UI installed the selected path via the silent backend");
                     Check(Find<CheckBox>("OpenGuide").IsChecked == true, "finish defaults to opening the guide");
                     ProductScreenshotSmoke.Capture(window, output, "setup-finish-light.png");
-                    Find<CheckBox>("OpenGuide").IsChecked = false;
+                    if (handoff is not null)
+                        Check(File.ReadAllLines(handoff).SequenceEqual(new[] { "installed", chosen }), "installation is recorded before the guide is requested");
+                    else
+                        Find<CheckBox>("OpenGuide").IsChecked = false;
                     Click("ContinueButton");
-                    Check(!window.IsVisible, "finishing without the guide closes the installer");
+                    Check(!window.IsVisible, "finishing closes the installer");
+                    if (handoff is not null)
+                        Check(File.ReadAllLines(handoff).SequenceEqual(new[] { "guide", chosen }), "the outer setup receives the request to open the guide as the original user");
                     result = 0;
                     Console.WriteLine("PASS branded custom path preview, safe retry, real backend install, and finish defaults");
                 }

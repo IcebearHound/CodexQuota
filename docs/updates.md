@@ -47,7 +47,7 @@ GitHub API 限流时，更新器改从同一正式版的 `CodexQuota-update.json
 
 发布安装版时向同一脚本传入 `-InstallerCompiler`，将生成的 `CodexQuota-<版本>-win-x64-setup.exe` 作为额外附件。安装版仍下载同名便携 ZIP 原地更新；安装程序的卸载器和开始菜单快捷方式不属于 ZIP 清单。卸载保留账号和设置。
 
-交互式安装由应用自身绘制界面，Inno Setup 只在后台执行安装。首次安装默认 `D:\Program Files\CodexQuota`，可更换上级目录；已注册的安装沿用原目录。自动部署可使用 `/VERYSILENT /NORESTART /DIR="D:\Program Files\CodexQuota"`，其中 `/DIR` 是确切的最终目录。静默安装不会打开应用或导览。
+打开安装程序时，先通过 Windows 用户账户控制（UAC）申请管理员权限，再显示安装向导。首次安装默认 `D:\Program Files\CodexQuota`，可更换上级目录；已注册的安装沿用原目录。开始菜单快捷方式对所有用户可见，从向导打开导览时使用启动安装程序的用户身份。自动部署请从已提权的进程运行 `/VERYSILENT /NORESTART /DIR="D:\Program Files\CodexQuota"`，其中 `/DIR` 是确切的最终目录。静默安装不会打开应用或导览。
 
 发布前可用上一版的便携 EXE 做跨版本验收，测试只替换新建临时目录中的副本：
 
