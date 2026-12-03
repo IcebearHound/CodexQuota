@@ -15,8 +15,17 @@ public sealed class CodexService(AccountStore store, Func<string, string?, Codex
         await using var client = CreateClient(cli, account.IsCurrent ? null : store.ProfilePath(account.Id));
         return await client.ReadUsageAsync(ct);
     }
-    public async Task<QuotaPrimerOutcome> StartWeeklyCycleAsync(string cli, AccountRecord account,
+    public Task<QuotaPrimerOutcome> StartWeeklyCycleAsync(string cli, AccountRecord account,
         WeeklyQuotaRecovery.Recovery recovery, Func<bool> canStart, CancellationToken ct)
+        => StartQuotaPromptAsync(cli, account, usage => WeeklyQuotaRecovery.StillUnused(recovery, usage), canStart, ct);
+
+    public Task<QuotaPrimerOutcome> StartQuotaRecoveryAsync(string cli, AccountRecord account, QuotaRecovery.Attempt attempt,
+        Func<bool> weeklyEnabled, Func<bool> scheduledEnabled, CancellationToken ct)
+        => StartQuotaPromptAsync(cli, account, usage => attempt.CanSend(usage, weeklyEnabled(), scheduledEnabled()),
+            () => attempt.IncludesWeekly && weeklyEnabled() || attempt.IncludesScheduled && scheduledEnabled(), ct);
+
+    private async Task<QuotaPrimerOutcome> StartQuotaPromptAsync(string cli, AccountRecord account,
+        Func<UsageSnapshot, bool> canSend, Func<bool> canStart, CancellationToken ct)
     {
         if (account.IsApi || !canStart()) return QuotaPrimerOutcome.Skipped;
         var profile = account.IsCurrent ? null : store.ProfilePath(account.Id);
@@ -25,7 +34,7 @@ public sealed class CodexService(AccountStore store, Func<string, string?, Codex
         await using var client = factory is null ? new CodexClient(cli, profile,
             ["app-server", "-c", "features.hooks=false", "-c", "features.shell_tool=false", "-c", "features.plugins=false",
                 "-c", "features.apps=false", "-c", "web_search=\"disabled\""], chatGptOnly: true, proxy: Proxy()) : factory(cli, profile);
-        return await CodexQuotaPrimer.RunAsync(client, recovery, directory, canStart, ct);
+        return await CodexQuotaPrimer.RunAsync(client, canSend, directory, canStart, ct);
     }
     public async Task<string?> LoginAsync(string cli, string profileId, Action<string> progress, CancellationToken ct)
     {

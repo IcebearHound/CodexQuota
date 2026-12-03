@@ -87,6 +87,7 @@ internal static class WeeklyQuotaRecoveryRegression
     {
         var home = Environment.GetEnvironmentVariable("CODEX_HOME");
         var integration = mode == "weekly-fixture";
+        var shortWindow = integration ? Path.Combine(home!, ".quota-test-short-window") : null;
         var requests = 0;
         var threadStarted = false;
         var usageRead = false;
@@ -109,8 +110,11 @@ internal static class WeeklyQuotaRecoveryRegression
                     usageRead = true;
                     var used = integration ? int.Parse(File.ReadAllText(Path.Combine(home!, ".quota-test-used-percent"))) : mode == "weekly-consumed" ? 1 : 0;
                     var resetsAt = integration ? long.Parse(File.ReadAllText(Path.Combine(home!, ".quota-test-resets-at"))) : DateTimeOffset.UtcNow.AddDays(7).ToUnixTimeSeconds();
-                    await Send(new { id, result = new { accountId = Account, ordinaryUsageAllowed = true,
-                        rateLimits = new { primary = new { usedPercent = used, windowDurationMins = 10080, resetsAt } } } });
+                    var shortQuota = File.Exists(shortWindow) ? File.ReadAllLines(shortWindow!) : null;
+                    var secondary = shortQuota is not null
+                        ? new { usedPercent = int.Parse(shortQuota[0]), windowDurationMins = 300, resetsAt = long.Parse(shortQuota[1]) } : null;
+                    await Send(new { id, result = new { accountId = Account, ordinaryUsageAllowed = secondary?.usedPercent != 100,
+                        rateLimits = new { primary = new { usedPercent = used, windowDurationMins = 10080, resetsAt }, secondary } } });
                     break;
                 case "config/read":
                     Check(usageRead && p.Bool("includeLayers") == false, "Read only the effective config after checking the account");
@@ -131,6 +135,8 @@ internal static class WeeklyQuotaRecoveryRegression
                     Check(threadStarted && ++requests == 1 && p.Str("threadId") == "temporary-chat" && input.GetArrayLength() == 1
                         && input[0].Str("type") == "text" && input[0].Str("text") == "回复“你好”", "Send exactly one fixed prompt to the temporary chat");
                     if (integration) File.AppendAllLines(Path.Combine(home!, ".quota-test-weekly-prompts"), [input[0].Str("text")!]);
+                    if (File.Exists(shortWindow))
+                        File.WriteAllLines(shortWindow!, ["1", DateTimeOffset.UtcNow.AddHours(5).ToUnixTimeSeconds().ToString()]);
                     if (mode == "weekly-approval")
                     {
                         await Send(new { id, method = "item/commandExecution/requestApproval", @params = new { threadId = "temporary-chat" } });

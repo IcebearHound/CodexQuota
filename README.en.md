@@ -70,6 +70,8 @@ When Codex Quota restarts the desktop app, it reopens the most recently running 
 
 Enable **Start the weekly window after quota recovers** under **Settings → Accounts** or **Settings → Quota monitoring**. Both pages control the same setting, which is off by default. When live readings confirm that the same account's weekly window has renewed and its quota is full, Codex Quota sends one short greeting prompt in a temporary chat on that account. This uses a small amount of quota without switching your sign-in or using any existing chat. A single full-quota reading, a new banked reset card, or a five-hour refresh cannot trigger it.
 
+The same section has a separate **Refresh quota after a scheduled reset** switch, off by default. When live readings cross the scheduled reset of a used 5-hour or weekly window, Codex Quota sends one short prompt in a temporary chat and then reads that account’s quota again, even if the service still shows the expired window. If another window is still exhausted, it waits until quota is available. A reset that qualifies for both switches sends only one prompt.
+
 ### Promotional resets and frenzy mode
 
 Open **Notification Center** from the bell on the dashboard or widget, or from the tray menu. A dot marks unread notifications, and an amber diamond marks unread warnings or errors. While Frenzy is active, the taskbar flame also shows the unread badge, and the flyout’s bell still opens Notification Center. The center shows live local Codex status and public announcements from [codex-reset.com](https://codex-reset.com/) in the Windows local timezone. It retains the latest 200 notifications on this device and lets you filter unread notices, mark them as read, or clear history.

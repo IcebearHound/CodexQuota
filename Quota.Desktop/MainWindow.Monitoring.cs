@@ -23,7 +23,7 @@ public partial class MainWindow
             on => SetMonitoringOption(true, on, inGuide), tokenHint);
         SettingsControls.Toggle(section, L.F("额度消耗速率", "Quota consumption rate"), "minus", settings.ShowQuotaPace,
             on => SetMonitoringOption(false, on, inGuide), quotaHint);
-        if (!inGuide) BuildWeeklyCycleOptions(parent);
+        if (!inGuide) BuildQuotaRecoveryOptions(parent);
     }
 
     private void SetMonitoringOption(bool tokenRate, bool enabled, bool fromGuide)

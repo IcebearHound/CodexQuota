@@ -22,6 +22,8 @@ internal static class WeeklyCycleSmoke
 
     internal static async Task Run(MainWindow main, AccountStore store, string[] args)
     {
+        const string weeklyLabel = "周额度恢复后自动开始计时";
+        const string scheduledLabel = "自然重置后自动刷新额度";
         const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
         var type = typeof(MainWindow);
         await (Task)type.GetField("startupRefresh", flags)!.GetValue(main)!;
@@ -35,11 +37,14 @@ internal static class WeeklyCycleSmoke
         dialog.Height = 700;
         await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
         dialog.UpdateLayout();
-        var accountToggle = FindToggle(dialog);
+        var accountToggle = FindToggle(dialog, weeklyLabel);
         Check(accountToggle.IsVisible && accountToggle.IsChecked == false && !store.LoadSettings().AutoStartWeeklyCycle,
             "The Accounts toggle is visible and defaults off");
+        Check(FindToggle(dialog, scheduledLabel) is { IsVisible: true, IsChecked: false } && !store.LoadSettings().AutoRefreshScheduledReset,
+            "Scheduled reset refreshing has its own opt-in and defaults off");
         accountToggle.IsChecked = true;
-        Check(store.LoadSettings().AutoStartWeeklyCycle, "The Accounts toggle saves the shared setting");
+        Check(store.LoadSettings() is { AutoStartWeeklyCycle: true, AutoRefreshScheduledReset: false },
+            "Opting into weekly recovery leaves scheduled refresh off");
         var capture = Array.IndexOf(args, "--preview-dir");
         if (capture >= 0)
         {
@@ -47,7 +52,7 @@ internal static class WeeklyCycleSmoke
             ProductScreenshotSmoke.Capture(dialog, args[capture + 1], "weekly-cycle-accounts.png");
         }
         await SelectPage("额度监测");
-        var monitoringToggle = FindToggle(dialog);
+        var monitoringToggle = FindToggle(dialog, weeklyLabel);
         Check(monitoringToggle.IsVisible && monitoringToggle.IsChecked == true,
             "Quota monitoring reflects the opt-in from Accounts");
         if (capture >= 0) ProductScreenshotSmoke.Capture(dialog, args[capture + 1], "weekly-cycle-settings.png");
@@ -65,10 +70,38 @@ internal static class WeeklyCycleSmoke
         Check(File.ReadAllLines(messages).Length == 1, "Repeated readings do not send again");
         monitoringToggle.IsChecked = false;
         Check(!store.LoadSettings().AutoStartWeeklyCycle, "The Quota monitoring toggle turns off the shared setting");
+        FindToggle(dialog, scheduledLabel).IsChecked = true;
+        Check(store.LoadSettings() is { AutoStartWeeklyCycle: false, AutoRefreshScheduledReset: true },
+            "Scheduled refresh is saved without enabling weekly recovery");
         await SelectPage("账号");
-        Check(FindToggle(dialog).IsChecked == false, "Accounts reflects the opt-out from Quota monitoring");
+        Check(FindToggle(dialog, weeklyLabel).IsChecked == false && FindToggle(dialog, scheduledLabel).IsChecked == true,
+            "Accounts reflects both independent settings from Quota monitoring");
+        if (capture >= 0)
+        {
+            await Task.Delay(200);
+            ProductScreenshotSmoke.Capture(dialog, args[capture + 1], "scheduled-reset-accounts.png");
+        }
+
+        var due = DateTimeOffset.UtcNow.AddSeconds(4).ToUnixTimeSeconds();
+        File.WriteAllLines(Path.Combine(home, ".quota-test-short-window"), ["100", due.ToString()]);
+        await main.RefreshFromWidgetAsync();
+        Check(ShortWindow() is { UsedPercent: 100 } && DateTimeOffset.UtcNow.ToUnixTimeSeconds() < due && File.ReadAllLines(messages).Length == 1,
+            "A live exhausted short window is observed before its reset without sending");
+        while (DateTimeOffset.UtcNow.ToUnixTimeSeconds() < due) await Task.Delay(40);
+        await main.RefreshFromWidgetAsync();
+        timeout.Restart();
+        while (ShortWindow() is not { UsedPercent: 1 } && timeout.Elapsed < TimeSpan.FromSeconds(6)) await Task.Delay(30);
+        Check(ShortWindow() is { UsedPercent: 1, ResetsAt: var nextEnd } && nextEnd > due
+            && main.Inbox.Entries.Count(entry => entry.Title == "已发送自然重置刷新消息") == 1
+            && File.ReadAllLines(messages).SequenceEqual(["回复“你好”", "回复“你好”"]),
+            "An expired, still-exhausted short window sends once and immediately refreshes the updated quota");
+        await main.RefreshFromWidgetAsync();
+        Check(File.ReadAllLines(messages).Length == 2, "Polling the updated short window does not send again");
         dialog.Close();
-        Console.WriteLine("PASS Accounts and Quota monitoring share one weekly quota setting; polling sends one temporary greeting");
+        Console.WriteLine("PASS independent weekly and scheduled options in both settings pages; natural reset sends once and refreshes quota");
+
+        QuotaWindow? ShortWindow() => store.LoadCache("current")?.Buckets.SelectMany(bucket => bucket.Windows)
+            .SingleOrDefault(window => window.DurationMinutes == 300);
 
         async Task SelectPage(string page)
         {
@@ -84,8 +117,8 @@ internal static class WeeklyCycleSmoke
         File.WriteAllText(Path.Combine(home, ".quota-test-resets-at"), end.ToUnixTimeSeconds().ToString());
     }
 
-    private static CheckBox FindToggle(DependencyObject root)
-        => Controls<CheckBox>(root).Single(box => AutomationProperties.GetName(box) == "周额度恢复后自动开始计时");
+    private static CheckBox FindToggle(DependencyObject root, string label)
+        => Controls<CheckBox>(root).Single(box => AutomationProperties.GetName(box) == label);
 
     private static IEnumerable<T> Controls<T>(DependencyObject root) where T : DependencyObject
     {

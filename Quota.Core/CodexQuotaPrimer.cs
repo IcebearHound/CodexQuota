@@ -9,7 +9,11 @@ internal static class CodexQuotaPrimer
 {
     internal const string Prompt = "回复“你好”";
 
-    internal static async Task<QuotaPrimerOutcome> RunAsync(CodexClient client, WeeklyQuotaRecovery.Recovery recovery,
+    internal static Task<QuotaPrimerOutcome> RunAsync(CodexClient client, WeeklyQuotaRecovery.Recovery recovery,
+        string directory, Func<bool> canStart, CancellationToken token)
+        => RunAsync(client, usage => WeeklyQuotaRecovery.StillUnused(recovery, usage), directory, canStart, token);
+
+    internal static async Task<QuotaPrimerOutcome> RunAsync(CodexClient client, Func<UsageSnapshot, bool> canSend,
         string directory, Func<bool> canStart, CancellationToken token)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -29,7 +33,7 @@ internal static class CodexQuotaPrimer
         {
             if (!canStart()) return QuotaPrimerOutcome.Skipped;
             var usage = await client.ReadUsageAsync(deadline.Token);
-            if (!WeeklyQuotaRecovery.StillUnused(recovery, usage) || !canStart()) return QuotaPrimerOutcome.Skipped;
+            if (!canSend(usage) || !canStart()) return QuotaPrimerOutcome.Skipped;
             // App-server merges config tables, so an empty override does not remove configured servers.
             // Read only the server names for this directory and disable them in this chat's config.
             var settings = await client.RequestAsync("config/read", new { cwd = directory, includeLayers = false }, deadline.Token);
@@ -41,7 +45,7 @@ internal static class CodexQuotaPrimer
                 if (servers.ValueKind != JsonValueKind.Object) return QuotaPrimerOutcome.Failed;
                 foreach (var server in servers.EnumerateObject()) disabledServers[server.Name] = new { enabled = false };
             }
-            if (!canStart()) return QuotaPrimerOutcome.Skipped;
+            if (!canStart() || !canSend(usage)) return QuotaPrimerOutcome.Skipped;
             var chat = await client.RequestAsync("thread/start", new
             {
                 cwd = directory, ephemeral = true, sandbox = "read-only", approvalPolicy = "never", modelProvider = "openai",
@@ -52,7 +56,7 @@ internal static class CodexQuotaPrimer
                 || thread.Str("id") is not { Length: > 0 } id)
                 return QuotaPrimerOutcome.Failed;
             threadId = id;
-            if (!canStart()) return QuotaPrimerOutcome.Skipped;
+            if (!canStart() || !canSend(usage)) return QuotaPrimerOutcome.Skipped;
             var started = await client.RequestAsync("turn/start", new
             {
                 threadId,

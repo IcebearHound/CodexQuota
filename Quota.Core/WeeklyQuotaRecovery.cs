@@ -47,7 +47,7 @@ public sealed class WeeklyQuotaRecovery
     private static bool IsUsable(UsageSnapshot snapshot)
         => QuotaFailover.Capacity(snapshot, snapshot.FetchedAt, TimeSpan.Zero) is not null;
 
-    private static (string AccountId, string Email)? Identity(UsageSnapshot snapshot)
+    internal static (string AccountId, string Email)? Identity(UsageSnapshot snapshot)
         => snapshot.AccountId?.Trim() is { Length: > 0 } id && snapshot.Email?.Trim().ToUpperInvariant() is { Length: > 0 } email
             ? (id, email) : null;
 
