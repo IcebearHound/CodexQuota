@@ -237,10 +237,10 @@ internal static class NotificationCenterSmoke
             var lightBackground = new RgbColor(239, 243, 247);
             await ArrangeWidget(168, lightBackground);
             var ink = ((SolidColorBrush)Descendants<Polygon>(shortcut).Single().Fill).Color;
-            var name = (TextBlock)widget.FindName("FullNameText");
-            Check(shortcut.TranslatePoint(new Point(shortcut.ActualWidth, 0), bar).X < name.TranslatePoint(new Point(), bar).X
+            var fullPanel = (Grid)widget.FindName("FullPanel");
+            Check(fullPanel.Margin == new Thickness(8, 0, 8, 0)
                 && ContrastColors.Contrast(new(ink.R, ink.G, ink.B), lightBackground) >= 4.5,
-                "The status-bar shortcut has its own space and a contrast-adjusted badge on a light taskbar");
+                "The status bar retains its original spacing and a contrast-adjusted badge on a light taskbar");
             CaptureWidget("taskbar-notifications-detailed-light");
 
             main.Inbox.MarkRead(warning);
@@ -279,7 +279,7 @@ internal static class NotificationCenterSmoke
                 var diamond = Descendants<Polygon>(glyph).Single();
                 var dot = Descendants<Ellipse>(glyph).Last();
                 var description = expected switch { NotificationBadge.Important => "有重要未读通知", NotificationBadge.Unread => "有未读通知", _ => "" };
-                var expectedIcon = entry == bell ? "bell" : entry == flame ? "flame" : "bell-compact";
+                var expectedIcon = entry == bell || entry == shortcut ? "bell" : entry == flame ? "flame" : "bell-compact";
                 Check(glyph.Kind == expectedIcon && NotificationGlyph.GetState(glyph) == expected && AutomationProperties.GetItemStatus(entry) == description
                     && (dot.Visibility == Visibility.Visible) == (expected == NotificationBadge.Unread)
                     && (diamond.Visibility == Visibility.Visible) == (expected == NotificationBadge.Important),
@@ -292,10 +292,16 @@ internal static class NotificationCenterSmoke
             var action = Bounds(active);
             var ring = Bounds((FrameworkElement)widget.FindName("ProgressRing"));
             var reset = Bounds((FrameworkElement)widget.FindName("ResetText"));
-            Check(ring.Width > 0 && action.Right < ring.Left && action.Bottom <= reset.Top,
-                $"The shortcut and its hit target must stay outside the quota ring and reset text ({action}, {ring}, {reset})");
+            var expectedRingSize = Math.Min(24, bar.ActualHeight - 16);
+            Check(Math.Abs(ring.Width - expectedRingSize) < .75 && Math.Abs(ring.X + ring.Width / 2 - bar.ActualWidth / 2) < .75
+                && Math.Abs(reset.X + reset.Width / 2 - bar.ActualWidth / 2) < .75,
+                $"The quota ring retains its original size and stays centered with the countdown ({ring}, {reset})");
+            Check(Math.Abs(action.Width - 9) < .75 && Math.Abs(action.Height - 12) < .75 && action.Right < ring.Left,
+                $"The shortcut uses the original footprint without overlapping the ring ({action}, {ring})");
             var glyph = Glyph(active);
-            var ink = new List<FrameworkElement> { Descendants<AppIcon>(glyph).Single() };
+            var icon = Descendants<AppIcon>(glyph).Single();
+            Check(icon.Width == 8 && icon.Height == 10, "The compact icon retains its original proportions");
+            var ink = new List<FrameworkElement> { icon };
             if (state == NotificationBadge.Important)
             {
                 ink.Add(Descendants<Polygon>(glyph).Single());
@@ -313,7 +319,7 @@ internal static class NotificationCenterSmoke
         static NotificationGlyph Glyph(FrameworkElement entry)
         {
             var content = entry is Button button ? button.Content : ((MenuItem)entry).Header;
-            return Descendants<NotificationGlyph>((DependencyObject)(content is Viewbox box ? box.Child : content)).Single();
+            return Descendants<NotificationGlyph>((DependencyObject)content).Single();
         }
         void CaptureWidget(string name) { if (output is not null) ProductScreenshotSmoke.Capture(bar, output, name + ".png"); }
     }

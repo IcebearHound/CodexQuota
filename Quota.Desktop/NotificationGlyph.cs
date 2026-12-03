@@ -52,14 +52,14 @@ public sealed class NotificationGlyph : Grid
 
     private void ArrangeBadge()
     {
-        icon.Width = icon.Height = Compact ? 12 : double.NaN;
-        icon.HorizontalAlignment = Compact ? HorizontalAlignment.Left : HorizontalAlignment.Stretch;
-        icon.VerticalAlignment = Compact ? VerticalAlignment.Bottom : VerticalAlignment.Stretch;
-        icon.Margin = Compact ? new Thickness(0, 0, 0, 1) : new Thickness(0);
-        badge.Width = badge.Height = Compact ? 7 : 8;
-        badge.Margin = Compact ? new Thickness(0, 1, 0, 0) : new Thickness(0, -3, -3, 0);
-        dot.Width = dot.Height = Compact ? 4 : 5;
-        diamond.Width = diamond.Height = Compact ? 6 : 7;
+        icon.Width = Compact ? 8 : double.NaN;
+        icon.Height = Compact ? 10 : double.NaN;
+        icon.HorizontalAlignment = Compact ? HorizontalAlignment.Center : HorizontalAlignment.Stretch;
+        icon.VerticalAlignment = Compact ? VerticalAlignment.Center : VerticalAlignment.Stretch;
+        badge.Width = badge.Height = Compact ? 4 : 8;
+        badge.Margin = Compact ? new Thickness(0) : new Thickness(0, -3, -3, 0);
+        dot.Width = dot.Height = Compact ? 3 : 5;
+        diamond.Width = diamond.Height = Compact ? 4 : 7;
         halo.RenderTransform = Compact ? Transform.Identity : new ScaleTransform(1.45, 1.45, 4, 4);
     }
 

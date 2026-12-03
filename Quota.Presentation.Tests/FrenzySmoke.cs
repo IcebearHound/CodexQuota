@@ -108,7 +108,7 @@ internal static class FrenzySmoke
         {
             await Settle(widget);
             var strip = (Button)widget.FindName("StripPromotionBadge");
-            Check(strip.Visibility == Visibility.Visible && HasIcon(strip, "bell-compact")
+            Check(strip.Visibility == Visibility.Visible && HasIcon(strip, "bell")
                 && ((Button)widget.FindName("StripFrenzyBadge")).Visibility == Visibility.Collapsed,
                 "The bell uses the single taskbar slot when Frenzy is off");
             Click(strip);
@@ -426,8 +426,7 @@ internal static class FrenzySmoke
         return window.InputHitTest(point) is Visual hit && (hit == button || button.IsAncestorOf(hit));
     }
     private static bool HasIcon(ContentControl control, string kind) => Descendants<AppIcon>(control).Any(icon => icon.Kind == kind)
-        || (control.Content is Viewbox viewbox ? viewbox.Child : control.Content) is DependencyObject content
-            && Descendants<AppIcon>(content).Any(icon => icon.Kind == kind);
+        || control.Content is DependencyObject content && Descendants<AppIcon>(content).Any(icon => icon.Kind == kind);
     private static void Check(bool result, string message) { if (!result) throw new Exception(message); }
     private static async Task Settle(Window window) { await Dispatcher.Yield(DispatcherPriority.ApplicationIdle); window.UpdateLayout(); }
     private static IEnumerable<T> Descendants<T>(DependencyObject root) where T : DependencyObject
