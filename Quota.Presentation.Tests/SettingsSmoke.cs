@@ -3,6 +3,7 @@ using System.Reflection;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using System.Windows.Threading;
 using Quota.Core;
@@ -35,6 +36,7 @@ internal static class SettingsSmoke
         await Settle(guide);
         Check(Toggle(guide, "全部到账后暂停任务").IsChecked == false && !store.LoadSettings().FrenzyPauseOnReset, "Guide reflects a setting changed in Settings");
         guide.Dismiss();
+        await CheckStatusLayout(dialog, output);
 
         var now = DateTimeOffset.UtcNow;
         var global = new PromotionalReset("global-settings", PromotionalResetKind.Global, now, now.AddHours(1), null);
@@ -147,6 +149,46 @@ internal static class SettingsSmoke
         Console.WriteLine("PASS guide hand-off, independent announcement delivery and notification persistence");
 
         void Capture(Window window, string name) { if (output is not null) ProductScreenshotSmoke.Capture(window, output, name + ".png"); }
+    }
+
+    private static async Task CheckStatusLayout(Window dialog, string? output)
+    {
+        dialog.Width = 820;
+        dialog.Height = 820;
+        Descendants<RadioButton>(dialog).Single(tab => tab.GroupName == "settings-pages" && (string)tab.Tag == "状态检测").IsChecked = true;
+        await Settle(dialog);
+        var preview = Descendants<StatusPreviewPanel>(dialog).Single();
+        var scroll = Descendants<ScrollViewer>(dialog).Single(viewer => viewer.Content is StackPanel);
+        var wideViewport = scroll.ViewportWidth;
+        var scrollbar = Descendants<ScrollBar>(scroll).Single(bar => bar.Orientation == Orientation.Vertical);
+        Check(scroll.ScrollableHeight == 0 && scrollbar.Opacity == 0 && !scrollbar.IsHitTestVisible,
+            "The reserved gutter is invisible and inactive when the page fits");
+
+        dialog.Height = 430;
+        await Settle(dialog);
+        Check(scroll.ScrollableHeight > 0 && Math.Abs(scroll.ViewportWidth - wideViewport) < 0.1,
+            $"Status settings keep the same viewport width when overflow changes ({wideViewport} → {scroll.ViewportWidth})");
+        var choice = Descendants<RadioButton>(preview).Single(radio => AutomationProperties.GetName(radio) == CodexStatusExamples.Get(2).Name);
+        choice.IsChecked = true;
+        await Settle(dialog);
+        Check(Descendants<StatusLamp>(preview).Single().Status?.Signal == CodexSignal.NeedsInput,
+            "Status settings remain responsive and show the selected example");
+        if (output is not null) ProductScreenshotSmoke.Capture(dialog, output, "status-settings-short.png");
+        scroll.ScrollToBottom();
+        await Settle(dialog);
+        var issues = Descendants<Button>(dialog).Single(button => AutomationProperties.GetName(button) == L.F("异常会话", "Session issues"));
+        var bounds = issues.TransformToAncestor(scroll).TransformBounds(new(0, 0, issues.ActualWidth, issues.ActualHeight));
+        Check(scroll.VerticalOffset > 0 && bounds.Top >= 0 && bounds.Bottom <= scroll.ActualHeight,
+            "Session issues stay reachable below the status examples");
+        dialog.Height = 720;
+        await Settle(dialog);
+        Check(Math.Abs(scroll.ViewportWidth - wideViewport) < 0.1 && choice is { IsLoaded: true, IsChecked: true },
+            "Resizing through the overflow boundary does not rebuild the status choices or reset the selection");
+
+        Descendants<RadioButton>(dialog).Single(tab => tab.GroupName == "settings-pages" && (string)tab.Tag == "外观").IsChecked = true;
+        await Settle(dialog);
+        Check(scroll.VerticalScrollBarVisibility == ScrollBarVisibility.Auto, "Other settings pages keep automatic scrollbar visibility");
+        Console.WriteLine("PASS status settings keep a stable viewport and reachable diagnostics when content overflows");
     }
 
     private static CheckBox Toggle(Window window, string label) => Descendants<CheckBox>(window).Single(box => AutomationProperties.GetName(box) == label);

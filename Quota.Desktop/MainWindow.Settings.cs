@@ -161,8 +161,11 @@ public partial class MainWindow
                 break;
             default: BuildGeneralSettings(body); break;
         }
-        settingsScroll!.Content = body;
-        settingsScroll.ScrollToVerticalOffset(offset);
+        var scroll = settingsScroll!;
+        // Reserve the gutter on this page so vertical overflow cannot flip the preview's width breakpoint.
+        scroll.VerticalScrollBarVisibility = settingsPage == "状态检测" ? ScrollBarVisibility.Visible : ScrollBarVisibility.Auto;
+        scroll.Content = body;
+        scroll.ScrollToVerticalOffset(offset);
         renderedSettingsPage = settingsPage;
     }
 
