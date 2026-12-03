@@ -16,9 +16,10 @@ internal static class UpdatePromptSmoke
         var state = Field("appUpdateState").GetValue(main)!;
         var check = Method("CheckForAppUpdateAsync");
         var setPhase = state.GetType().GetMethod("Set", BindingFlags.Instance | BindingFlags.NonPublic)!;
-        var next = new AppUpdate(new(4, 7, 0), "CodexQuota-4.7.0-win-x64.zip",
-            new("https://github.com/IcebearHound/CodexQuota/releases/download/v4.7.0/CodexQuota-4.7.0-win-x64.zip"),
-            68 * 1024 * 1024, new string('a', 64), new("https://github.com/IcebearHound/CodexQuota/releases/tag/v4.7.0"))
+        var nextVersion = new Version(typeof(MainWindow).Assembly.GetName().Version!.Major + 1, 0, 0);
+        var next = new AppUpdate(nextVersion, $"CodexQuota-{nextVersion}-win-x64.zip",
+            new($"https://github.com/IcebearHound/CodexQuota/releases/download/v{nextVersion}/CodexQuota-{nextVersion}-win-x64.zip"),
+            68 * 1024 * 1024, new string('a', 64), new($"https://github.com/IcebearHound/CodexQuota/releases/tag/v{nextVersion}"))
         {
             PublishedAt = new DateTimeOffset(2026, 11, 18, 6, 0, 0, TimeSpan.Zero),
             ReleaseNotes = "# Codex Quota 4.7\n\n- **更快启动**：从托盘恢复时更快看到额度。\n"
@@ -93,7 +94,7 @@ internal static class UpdatePromptSmoke
         var skip = Action(prompt, "跳过本次更新");
         var never = Action(prompt, "永不提醒");
         var texts = Descendants<TextBlock>(prompt).Select(block => block.Text).ToArray();
-        Check(texts.Contains("Codex Quota 4.7.0") && texts.Any(text => text.Contains("68.0 MB"))
+        Check(texts.Contains($"Codex Quota {next.Version}") && texts.Any(text => text.Contains("68.0 MB"))
             && texts.Any(text => text.Contains("• 更快启动") && !text.Contains("example.invalid")), "release version, size and plain-text notes are visible");
         var updatePosition = update.TranslatePoint(new Point(update.ActualWidth, update.ActualHeight), prompt);
         var skipPosition = skip.TranslatePoint(new Point(skip.ActualWidth, skip.ActualHeight), prompt);
@@ -142,10 +143,13 @@ internal static class UpdatePromptSmoke
             && !update.IsVisible && !skip.IsVisible && !never.IsVisible, "download progress and cancellation replace the decision actions");
         updateState.Set(AppUpdateState.OutcomePhase(new("failed", next.Version.ToString(), PermissionDenied: true)));
         await Settle(prompt);
-        Check(Action(prompt, "打开 GitHub 下载页").IsVisible && !update.IsVisible && !never.IsVisible
-            && Descendants<TextBlock>(prompt).Any(text => text.Text.Contains("以管理员身份重试")),
-            "a permission failure explains the administrator-assisted update and offers the official download");
+        Check(Action(prompt, "以管理员身份重试").IsVisible && Action(prompt, "打开 GitHub 下载页").IsVisible && !update.IsVisible && !never.IsVisible
+            && Descendants<TextBlock>(prompt).Any(text => text.Text.Contains("复用已校验的更新包")),
+            "a permission failure offers an elevated retry using the verified package");
         Capture(prompt, "update-permission.png");
+        updateState.Set("elevation-canceled"); await Settle(prompt);
+        Check(Action(prompt, "以管理员身份重试").IsVisible && Descendants<TextBlock>(prompt).Any(text => text.Text.Contains("更新包已保留")),
+            "canceling UAC keeps the app and the retry action available");
         setPhase.Invoke(state, ["available", null]); await Settle(prompt);
         Click(skip);
         Check(Prompt() is null && store.LoadSettings().SkippedUpdateVersion == next.Version.ToString(), "skip closes the prompt and persists its exact version");
@@ -166,7 +170,7 @@ internal static class UpdatePromptSmoke
         Tomorrow();
         var newerRelease = next with
         {
-            Version = new Version(4, 7, 1),
+            Version = new Version(nextVersion.Major, 0, 1),
             ReleaseNotes = "## Improvements\n- The dashboard opens faster from the tray.\n- Fixed update dialog placement on secondary displays."
         };
         await Fetch(true, _ => Task.FromResult<AppUpdate?>(newerRelease), rateLimited: true);
@@ -214,7 +218,7 @@ internal static class UpdatePromptSmoke
         Check(SettingsAction(preferences, "Download and update").IsVisible && Prompt() is null, "manual checks can still expose an update");
         updateState.Set(AppUpdateState.OutcomePhase(new("rolled-back", newerRelease.Version.ToString(), PermissionDenied: true)));
         await Settle(preferences);
-        Check(SettingsAction(preferences, "Open GitHub downloads").IsVisible
+        Check(SettingsAction(preferences, "Open GitHub downloads").IsVisible && SettingsAction(preferences, "Retry as administrator").IsVisible
             && !SettingsAction(preferences, "Download and update").IsVisible
             && Descendants<TextBlock>(preferences).Any(text => text.Text.Contains("Retry as administrator")),
             "settings present the same permission-specific action in English");

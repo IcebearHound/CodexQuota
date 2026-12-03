@@ -10,7 +10,7 @@
 
 在「设置 → 通用 → 版本与更新」仍可手动检查和更新，也可重新开启自动检查。
 
-如果 Windows 拒绝读写安装文件，更新弹窗和设置会提示权限不足，并提供「打开 GitHub 下载页」。下载安装程序后，按安装向导提示选择「以管理员身份重试」。便携版也可把新版完整 ZIP 解压到当前用户可写的目录。内置更新不会直接提权。
+如果 Windows 拒绝读写安装文件，在更新弹窗或「设置 → 通用 → 版本与更新」点击「以管理员身份重试」，即可通过 Windows UAC 继续原地更新。取消授权不会退出当前应用。重试会复用与该版本匹配且完整的已校验更新包，不会重新下载；也保留「打开 GitHub 下载页」作为手动升级入口。
 
 自更新从 2.3 完整便携版开始支持。2.2 及旧 Win+W 包没有自更新入口，应手动下载当前正式版的完整便携包。2.3 起不再支持 Windows 内置小组件，更新不再进行 Appx/COM 扩展注册；任务栏小组件继续支持。
 
@@ -26,6 +26,8 @@ GitHub API 限流时，更新器改从同一正式版的 `CodexQuota-update.json
 4. 更新器等待旧进程完全退出并释放句柄。先保存完整备份与恢复清单，再使用临时文件和同目录重命名替换受管理文件；只移除旧清单声明、而新版不再包含的文件。
 5. 启动新程序，等待界面加载确认，并检查两秒内未退出。失败时关闭此次启动的候选进程、恢复旧文件并重新启动旧版。维护租约阻止更新过程中误开旧程序，过期租约不会阻挡启动。
 6. 新版通过启动检查且回滚备份完整后，删除下载 ZIP、解压暂存和该安装目录的旧更新任务，只保留本次的独立回滚。新版后台清理不再使用的 CodexQuota .NET 解包缓存；使用中的文件会保留，后续启动可以重试清理。
+
+管理员重试只提升文件验证和替换进程。它从受保护的临时目录运行，按原发布摘要重新验证缓存 ZIP，再解压和安装。普通权限的协调进程保留恢复备份，并用原来的 Windows 用户身份启动新版和检查启动状态。已校验的缓存包会保留到更新成功；包缺失或校验不符时才重新下载。
 
 账号数据、设置和安装目录中的未知文件不参与覆盖或删除。校验或准备失败（包括安装文件权限不足）时，正在运行的程序不退出。多个更新或恢复任务不能同时安装。
 
@@ -65,7 +67,7 @@ dotnet run --project Quota.Presentation.Tests -c Release -- --update-lifecycle a
 
 The app checks stable releases in the background the first time it opens each day. A tray-only launch can check for updates, but waits for an app window before showing the popup. The popup shows the version, a short changelog and the download size. **Download and update** starts the download, which you can cancel. **Skip this update** suppresses reminders for that version only. **Never remind me** warns that you could miss bug fixes and critical security updates; it turns off automatic checks only after you confirm. Use **Settings → General → Version and updates** to check manually or turn automatic checks back on.
 
-If Windows denies access to the installed files, the update popup and settings offer **Open GitHub downloads**. Download the Windows installer and choose **Retry as administrator** when prompted. For the portable version, you can extract the full ZIP into a writable folder instead. The in-app updater does not elevate.
+If Windows denies access to installed files, choose **Retry as administrator** in the update popup or settings. Windows asks for approval before anything closes. Canceling keeps the app and the verified ZIP, and retries reuse it while it still matches the release. Only the file replacement worker elevates; the app restarts as the original user. **Open GitHub downloads** remains available for manual updates.
 
 In-app updates are supported from the complete 2.3 portable build onward. Users of 2.2 and older Win+W packages should download the current stable portable ZIP manually. Windows Widgets Board support and Appx/COM registration are retired; the ordinary taskbar widget remains supported.
 

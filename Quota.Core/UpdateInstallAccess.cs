@@ -5,7 +5,7 @@ using Microsoft.Win32.SafeHandles;
 namespace Quota.Core;
 
 public sealed class UpdateInstallAccessException(string path, Exception error)
-    : IOException("Access denied to the installed application: " + path, error);
+    : IOException("Access denied to the installed application: " + path + " (" + error.Message + ")", error);
 
 // Classify installation I/O separately from downloads, staging, and app startup.
 internal static class UpdateInstallAccess

@@ -23,7 +23,7 @@ internal sealed class AppUpdateState : Observable
     public bool CanCheck => !Busy;
     public bool CanInstall => Phase == "available";
     public bool CanCancel => Phase == "downloading";
-    public bool NeedsAdministrator => Phase == "permission-required";
+    public bool NeedsAdministrator => Phase is "permission-required" or "elevation-canceled" or "elevation-failed";
     public bool CanManageReminders => CanCheck && !NeedsAdministrator;
     public bool CanOpenRelease => NeedsAdministrator || Phase is "rate-limited" or "check-error" or "error";
     internal static string RecoveryPermissionMessage => L.F(
@@ -36,15 +36,19 @@ internal sealed class AppUpdateState : Observable
     {
         "checking" => L.F("正在检查 GitHub 正式版…", "Checking stable GitHub releases…"),
         "available" => L.F("发现新版本 {0}。确认后后台下载，短暂重启完成更新。", "Version {0} is available. Download in the background, then restart briefly to update.", Version),
-        "downloading" => L.F("正在下载并校验更新包…", "Downloading and verifying the update…"),
+        "downloading" => L.F("正在准备并校验更新包…", "Preparing and verifying the update…"),
         "installing" => L.F("正在交接更新，应用即将重启…", "Handing off the update. The app will restart…"),
         "current" => L.F("当前已是最新正式版。", "You are running the latest stable release."),
         "rate-limited" => L.F("GitHub 暂时限制更新检查。可以打开下载页，或稍后再试。", "GitHub is rate limiting update checks. Open the download page or try again later."),
         "check-error" => L.F("无法检查更新。请稍后重试，或打开 GitHub 下载页。", "Could not check for updates. Try again later or open the GitHub download page."),
         "error" => L.F("更新未完成，请查看更新记录后重试；校验失败不会关闭原程序。", "Update incomplete. Check update history before retrying; failed verification does not close the app."),
         "permission-required" => L.F(
-            "当前权限无法读写安装文件。请在 GitHub 下载 Windows 安装程序，按提示以管理员身份重试。便携版也可解压到可写目录。",
-            "Your current permissions don’t allow access to the installed files. Download the Windows installer from GitHub and choose Retry as administrator when prompted. For the portable version, you can extract the ZIP into a writable folder instead."),
+            "安装文件需要管理员权限。重试会复用已校验的更新包。",
+            "The installed files need administrator access. Retry as administrator to reuse the verified update package."),
+        "elevation-canceled" => L.F("已取消管理员授权。应用未退出，已校验的更新包已保留。",
+            "Administrator approval was canceled. The app is still running and the verified update package was kept."),
+        "elevation-failed" => L.F("未能以管理员身份开始更新。可重试或打开 GitHub 下载页，已校验的更新包会保留。",
+            "The elevated update could not start. Retry or open GitHub downloads; the verified package is kept."),
         "recovery-permission-required" => RecoveryPermissionMessage,
         "failed" => L.F("更新未能完成，当前版本仍可使用；请查看更新记录。", "The update did not complete. The current version remains usable; check update history."),
         "rolled-back" => L.F("已恢复上一版本。详情请查看更新记录。", "The previous version was restored. See update history for details."),
@@ -125,6 +129,8 @@ public partial class MainWindow
         check.SetBinding(IsEnabledProperty, new Binding(nameof(AppUpdateState.CanCheck)) { Source = appUpdateState }); actions.Children.Add(check);
         var install = SettingsControls.Action(L.F("下载并更新", "Download and update"), "rotate-cw", async () => await InstallAppUpdateAsync());
         install.SetBinding(VisibilityProperty, new Binding(nameof(AppUpdateState.CanInstall)) { Source = appUpdateState, Converter = new BoolVisibility() }); actions.Children.Add(install);
+        var elevate = SettingsControls.Action(L.F("以管理员身份重试", "Retry as administrator"), "rotate-cw", async () => await InstallAppUpdateAsync(elevated: true));
+        elevate.SetBinding(VisibilityProperty, new Binding(nameof(AppUpdateState.NeedsAdministrator)) { Source = appUpdateState, Converter = new BoolVisibility() }); actions.Children.Add(elevate);
         var cancel = SettingsControls.Action(L.F("取消下载", "Cancel download"), "x", () => updateDownload?.Cancel());
         cancel.SetBinding(VisibilityProperty, new Binding(nameof(AppUpdateState.CanCancel)) { Source = appUpdateState, Converter = new BoolVisibility() }); actions.Children.Add(cancel);
         var releases = SettingsControls.Action(L.F("打开 GitHub 下载页", "Open GitHub downloads"), "download", OpenUpdateDownloads);
@@ -207,7 +213,8 @@ public partial class MainWindow
         }
         finally { if (automatic) automaticUpdateCheck = null; }
         availableUpdate = update;
-        if (automatic && previousPhase == "permission-required" && update?.Version.ToString() == appUpdateState.Version)
+        if (automatic && previousPhase is ("permission-required" or "elevation-canceled" or "elevation-failed")
+            && update?.Version.ToString() == appUpdateState.Version)
         {
             appUpdateState.Set(previousPhase);
             return;
@@ -240,6 +247,7 @@ public partial class MainWindow
             ? UpdatePromptWindow.RateLimited(owner, appUpdateState.Phase, availableUpdate?.Version, OpenUpdateDownloads)
             : new UpdatePromptWindow(owner, CurrentVersion, update!, appUpdateState,
                 async () => await InstallAppUpdateAsync(confirmed: true),
+                async () => await InstallAppUpdateAsync(confirmed: true, elevated: true),
                 () => { settings.SkippedUpdateVersion = update!.Version.ToString(); SaveSettings(); },
                 () => { SetAutoCheckUpdates(false); QueueSettingsRender(); },
                 () => updateDownload?.Cancel(), OpenUpdateDownloads);
@@ -261,15 +269,23 @@ public partial class MainWindow
                 L.F("打开版本设置查看或安装。", "Open update settings to view or install it."),
                 NotificationCategory.Application, NotificationTone.Neutral, NotificationDestination.Updates, occurrence: "update/" + update.Version);
     }
-    private async Task InstallAppUpdateAsync(bool confirmed = false)
+    private async Task InstallAppUpdateAsync(bool confirmed = false, bool elevated = false)
     {
-        if (demo || exiting || availableUpdate is not { } update || appUpdateState.Busy) return;
+        if (demo || exiting || appUpdateState.Busy || (elevated && !appUpdateState.NeedsAdministrator)) return;
+        if (elevated && availableUpdate is null)
+        {
+            var failedVersion = appUpdateState.Version;
+            await CheckAppUpdateAsync();
+            if (availableUpdate?.Version.ToString() != failedVersion) return;
+            appUpdateState.Set("permission-required", failedVersion);
+        }
+        if (availableUpdate is not { } update) return;
         var owner = confirmed ? updatePrompt ?? AccountDialogOwner : AccountDialogOwner;
         var executable = Environment.ProcessPath!;
         var root = AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar);
         try
         {
-            if (!Path.GetFileName(executable).Equals("CodexQuota.exe", StringComparison.OrdinalIgnoreCase) || !UpdateInstaller.HasInstallationManifest(root))
+            if (!Path.GetFileName(executable).Equals("CodexQuota.exe", StringComparison.OrdinalIgnoreCase) || (!elevated && !UpdateInstaller.HasInstallationManifest(root)))
             {
                 DialogLayout.Alert(owner, L.F("原地更新不可用", "In-place update unavailable"),
                     L.F("请使用 2.3 或之后版本的完整便携版目录。源码运行或旧版 Windows 小组件包不支持原地更新。", "Use the complete portable folder from version 2.3 or later. Source builds and old Windows Widgets packages do not support in-place updates.")); return;
@@ -289,10 +305,11 @@ public partial class MainWindow
         {
             ShowUpdateAccountConflict(owner); return;
         }
-        if (!confirmed && !DialogLayout.Confirm(owner, L.F("更新到 {0}", "Update to {0}", update.Version),
+        if (!elevated && !confirmed && !DialogLayout.Confirm(owner, L.F("更新到 {0}", "Update to {0}", update.Version),
             L.F("后台下载并校验后，应用会短暂退出、原地替换并重新打开。账号与设置保留，启动失败自动恢复上一版。", "After downloading and verification, the app will briefly quit, replace its files and reopen. Accounts and settings are retained; startup failure rolls back to the previous version."),
             L.F("下载并重启", "Download and restart"), L.F("取消", "Cancel"))) return;
         var job = Path.Combine(UpdateRunner.JobsRoot, Guid.NewGuid().ToString("N"));
+        var package = new UpdateArchiveIdentity(update.Size, update.Sha256);
         updateDownload = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
         try
         {
@@ -300,16 +317,29 @@ public partial class MainWindow
             using var stagingLock = new FileStream(Path.Combine(job, UpdateCleanup.StagingLock), FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
             appUpdateState.Percent = 0; appUpdateState.Set("downloading");
             settings.LastUpdateJob = job; SaveSettings(); QueueSettingsRender();
-            using var http = CreateUpdateHttp();
-            var progress = new Progress<double>(value => appUpdateState.Percent = value);
             var cancellation = updateDownload.Token;
-            await Task.Run(() => new AppUpdateClient(http).DownloadAsync(update, Path.Combine(job, "download.zip"), progress, cancellation));
-            await Task.Run(() => UpdatePackage.ExtractAsync(Path.Combine(job, "download.zip"), Path.Combine(job, "stage"), update.Version, updateDownload.Token));
-            var product = FileVersionInfo.GetVersionInfo(Path.Combine(job, "stage", "CodexQuota.exe")).ProductVersion?.Split('+')[0];
-            if (product != update.Version.ToString()) throw new InvalidDataException("The application version differs from release metadata.");
+            using var parent = Process.GetCurrentProcess();
+            var plan = new UpdatePlan(root, job, update.Version.ToString(), parent.Id, parent.StartTime.ToUniversalTime().Ticks, Guid.NewGuid().ToString("N"), []);
+            var planPath = Path.Combine(job, "plan.json");
+            UpdateInstaller.Write(planPath, plan);
+            await using var cached = await Task.Run(() => UpdateCleanup.OpenCachedArchiveAsync(UpdateRunner.JobsRoot, root, plan.Version, package, cancellation));
+            var archive = cached?.Name ?? Path.Combine(job, "download.zip");
+            if (cached is null)
+            {
+                using var http = CreateUpdateHttp();
+                var progress = new Progress<double>(value => appUpdateState.Percent = value);
+                await Task.Run(() => new AppUpdateClient(http).DownloadAsync(update, archive, progress, cancellation));
+            }
+            if (!elevated)
+            {
+                var stage = Path.Combine(job, "stage");
+                if (cached is not null) await Task.Run(() => UpdatePackage.ExtractAsync(cached, stage, update.Version, cancellation));
+                else await Task.Run(() => UpdatePackage.ExtractAsync(archive, stage, update.Version, cancellation));
+                UpdateRunner.CheckStagedVersion(plan, stage);
+            }
             if (!TryBeginUpdateHandoff(cancellation))
             {
-                appUpdateState.Set("available");
+                appUpdateState.Set(elevated ? "permission-required" : "available");
                 ShowUpdateAccountConflict(owner);
                 return;
             }
@@ -319,40 +349,53 @@ public partial class MainWindow
             var restart = new System.Collections.Generic.List<string>();
             if (!IsVisible) restart.Add("--background");
             if (Array.IndexOf(Environment.GetCommandLineArgs(), "--data-dir") >= 0) { restart.Add("--data-dir"); restart.Add(store.Root); }
-            using var parent = Process.GetCurrentProcess();
-            var plan = new UpdatePlan(root, job, update.Version.ToString(), parent.Id, parent.StartTime.ToUniversalTime().Ticks, Guid.NewGuid().ToString("N"), restart.ToArray());
-            await Task.Run(() => { File.Copy(executable, Path.Combine(job, "Updater.exe")); UpdateInstaller.Write(Path.Combine(job, "plan.json"), plan); _ = UpdateInstaller.Validate(plan); });
+            plan = plan with { RestartArguments = restart.ToArray(), CoordinateElevation = elevated };
+            await Task.Run(() => { File.Copy(executable, Path.Combine(job, "Updater.exe")); UpdateInstaller.Write(planPath, plan); if (!elevated) _ = UpdateInstaller.Validate(plan); });
             File.WriteAllText(Path.Combine(job, "RECOVERY.txt"), "Exit CodexQuota before recovery. / 恢复前请退出 CodexQuota。\r\n& \"" + Path.Combine(job, "Updater.exe") + "\" --recover-update \"" + Path.Combine(job, "plan.json") + "\"\r\n"
                 + "If Windows denies access to the installed files, ask an administrator to check the installation folder permissions before you retry.\r\n"
                 + "如果 Windows 拒绝访问安装文件，请先让管理员检查安装目录的权限，再重试。\r\n");
             settings.LastUpdateJob = job; SaveSettings();
             using var ready = new EventWaitHandle(false, EventResetMode.ManualReset, UpdateRunner.EventName(plan.Nonce, "Ready"));
             var start = new ProcessStartInfo(Path.Combine(job, "Updater.exe")) { UseShellExecute = false, CreateNoWindow = true };
-            start.ArgumentList.Add("--apply-update"); start.ArgumentList.Add(Path.Combine(job, "plan.json"));
+            start.ArgumentList.Add("--apply-update"); start.ArgumentList.Add(planPath);
+            using var administrator = elevated
+                ? Process.Start(await UpdateElevation.BuildLauncherAsync(plan, archive, package, cancellation)) ?? throw new IOException("The administrator updater did not start.")
+                : null;
             using var helper = Process.Start(start) ?? throw new IOException("The updater did not start.");
-            var readiness = Task.Run(() => ready.WaitOne(TimeSpan.FromSeconds(20)));
-            await Task.WhenAny(readiness, helper.WaitForExitAsync());
+            var readiness = Task.Run(() => ready.WaitOne(TimeSpan.FromSeconds(elevated ? 60 : 20)));
+            var completion = helper.WaitForExitAsync();
+            if (administrator is null) await Task.WhenAny(readiness, completion);
+            else await Task.WhenAny(readiness, completion, administrator.WaitForExitAsync());
             if (!ready.WaitOne(0) || helper.HasExited)
             {
-                if (helper.HasExited && ReadPermissionFailure(job, plan.Version) is { } result)
+                if (ReadPermissionFailure(job, plan.Version) is { } result)
                 {
-                    appUpdateState.Set(AppUpdateState.OutcomePhase(result), result.Version);
+                    appUpdateState.Set(elevated ? "elevation-failed" : AppUpdateState.OutcomePhase(result), result.Version);
                     return;
+                }
+                if (elevated && !helper.HasExited)
+                {
+                    helper.Kill(); // The coordinator never acknowledged readiness; no files have been replaced.
+                    await completion;
                 }
                 throw new IOException("The updater could not prepare the installation.");
             }
             Exit();
         }
-        catch (OperationCanceledException) { if (!exiting) appUpdateState.Set("available"); }
+        catch (OperationCanceledException) { if (!exiting) appUpdateState.Set(elevated ? "permission-required" : "available"); }
+        catch (System.ComponentModel.Win32Exception error) when (elevated && error.NativeErrorCode == 1223)
+        {
+            appUpdateState.Set("elevation-canceled", update.Version.ToString());
+            SavePermissionOutcome(job, update.Version.ToString(), "Administrator approval was canceled.");
+        }
         catch (UpdateInstallAccessException error)
         {
             appUpdateState.Set("permission-required", update.Version.ToString());
-            try { UpdateInstaller.Write(Path.Combine(job, "result.json"), new UpdateResult("failed", update.Version.ToString(), error.Message, PermissionDenied: true)); }
-            catch (Exception failure) when (failure is IOException or UnauthorizedAccessException) { }
+            SavePermissionOutcome(job, update.Version.ToString(), error.Message);
         }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or HttpRequestException or System.Text.Json.JsonException or System.ComponentModel.Win32Exception or InvalidOperationException)
         {
-            appUpdateState.Set("error");
+            appUpdateState.Set(elevated ? "elevation-failed" : "error");
             try { UpdateInstaller.Write(Path.Combine(job, "download-error.json"), new UpdateResult("failed", update.Version.ToString(), error.GetType().Name + ": " + error.Message)); } catch (Exception failure) when (failure is IOException or UnauthorizedAccessException) { }
         }
         finally
@@ -360,6 +403,11 @@ public partial class MainWindow
             updateDownload?.Dispose(); updateDownload = null;
             if (!exiting) { IsEnabled = true; if (settingsWindow is { } preferences) preferences.IsEnabled = true; if (taskbarWidget is { } strip) strip.IsEnabled = true; if (guideWindow is { } guide) guide.IsEnabled = true; }
         }
+    }
+    private static void SavePermissionOutcome(string job, string version, string reason)
+    {
+        try { UpdateInstaller.Write(Path.Combine(job, "result.json"), new UpdateResult("failed", version, reason, PermissionDenied: true)); }
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException) { }
     }
     private static UpdateResult? ReadPermissionFailure(string job, string version)
     {

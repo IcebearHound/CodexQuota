@@ -12,6 +12,27 @@ public sealed record AppUpdate(Version Version, string AssetName, Uri DownloadUr
     public DateTimeOffset? PublishedAt { get; init; }
 }
 
+public sealed record UpdateArchiveIdentity(long Size, string Sha256)
+{
+    // Keep the verified handle open so the bytes consumed next cannot be replaced
+    // between verification and extraction (including at the elevation boundary).
+    public async Task<FileStream> OpenVerifiedAsync(string path, CancellationToken cancellation = default)
+    {
+        if (Size is <= 0 or > AppUpdateClient.MaximumDownload || Sha256.Length != 64 || !Sha256.All(Uri.IsHexDigit))
+            throw new InvalidDataException("Invalid update archive identity.");
+        UpdateInstaller.EnsurePhysical(path);
+        var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, true);
+        try
+        {
+            if (stream.Length != Size || !CryptographicOperations.FixedTimeEquals(await SHA256.HashDataAsync(stream, cancellation), Convert.FromHexString(Sha256)))
+                throw new InvalidDataException("The cached package does not match the verified release.");
+            stream.Position = 0;
+            return stream;
+        }
+        catch { await stream.DisposeAsync(); throw; }
+    }
+}
+
 public sealed class UpdateRateLimitedException() : HttpRequestException("GitHub is rate limiting update checks and no fallback feed is available.");
 
 public static class AppUpdatePolicy

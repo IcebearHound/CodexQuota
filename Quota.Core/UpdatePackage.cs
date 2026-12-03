@@ -33,8 +33,13 @@ public static class UpdatePackage
     }
     public static async Task<UpdatePayload> ExtractAsync(string archive, string stage, Version expected, CancellationToken cancellation = default)
     {
+        await using var stream = File.OpenRead(archive);
+        return await ExtractAsync(stream, stage, expected, cancellation);
+    }
+    public static async Task<UpdatePayload> ExtractAsync(Stream archive, string stage, Version expected, CancellationToken cancellation = default)
+    {
         if (Directory.Exists(stage)) throw new IOException("Choose a fresh staging directory.");
-        using var zip = ZipFile.OpenRead(archive);
+        using var zip = new ZipArchive(archive, ZipArchiveMode.Read, leaveOpen: true);
         var prefix = $"CodexQuota-{expected}-win-x64/";
         var files = new Dictionary<string, ZipArchiveEntry>(StringComparer.OrdinalIgnoreCase); long size = 0;
         foreach (var entry in zip.Entries)

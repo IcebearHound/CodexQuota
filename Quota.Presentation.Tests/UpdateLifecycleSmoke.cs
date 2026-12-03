@@ -3,7 +3,9 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Security.AccessControl;
 using System.Security.Principal;
+using System.Security.Cryptography;
 using Quota.Core;
+using Quota.Desktop;
 
 internal static class UpdateLifecycleSmoke
 {
@@ -20,12 +22,19 @@ internal static class UpdateLifecycleSmoke
         await Scenario(directory, previous, app, "success", false, true);
         await Scenario(directory, previous, app, "rollback", true, false);
         await Scenario(directory, app, app, "permission-denied", false, false, denyInstallation: true);
+        var archive = Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(app))!, $"CodexQuota-{FileVersionInfo.GetVersionInfo(app).ProductVersion}-win-x64.zip");
+        if (File.Exists(archive))
+        {
+            await Scenario(directory, app, app, "admin-handoff", false, false, elevationArchive: archive);
+            await Scenario(directory, app, app, "admin-rollback", true, false, elevationArchive: archive);
+            await Scenario(directory, app, app, "admin-tampered", false, false, elevationArchive: archive, tamperArchive: true);
+        }
         if (options.Count > 0) await Scenario(directory, previous, app, "health-failure", false, false, Path.GetFullPath(options[0]));
         Console.WriteLine("PASS real executable handoff, original-directory replacement, healthy restart, independent recovery and failed-launch rollback");
         return 0;
     }
     private static async Task Scenario(string directory, string previous, string app, string name, bool broken, bool recover, string? healthFailure = null,
-        bool denyInstallation = false)
+        bool denyInstallation = false, string? elevationArchive = null, bool tamperArchive = false)
     {
         var root = Path.Combine(directory, name, "install"); var job = Path.Combine(directory, name, "job"); var profile = Path.Combine(directory, name, "profile");
         Directory.CreateDirectory(root); Directory.CreateDirectory(Path.Combine(job, "stage"));
@@ -63,9 +72,67 @@ internal static class UpdateLifecycleSmoke
         string[] launchArgs = ["--demo", "--data-dir", profile];
         // An update started from settings while the main panel is hidden restarts in the tray.
         var plan = new UpdatePlan(root, job, manifest.Version, parent.Id, parent.StartTime.ToUniversalTime().Ticks, nonce,
-            recover ? [.. launchArgs, "--background"] : launchArgs);
+            recover ? [.. launchArgs, "--background"] : launchArgs) { CoordinateElevation = elevationArchive is not null };
         var planPath = Path.Combine(job, "plan.json"); UpdateInstaller.Write(planPath, plan);
         using var ready = new EventWaitHandle(false, EventResetMode.ManualReset, Event(nonce, "Ready"));
+        if (elevationArchive is not null)
+        {
+            var protectedJob = Directory.CreateDirectory(Path.Combine(directory, name, "protected-job")).FullName;
+            await using var zip = File.OpenRead(elevationArchive);
+            var hash = Convert.ToHexString(await SHA256.HashDataAsync(zip));
+            var identity = new UpdateArchiveIdentity(zip.Length, tamperArchive ? new string('0', 64) : hash);
+            var launcher = await UpdateElevation.BuildLauncherAsync(plan, elevationArchive, identity, CancellationToken.None);
+            Check(launcher.UseShellExecute && launcher.Verb == "runas" && Path.IsPathFullyQualified(launcher.FileName)
+                && !launcher.ArgumentList.Contains(elevationArchive), "explicit elevation uses the fixed Windows entry point with encoded data");
+            var outside = Path.Combine(job, UpdateElevation.RequestName);
+            UpdateInstaller.Write(outside, new ElevatedUpdateRequest(plan with { JobRoot = protectedJob }, elevationArchive, identity, "", ""));
+            var untrusted = new ProcessStartInfo(Path.Combine(job, "Updater.exe")) { UseShellExecute = false };
+            untrusted.ArgumentList.Add("--apply-update"); untrusted.ArgumentList.Add(outside);
+            using (var bypass = Process.Start(untrusted)!)
+            {
+                await bypass.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(15));
+                Check(bypass.ExitCode == 1 && !File.Exists(Path.Combine(job, "result.json")),
+                    "the administrator request cannot run from an ordinary writable job");
+            }
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(65));
+            var userPlan = UpdateInstaller.Read<UpdatePlan>(planPath);
+            Check(userPlan.CoordinateElevation, "the ordinary helper plan identifies its coordinator role");
+            var coordinator = UpdateElevation.CoordinateAsync(userPlan, protectedJob, timeout.Token, broken ? _ => Task.FromResult(false) : null);
+            var request = new ElevatedUpdateRequest(plan with { JobRoot = protectedJob, RestartArguments = [] }, elevationArchive, identity, "", "");
+            var worker = UpdateElevation.RunWorkerAsync(request);
+            var stopped = false;
+            try
+            {
+                if (tamperArchive)
+                {
+                    Check(await coordinator.WaitAsync(timeout.Token) == 1 && await worker.WaitAsync(timeout.Token) == 0
+                        && !ready.WaitOne(0) && !parent.HasExited
+                        && !File.Exists(Path.Combine(root, UpdateMaintenance.Marker))
+                        && !File.Exists(Path.Combine(job, "transaction.json")), "mismatched cached bytes are refused before handoff");
+                    Console.WriteLine("PASS administrator worker refuses tampered cached bytes without closing the app");
+                    return;
+                }
+                var signaled = Task.Run(() => ready.WaitOne(TimeSpan.FromSeconds(25)));
+                await Task.WhenAny(signaled, coordinator);
+                var details = Path.Combine(job, "result.json");
+                Check(ready.WaitOne(0), "elevated preparation reached readiness: " + (File.Exists(details) ? File.ReadAllText(details) : ""));
+                parentStop.Set(); await parent.WaitForExitAsync().WaitAsync(timeout.Token);
+                stopped = true; parent.Dispose();
+                Check(await coordinator.WaitAsync(timeout.Token) == (broken ? 1 : 0) && await worker.WaitAsync(timeout.Token) == 0,
+                    "protected worker and original-user coordinator completed: " + File.ReadAllText(details));
+                var outcome = UpdateInstaller.Read<UpdateResult>(details);
+                Check(outcome.Status == (broken ? "rolled-back" : "success"), "expected protected update outcome");
+                Check(File.ReadAllText(Path.Combine(job, "backup", "README.md")) == "old readme"
+                    && (File.ReadAllText(Path.Combine(root, "README.md")) == "old readme") == broken
+                    && File.ReadAllText(Path.Combine(root, "user-file.txt")) == "keep this user file",
+                    "protected worker preserved recovery and installed or restored the expected files");
+                await CloseFixture(root);
+                Console.WriteLine(broken ? "PASS administrator retry rolls back and restarts through the original-user coordinator"
+                    : "PASS administrator retry protocol reuses the archive, saves recovery and restarts through the original-user coordinator");
+                return;
+            }
+            finally { if (!stopped && !parent.HasExited) { parentStop.Set(); await parent.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(15)); } }
+        }
         var helperStart = new ProcessStartInfo(Path.Combine(job, "Updater.exe")) { UseShellExecute = false, CreateNoWindow = true };
         helperStart.ArgumentList.Add("--apply-update"); helperStart.ArgumentList.Add(planPath);
         if (denyInstallation)

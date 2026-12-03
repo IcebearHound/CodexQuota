@@ -39,7 +39,7 @@ internal sealed class UpdatePromptWindow : Window
     }
 
     internal UpdatePromptWindow(Window owner, Version current, AppUpdate update, AppUpdateState state,
-        Func<Task> install, Action skip, Action neverRemind, Action cancel, Action openDownloads)
+        Func<Task> install, Func<Task> elevate, Action skip, Action neverRemind, Action cancel, Action openDownloads)
     {
         DialogLayout.Configure(this, owner, L.F("发现新版本", "Update available"), 476);
         ShowActivated = false;
@@ -119,12 +119,16 @@ internal sealed class UpdatePromptWindow : Window
         updateButton.Click += async (_, _) => await install();
         VisibleWhen(updateButton, nameof(AppUpdateState.CanInstall));
         actions.Children.Add(updateButton);
-        var downloadInstaller = new Button { Content = L.F("打开 GitHub 下载页", "Open GitHub downloads"), FontWeight = FontWeights.SemiBold };
-        downloadInstaller.SetResourceReference(Control.ForegroundProperty, "Accent");
-        downloadInstaller.SetResourceReference(Control.BorderBrushProperty, "Accent");
+        var downloadInstaller = new Button { Content = L.F("打开 GitHub 下载页", "Open GitHub downloads"), Margin = new Thickness(0, 0, 8, 0) };
         downloadInstaller.Click += (_, _) => openDownloads();
         VisibleWhen(downloadInstaller, nameof(AppUpdateState.NeedsAdministrator));
         actions.Children.Add(downloadInstaller);
+        var retry = new Button { Content = L.F("以管理员身份重试", "Retry as administrator"), FontWeight = FontWeights.SemiBold };
+        retry.SetResourceReference(Control.ForegroundProperty, "Accent");
+        retry.SetResourceReference(Control.BorderBrushProperty, "Accent");
+        retry.Click += async (_, _) => await elevate();
+        VisibleWhen(retry, nameof(AppUpdateState.NeedsAdministrator));
+        actions.Children.Add(retry);
         var cancelButton = new Button { Content = L.F("取消下载", "Cancel download") };
         cancelButton.Click += (_, _) => cancel();
         VisibleWhen(cancelButton, nameof(AppUpdateState.CanCancel));

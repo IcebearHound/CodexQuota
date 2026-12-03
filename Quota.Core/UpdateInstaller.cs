@@ -3,7 +3,11 @@ using System.Text.Json;
 namespace Quota.Core;
 
 public sealed record UpdatePlan(string InstallRoot, string JobRoot, string Version, int ParentId,
-    long ParentStartedUtcTicks, string Nonce, string[] RestartArguments);
+    long ParentStartedUtcTicks, string Nonce, string[] RestartArguments)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool CoordinateElevation { get; init; }
+}
 public sealed record UpdateBackup(string Path, bool Existed);
 public sealed record UpdateJournal(UpdateBackup[] Files);
 public sealed record UpdateResult(string Status, string Version, string? Error = null, bool PermissionDenied = false);
@@ -78,7 +82,8 @@ public static class UpdateInstaller
             throw new InvalidDataException("Invalid update location or identity.");
         EnsurePhysical(root); EnsurePhysical(job);
     }
-    public static async Task<UpdateResult> ApplyAsync(UpdatePlan plan, Func<Task<bool>> acceptCandidate)
+    public static async Task<UpdateResult> ApplyAsync(UpdatePlan plan, Func<Task<bool>> acceptCandidate,
+        Func<Task>? backupPrepared = null, Action<string, string>? copyBackup = null)
     {
         var manifest = Validate(plan);
         for (var retry = 0; ; retry++)
@@ -94,29 +99,43 @@ public static class UpdateInstaller
         foreach (var entry in entries.Where(entry => entry.Existed))
         {
             var destination = FileAt(backup, entry.Path); Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-            File.Copy(FileAt(plan.InstallRoot, entry.Path), destination, false);
+            var source = FileAt(plan.InstallRoot, entry.Path);
+            if (copyBackup is null) File.Copy(source, destination, false);
+            else copyBackup(source, destination);
         }
         // Publish the complete backup journal before touching any installed file.
         Write(Path.Combine(plan.JobRoot, "transaction.json"), new UpdateJournal(entries));
+        if (backupPrepared is not null) await backupPrepared();
+        var originals = entries.ToDictionary(entry => entry.Path, StringComparer.OrdinalIgnoreCase);
+        var changed = new List<UpdateBackup>();
         UpdateResult result;
         try
         {
             foreach (var file in manifest.Files)
+            {
                 Replace(FileAt(Path.Combine(plan.JobRoot, "stage"), file), FileAt(plan.InstallRoot, file));
-            foreach (var file in old.Files.Except(manifest.Files, StringComparer.OrdinalIgnoreCase)) DeleteInstalledFile(FileAt(plan.InstallRoot, file));
+                changed.Add(originals[file]);
+            }
+            foreach (var file in old.Files.Except(manifest.Files, StringComparer.OrdinalIgnoreCase))
+            {
+                DeleteInstalledFile(FileAt(plan.InstallRoot, file));
+                changed.Add(originals[file]);
+            }
             if (!await acceptCandidate()) throw new IOException("The new version did not pass its startup health check.");
             result = new("success", plan.Version);
         }
         catch (Exception error)
         {
-            try { Restore(plan); result = new("rolled-back", plan.Version, error.Message, error is UpdateInstallAccessException); }
+            // A failed atomic replacement leaves its destination intact. Avoid
+            // turning a transient image lock into a failed rollback of that file.
+            try { RestoreFiles(plan, changed.AsEnumerable().Reverse()); result = new("rolled-back", plan.Version, error.Message, error is UpdateInstallAccessException); }
             catch (Exception recovery)
             { result = new("recovery-needed", plan.Version, error.Message + " / Rollback: " + recovery.Message, recovery is UpdateInstallAccessException); }
         }
         Write(Path.Combine(plan.JobRoot, "result.json"), result);
         return result;
     }
-    private static UpdatePayload ReadInstalled(string root)
+    public static UpdatePayload ReadInstalled(string root)
     {
         var path = FileAt(root, "install-files.json");
         var json = UpdateInstallAccess.At(path, () => File.ReadAllText(path));
@@ -124,10 +143,11 @@ public static class UpdateInstaller
         if (!System.Version.TryParse(old.Version, out var version)) throw new InvalidDataException("Invalid installed version.");
         return UpdatePackage.ReadManifest(json, version);
     }
-    public static void Restore(UpdatePlan plan)
+    public static void Restore(UpdatePlan plan) => RestoreFiles(plan, ReadBackup(plan).Files);
+
+    private static void RestoreFiles(UpdatePlan plan, IEnumerable<UpdateBackup> entries)
     {
-        var journal = ReadBackup(plan);
-        foreach (var entry in journal.Files)
+        foreach (var entry in entries)
         {
             var target = FileAt(plan.InstallRoot, entry.Path);
             if (entry.Existed) Replace(FileAt(Path.Combine(plan.JobRoot, "backup"), entry.Path), target);
@@ -142,7 +162,7 @@ public static class UpdateInstaller
         EnsureReplaceable(path);
         using var handle = UpdateInstallAccess.At(path, () => File.OpenHandle(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None));
     }
-    internal static UpdateJournal ReadBackup(UpdatePlan plan)
+    public static UpdateJournal ReadBackup(UpdatePlan plan)
     {
         ValidateLocation(plan);
         var path = Path.Combine(plan.JobRoot, "transaction.json");
@@ -168,7 +188,18 @@ public static class UpdateInstaller
             using var input = File.OpenRead(source);
             UpdateInstallAccess.At(temporary, () => File.Copy(source, temporary, false));
             EnsureReplaceable(destination);
-            UpdateInstallAccess.At(destination, () => File.Move(temporary, destination, true));
+            for (var retry = 0; ; retry++)
+            {
+                try { UpdateInstallAccess.At(destination, () => File.Move(temporary, destination, true)); break; }
+                catch (IOException error) when (OperatingSystem.IsWindows() && retry < 30
+                    && Path.GetFileName(destination).Equals("CodexQuota.exe", StringComparison.OrdinalIgnoreCase)
+                    && ((error.HResult & 0xffff) is 32 or 33 || error.InnerException?.HResult == unchecked((int)0x80070005)))
+                {
+                    // Windows can retain an image mapping briefly after exit,
+                    // even when the preceding exclusive file probe succeeded.
+                    Thread.Sleep(100);
+                }
+            }
         }
         finally { if (File.Exists(temporary)) DeleteInstalledFile(temporary); }
     }

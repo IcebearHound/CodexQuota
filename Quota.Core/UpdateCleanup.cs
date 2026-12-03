@@ -84,6 +84,32 @@ public static class UpdateCleanup
         return null;
     }
 
+    public static async Task<FileStream?> OpenCachedArchiveAsync(string jobsRoot, string installRoot, string version,
+        UpdateArchiveIdentity identity, CancellationToken cancellation = default)
+    {
+        var candidates = new List<string>();
+        Try(() =>
+        {
+            UpdateInstaller.EnsurePhysical(jobsRoot);
+            var root = new DirectoryInfo(jobsRoot);
+            if (!root.Exists) return;
+            foreach (var job in root.EnumerateDirectories().OrderByDescending(job => job.CreationTimeUtc))
+                Try(() =>
+                {
+                    if (Guid.TryParseExact(job.Name, "N", out _) && !IsLink(job)
+                        && ReadPlan(job) is { } plan && SamePath(plan.InstallRoot, installRoot) && plan.Version == version
+                        && File.Exists(EntryAt(job, "download.zip"))) candidates.Add(EntryAt(job, "download.zip"));
+                });
+        });
+        foreach (var archive in candidates)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            try { return await identity.OpenVerifiedAsync(archive, cancellation); }
+            catch (Exception error) when (error is InvalidDataException or FileNotFoundException or DirectoryNotFoundException) { }
+        }
+        return null;
+    }
+
     public static void PruneRuntimeCaches(string cacheRoot, IReadOnlySet<string> liveBundleIds, bool updaterRunning)
     {
         Try(() =>

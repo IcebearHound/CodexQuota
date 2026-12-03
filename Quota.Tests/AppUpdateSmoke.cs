@@ -104,6 +104,35 @@ internal static class AppUpdateSmoke
             await new AppUpdateClient(http).DownloadAsync(Update(bytes), output, progress);
             Check(File.ReadAllBytes(output).SequenceEqual(bytes) && progress.Value == 100);
         });
+        await test("retries reuse the original verified archive and refuse modified or unrelated downloads", async () =>
+        {
+            var directory = Path.Combine(root, "cached-update");
+            var install = Path.Combine(directory, "install");
+            var jobs = Path.Combine(directory, "jobs");
+            var data = Encoding.UTF8.GetBytes("verified release bytes");
+            var identity = new UpdateArchiveIdentity(data.Length, Convert.ToHexString(SHA256.HashData(data)));
+            string Cache(string target, byte[] bytes)
+            {
+                var job = Directory.CreateDirectory(Path.Combine(jobs, Guid.NewGuid().ToString("N"))).FullName;
+                UpdateInstaller.Write(Path.Combine(job, "plan.json"), new UpdatePlan(target, job, "3.0.0", 0, 0, Guid.NewGuid().ToString("N"), []));
+                var file = Path.Combine(job, "download.zip"); File.WriteAllBytes(file, bytes); return file;
+            }
+            var expected = Cache(install, data);
+            _ = Cache(Path.Combine(directory, "other-install"), data);
+            _ = Cache(install, Encoding.UTF8.GetBytes("modified release bytes"));
+            for (var attempt = 0; attempt < 2; attempt++)
+            {
+                await using var cached = await UpdateCleanup.OpenCachedArchiveAsync(jobs, install, "3.0.0", identity);
+                Check(cached is not null && cached.Name == expected && cached.Position == 0);
+                if (OperatingSystem.IsWindows()) await Throws<IOException>(() =>
+                {
+                    using var writer = File.Open(expected, FileMode.Open, FileAccess.Write, FileShare.ReadWrite);
+                    return Task.CompletedTask;
+                });
+            }
+            File.WriteAllText(expected, "corrupted before retry");
+            Check(await UpdateCleanup.OpenCachedArchiveAsync(jobs, install, "3.0.0", identity) is null && File.Exists(expected));
+        });
         await test("tampered truncated and oversized downloads are removed before installation", async () =>
         {
             var expected = Encoding.UTF8.GetBytes("valid package");

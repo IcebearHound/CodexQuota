@@ -15,6 +15,12 @@ internal static class UpdateRunner
     internal static string EventName(string nonce, string suffix) => @"Local\CodexQuota.Update." + nonce + "." + suffix;
     internal static async Task<int> RunAsync(string planPath, bool recover)
     {
+        if (!recover && Path.GetFileName(planPath).Equals(UpdateElevation.RequestName, StringComparison.OrdinalIgnoreCase))
+        {
+            try { return await UpdateElevation.WorkAsync(planPath); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or System.Text.Json.JsonException or OperationCanceledException)
+            { return 1; }
+        }
         UpdatePlan? plan = null;
         var parentExited = false;
         var ownsLease = false;
@@ -29,6 +35,13 @@ internal static class UpdateRunner
                 throw new InvalidDataException("The updater must run from its independent recovery directory.");
             UpdateInstaller.EnsurePhysical(plan.JobRoot);
             using var jobLock = new FileStream(Path.Combine(plan.JobRoot, UpdateCleanup.RunningLock), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+            if (!recover && plan.CoordinateElevation)
+            {
+                var exit = await UpdateElevation.CoordinateAsync(plan);
+                jobLock.Dispose();
+                if (exit == 0) UpdateCleanup.PruneJobs(JobsRoot, plan.JobRoot, plan.InstallRoot, plan.Version);
+                return exit;
+            }
             if (recover)
             {
                 // Windows refuses the exclusive write probe if the application is still running.
@@ -39,10 +52,7 @@ internal static class UpdateRunner
             }
             _ = UpdateInstaller.Validate(plan);
             if (UpdateMaintenance.BlocksStartup(plan.InstallRoot)) throw new IOException("Another update is already running.");
-            using var parent = Process.GetProcessById(plan.ParentId);
-            if (parent.StartTime.ToUniversalTime().Ticks != plan.ParentStartedUtcTicks
-                || !Path.GetFullPath(parent.MainModule!.FileName).Equals(UpdateInstaller.FileAt(plan.InstallRoot, "CodexQuota.exe"), StringComparison.OrdinalIgnoreCase))
-                throw new IOException("The update parent process no longer matches.");
+            using var parent = OpenParent(plan);
             using (var self = Process.GetCurrentProcess())
                 UpdateMaintenance.WriteLease(plan.InstallRoot, new UpdateLease(self.Id, self.StartTime.ToUniversalTime().Ticks, plan.Nonce, plan.JobRoot));
             ownsLease = true;
@@ -50,24 +60,8 @@ internal static class UpdateRunner
             using (var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30))) await parent.WaitForExitAsync(timeout.Token);
             parent.Dispose(); // Release the old image's process handle before replacing it.
             parentExited = true;
-            using var health = new EventWaitHandle(false, EventResetMode.ManualReset, EventName(plan.Nonce, "Health"));
-            using var stop = new EventWaitHandle(false, EventResetMode.ManualReset, EventName(plan.Nonce, "Stop"));
-            var result = await UpdateInstaller.ApplyAsync(plan, async () =>
-            {
-                using var candidate = Start(plan, true);
-                var healthy = await Task.Run(() => health.WaitOne(TimeSpan.FromSeconds(25)));
-                if (healthy) { await Task.Delay(2000); healthy = !candidate.HasExited; }
-                if (healthy) return true;
-                stop.Set();
-                if (!candidate.HasExited)
-                {
-                    using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(8));
-                    try { await candidate.WaitForExitAsync(timeout.Token); }
-                    catch (OperationCanceledException) { if (!candidate.HasExited) { candidate.Kill(); await candidate.WaitForExitAsync(); } }
-                }
-                return false;
-            });
-            if (result.Status == "rolled-back") { ReleaseLease(plan); ownsLease = false; Start(plan, false); }
+            var result = await UpdateInstaller.ApplyAsync(plan, () => CheckCandidateAsync(plan));
+            if (result.Status == "rolled-back") { ReleaseLease(plan); ownsLease = false; Start(plan, false).Dispose(); }
             if (result.Status == "success")
             {
                 jobLock.Dispose();
@@ -92,6 +86,42 @@ internal static class UpdateRunner
             return recover && error is UpdateInstallAccessException ? RecoveryPermissionDenied : 1;
         }
         finally { if (ownsLease && plan is not null) ReleaseLease(plan); if (acquired) installation.Release(); }
+    }
+    internal static Process OpenParent(UpdatePlan plan)
+    {
+        var parent = Process.GetProcessById(plan.ParentId);
+        try
+        {
+            if (parent.StartTime.ToUniversalTime().Ticks != plan.ParentStartedUtcTicks
+                || !UpdateMaintenance.ProcessImage(parent).Equals(UpdateInstaller.FileAt(plan.InstallRoot, "CodexQuota.exe"), StringComparison.OrdinalIgnoreCase))
+                throw new IOException("The update parent process no longer matches.");
+            return parent;
+        }
+        catch { parent.Dispose(); throw; }
+    }
+
+    internal static async Task<bool> CheckCandidateAsync(UpdatePlan plan)
+    {
+        using var health = new EventWaitHandle(false, EventResetMode.ManualReset, EventName(plan.Nonce, "Health"));
+        using var stop = new EventWaitHandle(false, EventResetMode.ManualReset, EventName(plan.Nonce, "Stop"));
+        using var candidate = Start(plan, true);
+        var healthy = await Task.Run(() => health.WaitOne(TimeSpan.FromSeconds(25)));
+        if (healthy) { await Task.Delay(2000); healthy = !candidate.HasExited; }
+        if (healthy) return true;
+        stop.Set();
+        if (!candidate.HasExited)
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+            try { await candidate.WaitForExitAsync(timeout.Token); }
+            catch (OperationCanceledException) { if (!candidate.HasExited) { candidate.Kill(); await candidate.WaitForExitAsync(); } }
+        }
+        return false;
+    }
+
+    internal static void CheckStagedVersion(UpdatePlan plan, string stage)
+    {
+        var product = FileVersionInfo.GetVersionInfo(Path.Combine(stage, "CodexQuota.exe")).ProductVersion?.Split('+')[0];
+        if (product != plan.Version) throw new InvalidDataException("The application version differs from release metadata.");
     }
     internal static void CleanAfterRestart(string job, string version, CancellationToken cancellation)
     {
@@ -127,7 +157,7 @@ internal static class UpdateRunner
         catch (Exception error) when (error is System.ComponentModel.Win32Exception or InvalidOperationException) { }
         finally { foreach (var app in apps) app.Dispose(); foreach (var updater in updaters) updater.Dispose(); }
     }
-    private static void ReleaseLease(UpdatePlan plan)
+    internal static void ReleaseLease(UpdatePlan plan)
     {
         try
         {
@@ -136,7 +166,7 @@ internal static class UpdateRunner
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Text.Json.JsonException) { }
     }
-    private static Process Start(UpdatePlan plan, bool health)
+    internal static Process Start(UpdatePlan plan, bool health)
     {
         var start = new ProcessStartInfo(UpdateInstaller.FileAt(plan.InstallRoot, "CodexQuota.exe")) { UseShellExecute = false, WorkingDirectory = plan.InstallRoot };
         foreach (var argument in plan.RestartArguments) start.ArgumentList.Add(argument);
