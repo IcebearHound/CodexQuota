@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Threading;
 using Quota.Core;
 
 namespace Quota.Desktop;
@@ -19,13 +20,16 @@ public partial class MainWindow
     private CodexTunProxy[] tunProxies = [];
     private CodexTunProxy? tunSelection, manualTunProxy;
     private string? tunFeedback;
-    private bool tunDiscoveryStarted, tunBusy, tunPreviewReady, webSocketAutoStartAttempted;
+    private bool tunDiscoveryStarted, tunBusy, tunReady, tunWasReady, tunHealthKnown, tunHealthReading, webSocketAutoStartAttempted;
+    private DispatcherTimer? tunHealthTimer;
+    internal Func<DateTime?>? ReadTunHealth { get; set; }
     private CancellationTokenSource? webSocketAutoStart;
 
     internal void ShowTunSettings() => ShowSettingsPage(TunPage);
 
     private void BuildTunSettings(Panel body)
     {
+        StartTunHealthMonitor();
         var source = SettingsControls.Section(body, L.F("选择代理", "Choose a proxy"), "wifi",
             L.F("使用正在运行的代理软件；列出多个时请选一项。", "Choose a running proxy app. If several are available, select one."));
         var available = tunProxies.Append(settings.TunProxy).Append(manualTunProxy).OfType<CodexTunProxy>()
@@ -62,24 +66,34 @@ public partial class MainWindow
         tools.Children.Add(chooseApplication); source.Children.Add(tools);
 
         var connection = SettingsControls.Section(body, L.F("独立 TUN", "Independent TUN"), "globe",
-            L.F("必要时自动下载并校验 sing-box。Windows 会请求管理员授权。",
+            tunReady ? L.F("要停止 TUN 或切换代理，请先在 sing-box 窗口按 Ctrl+C。",
+                "To stop TUN or switch proxies, press Ctrl+C in the sing-box console first.")
+            : L.F("必要时自动下载并校验 sing-box。Windows 会请求管理员授权。",
                 "Automatically downloads and verifies sing-box when needed. Windows will ask for administrator approval."));
         var actions = new WrapPanel();
         var start = SettingsControls.Action(L.F("一键开启 TUN", "Start TUN"), "zap", async () => await StartTunFromSettingsAsync(), primary: true);
         start.IsEnabled = !tunBusy && tunSelection is not null;
+        start.Visibility = !tunReady && (tunHealthKnown || ReadTunHealth is null) ? Visibility.Visible : Visibility.Collapsed;
         actions.Children.Add(start);
-        if (tunPreviewReady || settings.TunProxy is not null && CodexWebSocketTunnel.IsAdapterUp())
-        {
-            var open = SettingsControls.Action(L.F("通过 TUN 打开 Codex", "Open Codex with TUN"), "play", async () => await StartTunFromSettingsAsync(openCodex: true));
-            open.IsEnabled = !tunBusy;
-            actions.Children.Add(open);
-        }
+        var open = SettingsControls.Action(L.F("通过 TUN 打开 Codex", "Open Codex with TUN"), "play", async () => await OpenCodexThroughTunAsync(), primary: true);
+        open.IsEnabled = !tunBusy;
+        open.Visibility = tunReady ? Visibility.Visible : Visibility.Collapsed;
+        actions.Children.Add(open);
         connection.Children.Add(actions);
         var readyHint = L.F("TUN 会改变 Windows 路由；要停止，在 sing-box 窗口按 Ctrl+C。",
             "TUN changes Windows routing. To stop it, press Ctrl+C in the sing-box console.");
-        var state = DialogLayout.Text(tunFeedback ?? (available.Length == 0
-            ? L.F("尚未找到代理。可以重新检测或输入地址。", "No proxy found. Scan again or enter an address.")
-            : tunSelection is null ? L.F("先从列表选一个代理。", "Select a proxy from the list first.") : readyHint), 12, true);
+        string ConnectionText()
+        {
+            if (tunFeedback is { } feedback) return feedback;
+            if (tunReady) return demo ? L.F("演示：TUN 已就绪。", "Preview: TUN is ready.")
+                : L.F("TUN 网卡与 sing-box 正在运行。若 Codex 在 TUN 就绪前已打开，将重启它以重新建立连接。",
+                    "The TUN adapter and sing-box are running. Codex will restart if it was open before TUN became ready.");
+            if (!tunHealthKnown && ReadTunHealth is not null) return L.F("正在检查 TUN 状态…", "Checking TUN status…");
+            if (tunWasReady) return L.F("TUN 网卡或 sing-box 已停止。可重新开启 TUN。", "The TUN adapter or sing-box stopped. You can start TUN again.");
+            if (available.Length == 0) return L.F("尚未找到代理。可以重新检测或输入地址。", "No proxy found. Scan again or enter an address.");
+            return tunSelection is null ? L.F("先从列表选一个代理。", "Select a proxy from the list first.") : readyHint;
+        }
+        var state = DialogLayout.Text(ConnectionText(), 12, true);
         state.Margin = new Thickness(0);
         AutomationProperties.SetLiveSetting(state, AutomationLiveSetting.Polite);
         connection.Children.Add(state);
@@ -91,7 +105,7 @@ public partial class MainWindow
                 tunFeedback = null;
                 start.IsEnabled = !tunBusy;
                 chooseApplication.Visibility = tunSelection.Executable is null ? Visibility.Visible : Visibility.Collapsed;
-                state.Text = readyHint;
+                state.Text = ConnectionText();
             };
         }
 
@@ -99,7 +113,7 @@ public partial class MainWindow
         var toggle = SettingsControls.CreateToggle(L.F("Codex 默认通过 TUN 启动", "Launch Codex through TUN by default"), "play",
             settings.LaunchCodexWithTun, L.F("从 TUN 入口打开 Codex 时，先启动选定的代理软件，再等 TUN 就绪。",
                 "The TUN launcher starts the chosen proxy app and waits for the tunnel before opening Codex."));
-        toggle.IsEnabled = !tunBusy && (settings.TunProxy is not null || tunPreviewReady || settings.LaunchCodexWithTun);
+        toggle.IsEnabled = !tunBusy && (settings.TunProxy is not null || demo && tunReady || settings.LaunchCodexWithTun);
         toggle.Checked += (_, _) => ChangeDefaultTunLaunch(true);
         toggle.Unchecked += (_, _) => ChangeDefaultTunLaunch(false);
         launch.Children.Add(toggle);
@@ -145,7 +159,11 @@ public partial class MainWindow
         catch (OperationCanceledException) when (exiting) { }
         catch (Exception error) when (IsTunError(error))
         { tunFeedback = L.F("检测未完成。可手动输入代理地址。", "Could not finish detection. Enter a proxy address manually."); }
-        finally { tunBusy = false; if (!exiting) QueueSettingsRender(); }
+        finally
+        {
+            tunBusy = false;
+            if (!exiting) { QueueSettingsRender(); _ = RefreshTunHealthAsync(); }
+        }
     }
 
     private void EnterManualTunProxy()
@@ -183,15 +201,49 @@ public partial class MainWindow
         QueueSettingsRender();
     }
 
-    private async Task StartTunFromSettingsAsync(bool openCodex = false)
+    private void StartTunHealthMonitor()
     {
-        if (tunBusy || tunSelection is not { } selection) return;
+        if (ReadTunHealth is null || tunHealthTimer is not null) return;
+        tunHealthTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+        tunHealthTimer.Tick += async (_, _) => await RefreshTunHealthAsync();
+        tunHealthTimer.Start();
+        _ = RefreshTunHealthAsync();
+    }
+
+    private async Task RefreshTunHealthAsync()
+    {
+        if (exiting || tunBusy || tunHealthReading || ReadTunHealth is not { } probe) return;
+        tunHealthReading = true;
+        try
+        {
+            var ready = await Task.Run(probe) is not null;
+            if (!exiting && !tunBusy) SetTunReady(ready);
+        }
+        catch (Exception error) when (IsTunError(error))
+        { if (!exiting && !tunBusy) SetTunReady(false); }
+        finally { tunHealthReading = false; }
+    }
+
+    private void SetTunReady(bool ready)
+    {
+        var changed = tunReady != ready;
+        if (tunHealthKnown && !changed) return;
+        tunHealthKnown = true;
+        tunReady = ready;
+        tunWasReady |= ready;
+        if (changed) tunFeedback = null;
+        if (settingsPage == TunPage) QueueSettingsRender();
+    }
+
+    private async Task StartTunFromSettingsAsync()
+    {
+        if (tunBusy || tunReady || tunSelection is not { } selection) return;
         tunBusy = true;
         tunFeedback = L.F("正在检查代理并准备 TUN…", "Checking the proxy and preparing TUN…");
         QueueSettingsRender();
         try
         {
-            if (demo) { tunPreviewReady = true; tunFeedback = L.F("演示：TUN 已就绪。", "Preview: TUN is ready."); return; }
+            if (demo) { SetTunReady(true); return; }
             var status = await CodexTunLauncher.StartAsync(store.Root, selection, lifetime.Token);
             if (exiting) return;
             tunFeedback = TunMessage(status);
@@ -199,13 +251,38 @@ public partial class MainWindow
             var previous = settings.TunProxy;
             settings.TunProxy = selection;
             if (!SaveSettings()) settings.TunProxy = previous;
-            if (openCodex && !CodexDesktopRestart.OpenInstalledDesktop())
-                tunFeedback = L.F("TUN 已就绪，但未找到商店版 Codex。", "TUN is ready, but Microsoft Store Codex was not found.");
+            SetTunReady(true);
         }
         catch (OperationCanceledException) when (exiting) { }
         catch (Exception error) when (IsTunError(error))
         { tunFeedback = L.F("未能开启 TUN。请检查代理、管理员权限或其他 VPN。", "Could not start TUN. Check the proxy, administrator permissions, or other VPNs."); }
         finally { tunBusy = false; if (!exiting) QueueSettingsRender(); }
+    }
+
+    private async Task OpenCodexThroughTunAsync()
+    {
+        if (tunBusy || !tunReady || demo) return;
+        if (UpdateWouldInterruptAccountChanges || appUpdateState.Phase == "installing")
+        {
+            tunFeedback = L.F("请等当前账号操作或更新完成后，再通过 TUN 打开 Codex。",
+                "Finish the current account operation or update before opening Codex with TUN.");
+            QueueSettingsRender();
+            return;
+        }
+        switching = tunBusy = true;
+        tunFeedback = L.F("正在通过 TUN 打开 Codex…", "Opening Codex with TUN…");
+        QueueSettingsRender();
+        try
+        {
+            var ready = await Task.Run(ReadTunHealth!);
+            if (ready is not { } since) { SetTunReady(false); return; }
+            var outcome = await CodexDesktopRestart.OpenForTunAsync(since, token => CaptureRestartSessionAsync(token), lifetime.Token);
+            tunFeedback = CodexTunEntry.OpenFailure(outcome);
+        }
+        catch (OperationCanceledException) when (exiting) { }
+        catch (Exception error) when (IsTunError(error) || error is COMException)
+        { tunFeedback = L.F("未能打开或重启 Codex。请稍后重试。", "Could not open or restart Codex. Try again."); }
+        finally { switching = tunBusy = false; if (!exiting) QueueSettingsRender(); }
     }
 
     private void ChangeDefaultTunLaunch(bool on)

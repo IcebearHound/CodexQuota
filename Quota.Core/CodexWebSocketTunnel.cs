@@ -19,6 +19,22 @@ public static class CodexWebSocketTunnel
 
     public static bool IsRunning => Volatile.Read(ref running) is { IsCompleted: false } || IsAdapterUp();
 
+    internal static bool IsEngineRunning(string executable)
+    {
+        var processes = Process.GetProcessesByName(Path.GetFileNameWithoutExtension(executable));
+        try
+        {
+            foreach (var process in processes)
+            {
+                // A normal CodexQuota process can query the full image path of the elevated engine.
+                try { if (UpdateMaintenance.ProcessImage(process).Equals(executable, StringComparison.OrdinalIgnoreCase)) return true; }
+                catch (Exception error) when (error is System.ComponentModel.Win32Exception or InvalidOperationException) { }
+            }
+            return false;
+        }
+        finally { foreach (var process in processes) process.Dispose(); }
+    }
+
     public static bool IsEngineFile(string? path) => !string.IsNullOrEmpty(path) && Path.IsPathFullyQualified(path)
         && Path.GetFileName(path).Equals("sing-box.exe", StringComparison.OrdinalIgnoreCase) && File.Exists(path);
 

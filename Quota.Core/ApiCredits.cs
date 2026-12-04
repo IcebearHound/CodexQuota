@@ -7,8 +7,8 @@ namespace Quota.Core;
 public sealed record ApiCreditReading(decimal RemainingUsd, decimal? GrantedUsd, DateOnly? NextExpiry, decimal? ExpiringUsd, DateOnly? LatestGrant = null)
 {
     [JsonIgnore] public DateTimeOffset? ExpiryBoundary => NextExpiry is { } date ? new DateTimeOffset(date.ToDateTime(TimeOnly.MinValue, DateTimeKind.Local)) : null;
-    [JsonIgnore] public double? RemainingPercent => GrantedUsd is > 0 ? Math.Clamp((double)(100 * RemainingUsd / GrantedUsd.Value), 0, 100)
-        : RemainingUsd == 0 ? 0 : null;
+    [JsonIgnore] public double? RemainingPercent => RemainingUsd <= 0 ? 0
+        : GrantedUsd is > 0 ? Math.Clamp((double)(100 * RemainingUsd / GrantedUsd.Value), 0, 100) : null;
     [JsonIgnore] public decimal? SpentUsd => GrantedUsd is { } issued && issued >= RemainingUsd ? issued - RemainingUsd : null;
 
     public decimal? DisplayAllowance(decimal? cycleAllowanceUsd) => IsCycleAllowanceValid(cycleAllowanceUsd) ? cycleAllowanceUsd : GrantedUsd;
@@ -19,7 +19,7 @@ public sealed record ApiCreditReading(decimal RemainingUsd, decimal? GrantedUsd,
         if (amount is null) return null;
         return DisplayAllowance(cycleAllowanceUsd) is > 0 and { } allowance
             ? Math.Clamp((double)(amount.Value / allowance * 100), 0, 100)
-            : amount == 0 ? 0 : null;
+            : amount <= 0 ? 0 : null;
     }
 
     public static bool IsCycleAllowanceValid(decimal? amount) =>
@@ -43,8 +43,11 @@ public sealed record ApiBillingPage(string? OrganizationId, string? Organization
 public static partial class ApiCredits
 {
     private static readonly CultureInfo Us = CultureInfo.GetCultureInfo("en-US");
-    private const string Usd = @"(?:US\$|\$)\s*(-?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{2})?)";
-    [GeneratedRegex("^" + Usd + "$", RegexOptions.CultureInvariant)] private static partial Regex MoneyPattern();
+    private const string Dollar = @"(?:US\$|\$)";
+    private const string Amount = @"(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)(?:\.[0-9]{2})?";
+    private const string Usd = Dollar + @"\s*(-?" + Amount + ")";
+    [GeneratedRegex(@"^(?:(?<negative>[-−])\s*" + Dollar + "|" + Dollar + @"\s*(?<negative>[-−])?)\s*(?<amount>" + Amount + ")$",
+        RegexOptions.CultureInvariant)] private static partial Regex MoneyPattern();
     [GeneratedRegex(@"^org-[A-Za-z0-9_-]{4,100}$", RegexOptions.CultureInvariant)] private static partial Regex OrganizationPattern();
     [GeneratedRegex(@"^下一笔到期额度\s*[:：]\s*" + Usd + @"\s*[，,]\s*到期日期为\s*(\d{4}年\d{1,2}月\d{1,2}日)", RegexOptions.CultureInvariant)]
     private static partial Regex ChineseExpiry();
@@ -90,7 +93,7 @@ public static partial class ApiCredits
         var heading = Array.FindIndex(lines, line => line is "Free trial" or "免费试用");
         // The generic prepaid balance can mix paid and promotional credits.
         if (heading < 0 || lines.Length <= heading + 2 || lines[heading + 1] is not ("API credit balance" or "API 额度余额" or "API 信用额度余额")
-            || Money(lines[heading + 2]) is not { } remaining || remaining < 0) return null;
+            || Money(lines[heading + 2]) is not { } remaining) return null;
         return (lines, heading, remaining);
     }
 
@@ -114,7 +117,9 @@ public static partial class ApiCredits
         return grants;
     }
 
-    private static decimal? Money(string value) => MoneyPattern().Match(value) is { Success: true } match ? ParseNumber(match.Groups[1].Value) : null;
+    private static decimal? Money(string value) =>
+        MoneyPattern().Match(value) is { Success: true } match && ParseNumber(match.Groups["amount"].Value) is { } amount
+            ? match.Groups["negative"].Success ? -amount : amount : null;
     private static decimal? ParseNumber(string value) => decimal.TryParse(value, NumberStyles.Number, Us, out var number) && Math.Abs(number) <= 1_000_000_000 ? number : null;
     private static DateOnly? Date(string value) => DateOnly.TryParseExact(value,
         ["MMM d, yyyy", "MMMM d, yyyy", "yyyy年M月d日", "yyyy-MM-dd"], Us, DateTimeStyles.None, out var date) ? date : null;

@@ -8,13 +8,18 @@
   #error ReleaseVersion must match the payload's installation manifest.
 #endif
 
-#define SetupId "8C81BC4F-02B9-4ABA-B753-43F5DAB69893"
+#ifndef SetupId
+  #define SetupId "8C81BC4F-02B9-4ABA-B753-43F5DAB69893"
+#endif
+#ifndef SetupName
+  #define SetupName "Codex Quota"
+#endif
 #define UninstallKey "Software\Microsoft\Windows\CurrentVersion\Uninstall\{" + SetupId + "}_is1"
 #define AppInstanceMutex "Local\CodexQuotaWidget.v2"
 
 [Setup]
 AppId={{{#SetupId}}
-AppName=Codex Quota
+AppName={#SetupName}
 AppVersion={#ReleaseVersion}
 AppPublisher=IcebearHound
 AppPublisherURL=https://github.com/IcebearHound/CodexQuota
@@ -56,6 +61,8 @@ en.AppStillInUse=Setup could not close Codex Quota. Quit it from the tray menu, 
 zh.AppStillInUse=安装程序无法自动关闭 Codex Quota。请从托盘菜单退出后重试。
 en.StartFailed=Could not open the Codex Quota installer.
 zh.StartFailed=未能打开 Codex Quota 安装界面。
+en.SetupActive=Another Codex Quota installer is already active. Return to that installer, or close it and try again.
+zh.SetupActive=已有活跃的 Codex Quota 安装实例。请返回该安装窗口，或关闭它后重试。
 en.AdminNeeded=The current account cannot write the installation files or update the system-wide installation. Retry with administrator rights or choose a writable folder.
 zh.AdminNeeded=当前账号无法写入安装文件或更新系统级安装。请以管理员身份重试，或选择可写目录。
 en.FolderOccupied=Choose a new or empty folder. Setup will not overwrite an unrelated or portable installation.
@@ -71,7 +78,7 @@ Source: "{#PayloadDir}\CodexQuota.exe"; DestDir: "{app}"; Flags: ignoreversion; 
 Source: "{#PayloadDir}\*"; DestDir: "{app}"; Excludes: "CodexQuota.exe"; Flags: ignoreversion recursesubdirs
 
 [Icons]
-Name: "{autoprograms}\Codex Quota"; Filename: "{app}\CodexQuota.exe"; WorkingDir: "{app}"
+Name: "{autoprograms}\{#SetupName}"; Filename: "{app}\CodexQuota.exe"; WorkingDir: "{app}"
 
 [Run]
 Filename: "{app}\CodexQuota.exe"; Parameters: "--refresh-installed-startup"; Flags: runhidden runasoriginaluser; Check: not InteractiveBackend
@@ -90,6 +97,7 @@ const
   ErrorSharingViolation = 32;
   ErrorLockViolation = 33;
   ErrorPrivilegeNotHeld = 1314;
+  ErrorAlreadyExists = 183;
   FileAddFile = 2;
   FileAddSubdirectory = 4;
   FileWriteData = 2;
@@ -116,6 +124,25 @@ function OpenPath(FileName: String; Access, Share: Cardinal; Security: NativeInt
 
 function CloseHandle(Handle: NativeInt): Integer;
   external 'CloseHandle@kernel32.dll stdcall';
+
+function CreateSetupMutex(Attributes: NativeInt; InitialOwner: Integer; Name: String): NativeInt;
+  external 'CreateMutexW@kernel32.dll stdcall';
+
+function ReserveSetup(const Role: String): Boolean;
+var
+  Handle: NativeInt;
+  ErrorCode: Integer;
+begin
+  Handle := CreateSetupMutex(0, 0, 'Global\CodexQuota.Setup.{#SetupId}.' + Role);
+  ErrorCode := DLLGetLastError;
+  Result := (Handle <> 0) and (ErrorCode <> ErrorAlreadyExists);
+  if Result then Exit; // Keep the reservation until this process exits.
+  if Handle <> 0 then CloseHandle(Handle);
+  if (ErrorCode = ErrorAlreadyExists) or (ErrorCode = ErrorAccessDenied) then
+    SuppressibleMsgBox(CustomMessage('SetupActive'), mbError, MB_OK, IDOK)
+  else
+    SuppressibleMsgBox(CustomMessage('StartFailed'), mbError, MB_OK, IDOK);
+end;
 
 function RegisteredAt(const Root: Integer): String;
 var
@@ -149,8 +176,16 @@ var
   Arguments, Previous, TempDir: String;
   ExitCode: Integer;
 begin
-  Result := WizardSilent;
-  if Result then Exit;
+  // The branded wizard holds the entry reservation while its separate silent
+  // worker (which can be elevated) holds the write reservation.
+  Result := False;
+  if not (WizardSilent and InteractiveBackend) then
+    if not ReserveSetup('Entry') then Exit;
+  if WizardSilent then
+  begin
+    Result := ReserveSetup('Install');
+    Exit;
+  end;
 
   // The WPF frontend shares the app's resources and calls this package in silent mode.
   ExtractTemporaryFile('CodexQuota.exe');
@@ -327,7 +362,7 @@ begin
   RegDeleteKeyIncludingSubkeys(HKCU, '{#UninstallKey}');
   // Remove only a duplicate shortcut that still points to the migrated installation.
   try
-    LinkPath := GetShellFolderByCSIDL($0002, False) + '\Codex Quota.lnk';
+    LinkPath := GetShellFolderByCSIDL($0002, False) + '\{#SetupName}.lnk';
     if FileExists(LinkPath) then
     begin
       Shell := CreateOleObject('WScript.Shell');

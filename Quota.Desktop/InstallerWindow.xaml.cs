@@ -2,6 +2,7 @@ using System;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Input;
@@ -22,6 +23,7 @@ internal partial class InstallerWindow : Window
     private Stage stage;
     private bool needsElevation;
     private string? destination, failure, log;
+    internal Func<ProcessStartInfo, Process?> StartBackend { get; set; } = Process.Start;
 
     internal InstallerWindow(string engine, string? registeredLocation)
     {
@@ -192,56 +194,66 @@ internal partial class InstallerWindow : Window
         {
             needsElevation = false; failure = "version-changed"; log = null; Render(); return;
         }
-        var elevatedRetry = needsElevation;
         failure = null; log = null;
         stage = Stage.Installing; Render();
         try
         {
-            var start = new ProcessStartInfo(engine) { UseShellExecute = elevatedRetry, CreateNoWindow = !elevatedRetry };
-            foreach (var arg in new[] { "/VERYSILENT", "/NORESTART", L.IsEnglish ? "/LANG=en" : "/LANG=zh", $"/DIR={path}", "/CQINTERACTIVE=yes" })
-                start.ArgumentList.Add(arg);
-            DirectoryInfo? job = null;
-            string? outcome = null;
-            if (elevatedRetry)
+            failure = await RunBackendAsync(path, needsElevation);
+            if (failure == "permission" && !needsElevation)
             {
-                start.Verb = "runas";
-                start.ArgumentList.Add("/ALLUSERS");
-                // Let the elevated engine choose its own log location and show its own errors.
-                start.ArgumentList.Add("/LOG");
+                needsElevation = true;
+                failure = await RunBackendAsync(path, elevated: true);
             }
-            else
-            {
-                job = Directory.CreateTempSubdirectory("CodexQuotaSetup-");
-                log = Path.Combine(job.FullName, "setup.log");
-                outcome = Path.Combine(job.FullName, "result.txt");
-                start.ArgumentList.Add("/SUPPRESSMSGBOXES");
-                start.ArgumentList.Add($"/LOG={log}");
-                start.ArgumentList.Add($"/CQRESULT={outcome}");
-            }
-            using var process = Process.Start(start) ?? throw new InvalidOperationException();
-            await process.WaitForExitAsync();
-            var executable = Path.Combine(path, "CodexQuota.exe");
-            if (process.ExitCode == 0 && ReadVersion(path) == SetupVersion)
+            if (failure is null)
             {
                 stage = Stage.Ready;
-                try { new StartupRegistration(executable).RefreshRegisteredPath(installedCopyOnly: true); }
+                try { new StartupRegistration(Path.Combine(path, "CodexQuota.exe")).RefreshRegisteredPath(installedCopyOnly: true); }
                 catch (Exception error) when (StartupRegistration.IsAccessFailure(error)) { }
-                try { if (job is not null) { File.Delete(log!); File.Delete(outcome!); job.Delete(); } }
-                catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
                 log = null;
             }
-            else
-            {
-                failure = outcome is not null && File.Exists(outcome) ? (await File.ReadAllTextAsync(outcome)).Trim() : "failed";
-                if (failure == "permission") needsElevation = true;
-                if (failure == "newer") RefreshInstalledVersion();
-            }
+            else if (failure == "newer") RefreshInstalledVersion();
         }
-        catch (Win32Exception error) when (elevatedRetry && error.NativeErrorCode == 1223)
+        catch (Win32Exception error) when (needsElevation && error.NativeErrorCode == 1223)
         { failure = "uac-canceled"; }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or Win32Exception or InvalidOperationException)
         { failure = "failed"; }
         finally { if (stage == Stage.Installing) stage = Stage.Location; Render(); }
+    }
+
+    private async Task<string?> RunBackendAsync(string path, bool elevated)
+    {
+        var start = new ProcessStartInfo(engine) { UseShellExecute = elevated, CreateNoWindow = !elevated };
+        foreach (var arg in new[] { "/VERYSILENT", "/NORESTART", L.IsEnglish ? "/LANG=en" : "/LANG=zh", $"/DIR={path}", "/CQINTERACTIVE=yes" })
+            start.ArgumentList.Add(arg);
+        DirectoryInfo? job = null;
+        string? outcome = null;
+        if (elevated)
+        {
+            start.Verb = "runas";
+            start.ArgumentList.Add("/ALLUSERS");
+            // Do not give a privileged process output paths writable by the caller.
+            start.ArgumentList.Add("/LOG");
+        }
+        else
+        {
+            job = Directory.CreateTempSubdirectory("CodexQuotaSetup-");
+            log = Path.Combine(job.FullName, "setup.log");
+            outcome = Path.Combine(job.FullName, "result.txt");
+            start.ArgumentList.Add("/SUPPRESSMSGBOXES");
+            start.ArgumentList.Add($"/LOG={log}");
+            start.ArgumentList.Add($"/CQRESULT={outcome}");
+        }
+        using var process = StartBackend(start) ?? throw new InvalidOperationException();
+        await process.WaitForExitAsync();
+        var result = process.ExitCode == 0 && ReadVersion(path) == SetupVersion ? null
+            : outcome is not null && File.Exists(outcome) ? (await File.ReadAllTextAsync(outcome)).Trim() : "failed";
+        if (job is not null && result is null or "permission")
+        {
+            try { File.Delete(log!); File.Delete(outcome!); job.Delete(); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+            log = null; // The permission probe is not the elevated worker's log.
+        }
+        return result;
     }
 
     private string FailureText(string error) => error switch

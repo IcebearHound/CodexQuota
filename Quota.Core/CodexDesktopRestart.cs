@@ -7,7 +7,7 @@ using System.Xml.Linq;
 
 namespace Quota.Core;
 
-public enum CodexRestartOutcome { Unavailable, StillRunning, SwitchedWhileOffline, Restarted, SessionRequested, SessionUnavailable }
+public enum CodexRestartOutcome { Unavailable, StillRunning, SwitchedWhileOffline, Restarted, SessionRequested, SessionUnavailable, Opened }
 public enum CodexExitOutcome { Stopped, DesktopStillRunning, OtherSessionDetected }
 
 public static class CodexDesktopRestart
@@ -46,8 +46,25 @@ public static class CodexDesktopRestart
         finally { foreach (var process in processes) process.Dispose(); }
     }
 
-    public static async Task<CodexRestartOutcome> RestartWithSessionAsync(Func<CancellationToken, Task<string?>>? captureSession,
+    public static Task<CodexRestartOutcome> RestartWithSessionAsync(Func<CancellationToken, Task<string?>>? captureSession,
         Func<CancellationToken, Task>? switchAuthentication, bool allowForce, CancellationToken cancellationToken)
+        => OpenOrRestartCoreAsync(captureSession, switchAuthentication, allowForce, cancellationToken, null);
+
+    public static Task<CodexRestartOutcome> OpenForTunAsync(DateTime readySinceUtc,
+        Func<CancellationToken, Task<string?>>? captureSession, CancellationToken cancellationToken)
+        => OpenOrRestartCoreAsync(captureSession, null, true, cancellationToken, readySinceUtc);
+
+    internal static bool NeedsTunRestart(DateTime readySinceUtc, IEnumerable<DateTime?> startedTimesUtc)
+        => startedTimesUtc.Any(started => started is null || started < readySinceUtc);
+
+    private static DateTime? StartedUtc(Process process)
+    {
+        try { return process.StartTime.ToUniversalTime(); }
+        catch (Exception error) when (error is Win32Exception or InvalidOperationException) { return null; }
+    }
+
+    private static async Task<CodexRestartOutcome> OpenOrRestartCoreAsync(Func<CancellationToken, Task<string?>>? captureSession,
+        Func<CancellationToken, Task>? switchAuthentication, bool allowForce, CancellationToken cancellationToken, DateTime? readySinceUtc)
     {
         var processes = Process.GetProcessesByName("ChatGPT").Concat(Process.GetProcessesByName("Codex")).ToArray();
         var targets = new List<Process>();
@@ -57,9 +74,14 @@ public static class CodexDesktopRestart
             foreach (var process in processes)
             {
                 string? path;
-                try { path = process.MainModule?.FileName; } catch (Exception error) when (error is Win32Exception or InvalidOperationException) { continue; }
+                try { path = UpdateMaintenance.ProcessImage(process); } catch (Exception error) when (error is Win32Exception or InvalidOperationException) { continue; }
                 if (!IsDesktopExecutable(path)) continue;
                 executable = path; targets.Add(process);
+            }
+            if (readySinceUtc is { } ready && !NeedsTunRestart(ready, targets.Select(StartedUtc)))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                return OpenInstalledDesktop() ? CodexRestartOutcome.Opened : CodexRestartOutcome.Unavailable;
             }
             if (executable is null)
             {

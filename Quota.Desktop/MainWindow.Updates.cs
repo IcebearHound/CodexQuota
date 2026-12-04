@@ -273,7 +273,14 @@ public partial class MainWindow
     }
     private async Task InstallAppUpdateAsync(bool confirmed = false, bool elevated = false)
     {
-        if (demo || exiting || appUpdateState.Busy || (elevated && !appUpdateState.NeedsAdministrator)) return;
+        if (demo || exiting || (elevated ? !appUpdateState.NeedsAdministrator : !appUpdateState.CanInstall)) return;
+        await InstallAppUpdateAttemptAsync(confirmed, elevated);
+        if (!elevated && !exiting && appUpdateState.Phase == "permission-required")
+            await InstallAppUpdateAttemptAsync(confirmed, elevated: true);
+    }
+
+    private async Task InstallAppUpdateAttemptAsync(bool confirmed, bool elevated)
+    {
         if (elevated && availableUpdate is null)
         {
             var failedVersion = appUpdateState.Version;
@@ -285,6 +292,7 @@ public partial class MainWindow
         var owner = confirmed ? updatePrompt ?? AccountDialogOwner : AccountDialogOwner;
         var executable = Environment.ProcessPath!;
         var root = AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar);
+        var manifestDenied = false;
         try
         {
             if (!Path.GetFileName(executable).Equals("CodexQuota.exe", StringComparison.OrdinalIgnoreCase) || (!elevated && !UpdateInstaller.HasInstallationManifest(root)))
@@ -295,8 +303,7 @@ public partial class MainWindow
         }
         catch (UpdateInstallAccessException)
         {
-            appUpdateState.Set("permission-required", update.Version.ToString());
-            return;
+            manifestDenied = true;
         }
         catch (IOException)
         {
@@ -310,6 +317,11 @@ public partial class MainWindow
         if (!elevated && !confirmed && !DialogLayout.Confirm(owner, L.F("更新到 {0}", "Update to {0}", update.Version),
             L.F("后台下载并校验后，应用会短暂退出、原地替换并重新打开。账号与设置保留，启动失败自动恢复上一版。", "After downloading and verification, the app will briefly quit, replace its files and reopen. Accounts and settings are retained; startup failure rolls back to the previous version."),
             L.F("下载并重启", "Download and restart"), L.F("取消", "Cancel"))) return;
+        if (manifestDenied)
+        {
+            appUpdateState.Set("permission-required", update.Version.ToString());
+            return;
+        }
         var job = Path.Combine(UpdateRunner.JobsRoot, Guid.NewGuid().ToString("N"));
         var package = new UpdateArchiveIdentity(update.Size, update.Sha256);
         updateDownload = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
@@ -392,7 +404,7 @@ public partial class MainWindow
         }
         catch (UpdateInstallAccessException error)
         {
-            appUpdateState.Set("permission-required", update.Version.ToString());
+            appUpdateState.Set(elevated ? "elevation-failed" : "permission-required", update.Version.ToString());
             SavePermissionOutcome(job, update.Version.ToString(), error.Message);
         }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or HttpRequestException or System.Text.Json.JsonException or System.ComponentModel.Win32Exception or InvalidOperationException)

@@ -14,7 +14,7 @@ internal static class UiPolishSmoke
 {
     public static async Task Run(MainWindow main, string[] args)
     {
-        await CheckSettings(main);
+        if (!args.Contains("--account-layout-smoke")) await CheckSettings(main);
         var preview = Array.IndexOf(args, "--preview-dir");
         await CheckAccountLayouts(main, preview >= 0 ? args[preview + 1] : null);
     }
@@ -113,6 +113,9 @@ internal static class UiPolishSmoke
             var wide = CardBounds();
             Check(wide.All(card => Math.Abs(card.Top - wide[0].Top) < 1 && SameSize(card, narrow[0])),
                 "widening the window adds columns without resizing cards");
+            Check(compact.HorizontalAlignment == HorizontalAlignment.Stretch
+                && Math.Abs(wide[0].Left - narrow[0].Left) < 1 && wide[0].Left <= 4 && wide[0].Top <= 4,
+                "the square grid starts at the top-left even with unused space at the right");
             foreach (var item in Cards(compact))
             {
                 var card = AccountCard(item);

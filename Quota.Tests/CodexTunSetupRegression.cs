@@ -71,6 +71,19 @@ internal static class CodexTunSetupRegression
         SingBoxInstall.Extract(zipPath, exe, license);
         Check(File.ReadAllText(exe) == "fixture exe" && File.ReadAllText(license) == "fixture license"
             && !File.Exists(Path.Combine(root, "escape.exe")));
+
+        var route = Path.Combine(scope, "tun-current-route");
+        Check(CodexTunLauncher.ReadySinceUtc(scope, () => true, _ => true) is null);
+        File.WriteAllText(route, "http://127.0.0.1:7890/");
+        bool ManagedEngine(string path) => path == SingBoxInstall.InstalledPath(scope);
+        Check(CodexTunLauncher.ReadySinceUtc(scope, () => false, ManagedEngine) is null);
+        Check(CodexTunLauncher.ReadySinceUtc(scope, () => true, _ => false) is null);
+        var ready = File.GetLastWriteTimeUtc(route);
+        Check(CodexTunLauncher.ReadySinceUtc(scope, () => true, ManagedEngine) == ready);
+        Check(!CodexDesktopRestart.NeedsTunRestart(ready, [])
+            && !CodexDesktopRestart.NeedsTunRestart(ready, [ready.AddSeconds(1)])
+            && CodexDesktopRestart.NeedsTunRestart(ready, [ready.AddSeconds(1), ready.AddSeconds(-1)])
+            && CodexDesktopRestart.NeedsTunRestart(ready, [null]));
     }
 
     private static void Check(bool value) { if (!value) throw new Exception("TUN setup regression."); }

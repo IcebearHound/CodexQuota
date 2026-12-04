@@ -8,6 +8,20 @@ public enum CodexTunOutcome { Ready, ProxyUnavailable, ProxyAppUnavailable, Inst
 
 public static class CodexTunLauncher
 {
+    private static string RouteFile(string root) => Path.Combine(root, "tun-current-route");
+
+    public static DateTime? ReadySinceUtc(string root) => ReadySinceUtc(root, CodexWebSocketTunnel.IsAdapterUp, CodexWebSocketTunnel.IsEngineRunning);
+
+    internal static DateTime? ReadySinceUtc(string root, Func<bool> adapterUp, Func<string, bool> engineRunning)
+    {
+        var route = new FileInfo(RouteFile(root));
+        try
+        {
+            return route.Exists && adapterUp() && engineRunning(SingBoxInstall.InstalledPath(root)) ? route.LastWriteTimeUtc : null;
+        }
+        catch (NetworkInformationException) { return null; }
+    }
+
     public static async Task<CodexTunOutcome> StartAsync(string root, CodexTunProxy selection, CancellationToken token)
     {
         // The settings page and launcher shortcuts may run concurrently in different processes.
@@ -27,21 +41,26 @@ public static class CodexTunLauncher
         using (gate)
         {
             if (selection.Route is not { Address: { } address } route) return CodexTunOutcome.ProxyUnavailable;
-            var session = Path.Combine(root, "tun-current-route");
+            var session = RouteFile(root);
             if (CodexWebSocketTunnel.IsAdapterUp())
             {
-                if (!File.Exists(session) || await File.ReadAllTextAsync(session, token).ConfigureAwait(false) != address.AbsoluteUri)
+                if (ReadySinceUtc(root) is null || await File.ReadAllTextAsync(session, token).ConfigureAwait(false) != address.AbsoluteUri)
                     return CodexTunOutcome.DifferentTunnel;
                 if (!OpenProxy(selection.Executable)) return CodexTunOutcome.ProxyAppUnavailable;
                 return await WaitForProxyAsync(route, selection.Executable is not null, token).ConfigureAwait(false)
-                    && CodexWebSocketTunnel.IsAdapterUp() ? CodexTunOutcome.Ready : CodexTunOutcome.ProxyUnavailable;
+                    && ReadySinceUtc(root) is not null ? CodexTunOutcome.Ready : CodexTunOutcome.ProxyUnavailable;
             }
+            var installedEngine = SingBoxInstall.InstalledPath(root);
+            // Keep the active route if the engine is still alive and its adapter
+            // is temporarily down. Starting a second engine would not fix that.
+            if (CodexWebSocketTunnel.IsEngineRunning(installedEngine)) return CodexTunOutcome.TunnelNotReady;
+            File.Delete(session);
             return await StartPreparedAsync(
                 () => OpenProxy(selection.Executable),
                 () => WaitForProxyAsync(route, selection.Executable is not null, token),
                 async () => await SingBoxInstall.EnsureAsync(root, route, token).ConfigureAwait(false),
                 engine => CodexWebSocketTunnel.StartAsync(engine, route, token),
-                () => WaitForAdapterAsync(token),
+                () => WaitForAdapterAsync(installedEngine, token),
                 () => File.WriteAllTextAsync(session, address.AbsoluteUri, token), token).ConfigureAwait(false);
         }
     }
@@ -120,12 +139,12 @@ public static class CodexTunLauncher
         return check.ReachedService;
     }
 
-    private static async Task<bool> WaitForAdapterAsync(CancellationToken token)
+    private static async Task<bool> WaitForAdapterAsync(string engine, CancellationToken token)
     {
         for (var attempt = 0; attempt < 20; attempt++)
         {
             token.ThrowIfCancellationRequested();
-            try { if (CodexWebSocketTunnel.IsAdapterUp()) return true; }
+            try { if (CodexWebSocketTunnel.IsAdapterUp() && CodexWebSocketTunnel.IsEngineRunning(engine)) return true; }
             catch (NetworkInformationException) { return false; }
             if (!CodexWebSocketTunnel.IsRunning) return false;
             await Task.Delay(350, token).ConfigureAwait(false);

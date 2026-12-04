@@ -112,6 +112,7 @@ internal static class ApiBillingBrowser
     internal static async Task<ApiCreditReading> ReadGrantDetailsAsync(CoreWebView2 browser, ApiBillingPage overview,
         ApiCreditReading reading, CancellationToken cancellationToken)
     {
+        if (reading.RemainingUsd < 0) return reading; // Nonnegative grant rows cannot reconcile a deficit.
         // The overview is authoritative for USD. The grant table is only used to enrich
         // the reading with a denominator or expiry details that can be reconciled.
         using var details = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);

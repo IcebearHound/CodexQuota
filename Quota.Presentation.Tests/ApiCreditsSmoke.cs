@@ -90,6 +90,19 @@ internal static class ApiCreditsSmoke
             Capture(strip, preview, "api-taskbar.png");
             var updateStatus = typeof(MainWindow).GetMethod("UpdateCodexStatus", Instance)!;
             flyout.Show();
+            var positive = apiSource.Snapshot!;
+            apiSource.SetSnapshot(new ApiCreditReading(-2.35m, null, null, null).ToSnapshot(apiSource.Record.ApiOrganizationId!));
+            api.ShowUsed = true;
+            updateStatus.Invoke(main, null);
+            await Settle(strip); await Settle(flyout); await Settle(main);
+            Check(api.FocusWindow is { Value: 0, Percent: "-$2.35", ApiRemainingText: "-US$2.35", HasAlertMeasure: true }
+                && !apiSource.HasError && main.CodexStatus.Signal != CodexSignal.Error,
+                "A real deficit stays signed in used mode, measures zero remaining, and is not a sync error");
+            Check(((TextBlock)strip.FindName("StripApiAmount")).Text == "-$2.35"
+                && HasDeficit(main) && HasDeficit(flyout), "Main, taskbar and flyout show the signed USD amount");
+            Capture(flyout, preview, "api-balance-negative.png");
+            api.ShowUsed = false;
+            apiSource.SetSnapshot(positive);
             apiSource.SetError("API billing timeout fixture", timedOut: true);
             updateStatus.Invoke(main, null);
             await Settle(strip); await Settle(flyout); await Settle(main);
@@ -161,6 +174,7 @@ internal static class ApiCreditsSmoke
 
         bool ShowsUnknown(Window window) => Descendants<TextBlock>(window).Any(block => block.IsVisible && ReferenceEquals(block.DataContext, api) && block.Text == "—")
             && !Descendants<TextBlock>(window).Any(block => block.IsVisible && ReferenceEquals(block.DataContext, api) && block.Text.StartsWith("$59"));
+        bool HasDeficit(Window window) => Descendants<TextBlock>(window).Any(block => block.IsVisible && ReferenceEquals(block.DataContext, api) && block.Text == "-$2.35");
     }
 
     private static async Task CheckCycleAllowanceEditor(MainWindow main, AccountViewModel apiSource)
@@ -196,6 +210,7 @@ internal static class ApiCreditsSmoke
             browser.AddWebResourceRequestedFilter("https://platform.openai.com/*", CoreWebView2WebResourceContext.All, CoreWebView2WebResourceRequestSourceKinds.All);
             var sidebar = """<aside><button aria-haspopup="menu"><span>P</span><div><span>Personal</span><span>Organization</span></div></button></aside>""";
             const string balance = "<h3>Free trial</h3><div>API credit balance</div><div>$59.00</div><div>Next expiration: $59.00 on Dec 4, 2026.View credit grants</div>";
+            var deficit = false;
             var signedIn = true;
             var delayed = false;
             var holdOverviewResource = false;
@@ -238,6 +253,8 @@ internal static class ApiCreditsSmoke
                 if (path == "/login") loginPage.TrySetResult();
                 string body = path switch
                 {
+                    "/settings/organization/billing/overview" when deficit =>
+                        $"""<h3>Free trial</h3><div>API credit balance</div><div>−US$2.35</div><h3>Wallet balance</h3><div>$500.00</div><a href="https://chatgpt.com/redeem?api_organization_id={org}">Redeem gift card</a>""",
                     "/settings/organization/billing/overview" when delayed =>
                         $"""<div id="trial"></div><a href="https://chatgpt.com/redeem?api_organization_id={org}">Redeem gift card</a><template id="ready">{balance}</template><script>setTimeout(() => document.querySelector('#trial').append(document.querySelector('#ready').content), 1600)</script>""",
                     "/settings/organization/billing/overview" when holdOverviewResource =>
@@ -255,6 +272,12 @@ internal static class ApiCreditsSmoke
             Check(page.OrganizationId == org && data is { RemainingUsd: 59, ExpiringUsd: 59 }, "The General page can resolve an organization without a wallet link");
             var enriched = await ApiBillingBrowser.ReadGrantDetailsAsync(browser, page, data!, timeout.Token);
             Check(enriched is { RemainingUsd: 59, GrantedUsd: 100, ExpiringUsd: 59 }, "Grant details reconcile with the verified balance");
+            deficit = true;
+            var (deficitPage, deficitReading) = await ApiBillingBrowser.ReadOverviewAsync(browser, org, timeout.Token);
+            Check(deficitPage.OrganizationId == org && deficitReading is { RemainingUsd: -2.35m, RemainingPercent: 0 }
+                && await ApiBillingBrowser.ReadGrantDetailsAsync(browser, deficitPage, deficitReading, timeout.Token) == deficitReading,
+                "The billing DOM accepts and retains the separate negative credit balance, not the wallet");
+            deficit = false;
             try { await ApiBillingBrowser.ReadOverviewAsync(browser, "org-wrong-fixture", timeout.Token); throw new InvalidOperationException("A different organization's balance must be rejected"); }
             catch (ApiBillingException) { }
 

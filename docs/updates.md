@@ -10,7 +10,7 @@
 
 在「设置 → 通用 → 版本与更新」仍可手动检查和更新，也可重新开启自动检查。
 
-如果 Windows 拒绝读写安装文件，在更新弹窗或「设置 → 通用 → 版本与更新」点击「以管理员身份重试」，即可通过 Windows UAC 继续原地更新。取消授权不会退出当前应用。重试会复用与该版本匹配且完整的已校验更新包，不会重新下载；也保留「打开 GitHub 下载页」作为手动升级入口。
+确认更新后，如果 Windows 拒绝读写安装文件，应用会直接请求 Windows UAC 授权。取消授权不会退出当前应用；可以从更新弹窗或「设置 → 通用 → 版本与更新」选择「以管理员身份重试」。重试复用与该版本匹配且完整的已校验更新包；也可以选择「打开 GitHub 下载页」手动升级。
 
 自更新从 2.3 完整便携版开始支持。2.2 及旧 Win+W 包没有自更新入口，应手动下载当前正式版的完整便携包。2.3 起不再支持 Windows 内置小组件，更新不再进行 Appx/COM 扩展注册；任务栏小组件继续支持。
 
@@ -53,7 +53,7 @@ GitHub API 限流时，更新器改从同一正式版的 `CodexQuota-update.json
 
 安装向导以当前用户权限打开。首次安装默认 `D:\Program Files\CodexQuota`，可更换上级目录。若已登记安装，向导会读取实际程序版本并沿用原目录：旧版可升级、同版可覆盖、程序缺失时可修复，较新的版本不会被降级。确认后会先正常关闭正在运行的 Codex Quota（包括托盘实例），再更新文件。若仍有进程占用程序文件，退出后可以重试。账号和设置保留。
 
-普通权限足够时只为当前用户安装；如果目标不可写或已有系统级安装，点击「以管理员身份重试」才会弹出 Windows 用户账户控制（UAC）。从向导启动主程序仍使用打开向导的用户身份。
+同一时间只能打开一个安装向导。普通权限足够时只为当前用户安装；如果目标不可写或已有系统级安装，确认安装或升级后会直接请求 Windows UAC 授权。取消授权会留在向导中，可以重试。从向导启动主程序仍使用打开向导的用户身份。
 
 自动部署可用 `/VERYSILENT /NORESTART /DIR="D:\Program Files\CodexQuota"`，其中 `/DIR` 是确切的最终目录。静默升级也会正常关闭目标安装中运行的程序；传入 `/NOCLOSEAPPLICATIONS` 可禁用自动退出，此时若程序仍在运行，安装会停止。需要系统级安装时，从已提权的进程再加 `/ALLUSERS`。静默安装不会自动申请提权，也不会打开导览。
 
@@ -67,7 +67,7 @@ dotnet run --project Quota.Presentation.Tests -c Release -- --update-lifecycle a
 
 The app checks stable releases in the background the first time it opens each day. If you're up to date, it updates the status in settings without showing a popup, even when it uses the fallback feed. A tray-only launch can check for updates, but waits for an app window before showing the popup. The popup shows the version, a short changelog and the download size. **Download and update** starts the download, which you can cancel. **Skip this update** suppresses reminders for that version only. **Never remind me** warns that you could miss bug fixes and critical security updates; it turns off automatic checks only after you confirm. Use **Settings → General → Version and updates** to check manually or turn automatic checks back on.
 
-If Windows denies access to installed files, choose **Retry as administrator** in the update popup or settings. Windows asks for approval before anything closes. Canceling keeps the app and the verified ZIP, and retries reuse it while it still matches the release. Only the file replacement worker elevates; the app restarts as the original user. **Open GitHub downloads** remains available for manual updates.
+After you confirm the update, Windows asks for administrator approval if it denies access to installed files. Canceling keeps the app open and retains the verified ZIP. Use **Retry as administrator** in the update popup or settings to try again. Only the file replacement worker elevates; the app restarts as the original user. **Open GitHub downloads** remains available for manual updates.
 
 In-app updates are supported from the complete 2.3 portable build onward. Users of 2.2 and older Win+W packages should download the current stable portable ZIP manually. Windows Widgets Board support and Appx/COM registration are retired; the ordinary taskbar widget remains supported.
 
@@ -84,3 +84,5 @@ Recovery jobs live in `%LOCALAPPDATA%\CodexQuotaUpdater\jobs`. After exiting Cod
 Publish with `Publish-Release.ps1`, preserving the versioned ZIP root and `install-files.json`. Upload the matching x64 ZIP and the generated `CodexQuota-update.json` as separate assets on the same stable `vMAJOR.MINOR.PATCH` GitHub release. The static feed must match GitHub's ZIP size and SHA-256 digest. Missing digests, unsupported package formats and unexpected payload files are rejected.
 
 The Windows installer checks the actual version of a registered installation. It offers an in-place upgrade, a same-version reinstall or a repair if the executable is missing. It blocks downgrades. After you confirm, Setup closes the running copy (including a tray-only instance) before replacing program files. If the executable is still in use, close the app and retry. Accounts and settings are preserved.
+
+Only one Setup wizard can run at a time. If the destination is protected or the existing installation is system-wide, Setup requests Windows administrator approval after you confirm. Canceling leaves the wizard open; the installed app still launches as the user who opened the wizard.

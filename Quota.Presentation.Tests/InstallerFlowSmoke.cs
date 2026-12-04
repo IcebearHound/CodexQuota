@@ -18,6 +18,8 @@ internal static class InstallerFlowSmoke
         if (Directory.Exists(fixture)) throw new IOException("Choose a fresh installer fixture directory.");
         Directory.CreateDirectory(fixture);
         Directory.CreateDirectory(output);
+        if (Environment.GetEnvironmentVariable("QUOTA_SETUP_TEST_ID") is { Length: > 0 } setupId)
+            CheckSetupReservations(engine, fixture, setupId);
         var result = 1;
         var thread = new Thread(() =>
         {
@@ -27,7 +29,8 @@ internal static class InstallerFlowSmoke
                 try
                 {
                     var window = app.MainWindow;
-                    Check(window.GetType().Name == "InstallerWindow" && app.Windows.Count == 1, "installer starts without initializing the normal app or profile");
+                    Check(window is InstallerWindow && app.Windows.Count == 1, "installer starts without initializing the normal app or profile");
+                    var wizard = (InstallerWindow)window;
                     T Find<T>(string name) where T : FrameworkElement => (T)window.FindName(name);
                     void Click(string name) => Find<Button>(name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                     var theme = typeof(App).Assembly.GetType("Quota.Desktop.ThemeService", true)!.GetMethod("ApplyAppearance")!;
@@ -63,16 +66,29 @@ internal static class InstallerFlowSmoke
                     try
                     {
                         var protectedDestination = Path.Combine(protectedParent.FullName, InstallLocation.FolderName);
+                        var elevationRequests = 0;
+                        wizard.StartBackend = start =>
+                        {
+                            if (start.Verb != "runas") return Process.Start(start);
+                            elevationRequests++;
+                            Check(start.UseShellExecute && start.FileName == engine && start.ArgumentList.Contains("/ALLUSERS")
+                                && start.ArgumentList.Contains("/CQINTERACTIVE=yes") && start.ArgumentList.Contains("/DIR=" + protectedDestination)
+                                && !start.ArgumentList.Any(value => value.StartsWith("/CQRESULT=", StringComparison.Ordinal)),
+                                "the wizard requests UAC for the same destination without elevating itself or passing a writable result path");
+                            throw new System.ComponentModel.Win32Exception(1223);
+                        };
                         parent.Text = protectedParent.FullName;
                         Click("ContinueButton");
-                        await WaitFor(() => Find<TextBlock>("Feedback").IsVisible && Find<TextBlock>("Feedback").Text.Contains("无法写入"),
+                        await WaitFor(() => Find<TextBlock>("Feedback").IsVisible && Find<TextBlock>("Feedback").Text.Contains("已取消管理员授权"),
                             () => Find<TextBlock>("Feedback").Text);
-                        Check(Equals(Find<Button>("ContinueButton").Content, "以管理员身份重试"), "a Windows access denial offers elevation");
+                        Check(elevationRequests == 1 && Equals(Find<Button>("ContinueButton").Content, "以管理员身份重试"),
+                            "an access denial requests elevation on the first click; canceling leaves Setup open to retry");
                         Check(!Directory.Exists(protectedDestination), "the failed preflight leaves no partial installation");
                         ProductScreenshotSmoke.Capture(window, output, "setup-permission-light.png");
                     }
                     finally
                     {
+                        wizard.StartBackend = Process.Start;
                         acl.RemoveAccessRuleSpecific(denyCreation);
                         protectedParent.SetAccessControl(acl);
                     }
@@ -92,7 +108,7 @@ internal static class InstallerFlowSmoke
                     Click("ContinueButton");
                     Check(!window.IsVisible, "finishing closes the installer");
                     result = 0;
-                    Console.WriteLine("PASS permission-only administrator retry, safe path change, real unelevated install, and finish defaults");
+                    Console.WriteLine("PASS automatic administrator request on permission failure, canceled UAC, safe path change, and real unelevated install");
                 }
                 catch (Exception error) { Console.Error.WriteLine(error); }
                 finally { if (!app.Dispatcher.HasShutdownStarted) app.Shutdown(result); }
@@ -101,6 +117,28 @@ internal static class InstallerFlowSmoke
         }) { IsBackground = true };
         thread.SetApartmentState(ApartmentState.STA); thread.Start();
         return thread.Join(TimeSpan.FromSeconds(100)) ? result : 1;
+    }
+
+    private static void CheckSetupReservations(string engine, string fixture, string setupId)
+    {
+        var occupied = Directory.CreateDirectory(Path.Combine(fixture, "reservation-target")).FullName;
+        var sentinel = Path.Combine(occupied, "keep.txt");
+        File.WriteAllText(sentinel, "keep");
+        foreach (var (role, backend) in new[] { ("Entry", false), ("Install", true) })
+        {
+            using var activeSetup = new Mutex(false, $@"Global\CodexQuota.Setup.{setupId}.{role}", out var created);
+            Check(created, "the setup reservation fixture must be isolated");
+            var log = Path.Combine(fixture, role + ".log");
+            var start = new ProcessStartInfo(engine) { UseShellExecute = false, CreateNoWindow = true };
+            foreach (var arg in new[] { "/VERYSILENT", "/NORESTART", "/SUPPRESSMSGBOXES", "/LANG=en", $"/DIR={occupied}", $"/LOG={log}" })
+                start.ArgumentList.Add(arg);
+            if (backend) start.ArgumentList.Add("/CQINTERACTIVE=yes");
+            using var second = Process.Start(start) ?? throw new InvalidOperationException("Could not start the second setup.");
+            Check(second.WaitForExit(15000) && second.ExitCode != 0, "the second setup exits without installing");
+            Check(File.ReadAllText(log).Contains("installer is already active", StringComparison.Ordinal)
+                && File.ReadAllText(sentinel) == "keep", $"a second {role} instance reports the active installer before touching files");
+        }
+        Console.WriteLine("PASS real setup rejects competing entry and write reservations");
     }
 
     private static async Task CheckUpgrade(Window owner, string engine, string installed, string fixture, string output, string previous)

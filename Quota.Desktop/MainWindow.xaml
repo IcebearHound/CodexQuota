@@ -92,7 +92,7 @@
     </Border>
    </StackPanel>
    <Grid Grid.Row="3">
-    <ScrollViewer x:Name="CompactPanel" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" CanContentScroll="False"><ItemsControl x:Name="AccountList" HorizontalAlignment="Center" ItemTemplate="{StaticResource CompactAccount}"><ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel></ItemsControl></ScrollViewer>
+    <ScrollViewer x:Name="CompactPanel" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" CanContentScroll="False"><ItemsControl x:Name="AccountList" HorizontalAlignment="Stretch" VerticalAlignment="Top" ItemTemplate="{StaticResource CompactAccount}"><ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel></ItemsControl></ScrollViewer>
     <Grid x:Name="NormalPanel" Visibility="Collapsed" Margin="3,0" SizeChanged="ResizeFocusCard"><Grid.ColumnDefinitions><ColumnDefinition Width="170"/><ColumnDefinition Width="12"/><ColumnDefinition/></Grid.ColumnDefinitions>
      <ContentControl x:Name="FocusAccount" VerticalAlignment="Top" Height="216">
       <ContentControl.ContentTemplate><DataTemplate>

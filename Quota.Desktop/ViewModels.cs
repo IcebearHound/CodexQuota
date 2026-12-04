@@ -34,15 +34,17 @@ public sealed class WindowViewModel(QuotaWindow window, QuotaPaceReading? pace =
     public bool HasAlertMeasure => !IsApi || window.ApiCredit?.RemainingPercent is not null;
     public string Label => IsApi ? L.F("赠送额度", "Grant") : !L.IsEnglish ? window.Label : window.DurationMinutes == 10080 ? "Weekly" : window.DurationMinutes is > 0 ? L.F(L.T("{0} 小时"), "{0:0.#} hours", window.DurationMinutes.Value / 60d) : "Usage window";
     public double Remaining => window.ApiCredit?.RemainingPercent ?? window.Remaining;
-    private bool DisplayUsed => ShowUsed && (!IsApi || window.ApiCredit?.SpentUsd is not null);
+    private bool DisplayUsed => ShowUsed && (!IsApi || window.ApiCredit is { RemainingUsd: >= 0, SpentUsd: not null });
     private double? ApiDisplayPercent => window.ApiCredit?.DisplayPercent(apiCycleAllowanceUsd, DisplayUsed);
     public double Value => IsApi ? ApiDisplayPercent ?? 0 : DisplayUsed ? Math.Clamp(window.UsedPercent, 0, 100) : Remaining;
     public string Caption => DisplayUsed ? L.T("已用") : L.T("剩余");
     public string RingCaption => ApiDisplayPercent is { } progress ? $"{Caption} · {progress:0.#}%" : Caption;
     private decimal? ApiAmount => window.ApiCredit is { } api ? DisplayUsed ? api.SpentUsd : api.RemainingUsd : null;
-    public string? ApiRemainingText => window.ApiCredit is { } api ? "US$" + api.RemainingUsd.ToString("0.00", CultureInfo.InvariantCulture) : null;
-    public string Percent => ApiAmount is { } amount ? "$" + amount.ToString("0.00", CultureInfo.InvariantCulture) : $"{Value:0}%";
-    public string StripValue => ApiAmount is { } amount ? "$" + amount.ToString("0.##", CultureInfo.InvariantCulture) : Percent;
+    public string? ApiRemainingText => window.ApiCredit is { } api ? FormatUsd(api.RemainingUsd, "US$") : null;
+    public string Percent => ApiAmount is { } amount ? FormatUsd(amount) : $"{Value:0}%";
+    public string StripValue => ApiAmount is { } amount ? FormatUsd(amount, format: "0.##") : Percent;
+    private static string FormatUsd(decimal amount, string currency = "$", string format = "0.00") =>
+        (amount < 0 ? "-" : "") + currency + Math.Abs(amount).ToString(format, CultureInfo.InvariantCulture);
     public string StripApiExpiry => window.ApiCredit?.NextExpiry is { } date
         ? L.F("{0:MM-dd} 到期", "Expires {0:MM-dd}", date) : "—";
     public string? ApiCycleTooltip => window.ApiCredit is not { } api ? null :

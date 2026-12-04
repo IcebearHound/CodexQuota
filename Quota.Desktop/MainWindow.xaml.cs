@@ -61,6 +61,7 @@ public partial class MainWindow : Window
         useInstalledWeatherDefault = !demo && dataIndex < 0 && Array.IndexOf(arguments, "--update-health") < 0;
         var root = dataIndex >= 0 && arguments.Length > dataIndex + 1 ? arguments[dataIndex + 1] : demo ? Path.Combine(Path.GetTempPath(), "CodexQuotaDemo") : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CodexQuotaWidget");
         store = new(root); settings = store.LoadSettings(); service = new(store, proxy: settings.ReadCodexProxy);
+        if (!demo) ReadTunHealth = () => CodexTunLauncher.ReadySinceUtc(store.Root);
         queueFrenzy = (cli, id, chats, cutoff, canStart, token) => CodexContinuation.QueueAsync(cli, id, chats, cutoff, canStart, token,
             settings.ReadCodexProxy() ?? throw new CodexException("Codex 代理设置无效，请在连接检查中修正。"));
         usageStatistics = demo ? DemoStatistics(DateTime.Now) : UsageStatistics.Load(store, DateTimeOffset.UtcNow);
@@ -99,6 +100,7 @@ public partial class MainWindow : Window
             if (guideRequested && background) deferredStartupGuide = true;
             if (demo) LoadDemo();
             if (guideRequested && !background) ShowUserGuide();
+            if (settings.TunProxy is not null) StartTunHealthMonitor();
             if (!background || settings.LaunchCodexWithTun) _ = TryAutoStartWebSocketAsync();
             if (!background && useInstalledWeatherDefault) _ = ApplyFreshInstallWeatherDefaultAsync(AppContext.BaseDirectory);
             if (!demo)
@@ -151,7 +153,7 @@ public partial class MainWindow : Window
         updatePrompt?.Close(); frenzyDialog?.Close(); resetPopup?.Close(); settingsWindow?.Close(); notificationCenter?.Close(); sessionIssuesWindow?.Close(); guideWindow?.Close(); attentionNotification?.Close();
         foreach (var group in visibleAccounts) group.Dispose();
         foreach (var source in observedSources) source.PropertyChanged -= AccountSourceChanged;
-        lifetime.Cancel(); resetHttp?.Dispose(); updateCheckHttp?.Dispose(); StopMonitoringQuotaConnection(); activityTimer.Stop(); taskbarMonitor.Stop(); taskbarWidget?.Close(); tray.Visible = false;
+        lifetime.Cancel(); resetHttp?.Dispose(); updateCheckHttp?.Dispose(); StopMonitoringQuotaConnection(); activityTimer.Stop(); tunHealthTimer?.Stop(); taskbarMonitor.Stop(); taskbarWidget?.Close(); tray.Visible = false;
         var icon = tray.Icon; tray.Dispose(); icon?.Dispose(); timer.Stop();
         if (recover && System.Windows.Application.Current is App app) app.RecoverDesktopWindow(this, demo, visibleBeforeNativeLoss);
         else System.Windows.Application.Current.Shutdown();

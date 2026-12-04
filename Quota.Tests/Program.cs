@@ -136,6 +136,30 @@ await Test("API ring uses the full-cycle allowance but does not turn prorated cr
     return Task.CompletedTask;
 });
 
+await Test("API promotional deficits keep their signed USD amount and have zero remaining quota", () =>
+{
+    const string org = "org-negative-fixture";
+    var usedGrants = new ApiBillingPage(org, "Personal", null,
+        [["Received", "State", "Balance", "Expires"], ["Nov 25, 2026", "Used", "US$0.00 / US$100.00", "Dec 04, 2026"]]);
+    var store = new AccountStore(Path.Combine(testRoot, "api-negative"));
+    var accountId = Guid.NewGuid().ToString("N");
+    foreach (var balance in new[] { "-$1,234.56", "US$-1,234.56", "−US$ 1,234.56", "$−1,234.56" })
+    {
+        var overview = new ApiBillingPage(org, "Personal",
+            $"Free trial\nAPI credit balance\n{balance}\nNext expiration: $59.00 on Dec 4, 2026\nWallet balance\nUS$500.00");
+        Check(ApiCredits.HasTrialBalance(overview.Text));
+        var reading = ApiCredits.Read(overview, usedGrants);
+        Check(reading is { RemainingUsd: -1234.56m, RemainingPercent: 0, GrantedUsd: null, SpentUsd: null, NextExpiry: null, ExpiringUsd: null }
+            && reading.DisplayPercent(null) == 0 && reading.DisplayPercent(100m) == 0);
+        store.SaveCache(accountId, reading!.ToSnapshot(org));
+        var cached = store.LoadCache(accountId)?.Buckets.Single().Windows.Single();
+        Check(cached is { Remaining: 0, ApiCredit.RemainingUsd: -1234.56m });
+    }
+    Check(!ApiCredits.HasTrialBalance("Billing\nWallet balance\n-$1.25"));
+    Check(!ApiCredits.HasTrialBalance("Free trial\nAPI credit balance\n-$-1.25"));
+    return Task.CompletedTask;
+});
+
 await Test("API gift credit alerts use a real issuance and independent expiry switch", () =>
 {
     var alerts = new QuotaAlerts(Path.Combine(testRoot, "api-alerts"));

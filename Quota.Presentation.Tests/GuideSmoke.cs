@@ -104,7 +104,7 @@ internal static class GuideSmoke
                     else if (args.Contains("--settings-smoke") && demo) await SettingsSmoke.Run(guide, (MainWindow)app.MainWindow, store, args);
                     else if (args.Contains("--codex-health-smoke") && demo) await CodexHealthSmoke.Run(guide, (MainWindow)app.MainWindow, store, args);
                     else if (args.Contains("--websocket-guide") && demo) await CheckWebSocketGuide(guide, store, args);
-                    else if (args.Contains("--ui-polish")) await UiPolishSmoke.Run((MainWindow)app.MainWindow, args);
+                    else if (args.Contains("--ui-polish") || args.Contains("--account-layout-smoke")) await UiPolishSmoke.Run((MainWindow)app.MainWindow, args);
                     else if (args.Contains("--taskbar-colors")) NativeWindowSmoke.CheckTaskbarPolling((MainWindow)app.MainWindow);
                     else if (args.Contains("--taskbar-recovery")) { guide.Dismiss(); await TaskbarLifecycleSmoke.CheckRecovery((MainWindow)app.MainWindow, args); }
                     else if (args.Contains("--taskbar-performance")) await TaskbarPerformanceSmoke.Run((MainWindow)app.MainWindow);
@@ -246,6 +246,7 @@ internal static class GuideSmoke
         ByName("Start TUN").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         await Settle(dialog);
         Check(Descendants<TextBlock>(dialog).Any(text => text.Text == "Preview: TUN is ready."), "The settings page reports the one-click result.");
+        Check(!ByName("Start TUN").IsVisible && ByName("Open Codex with TUN").IsVisible, "A healthy TUN hides Start and shows Open Codex.");
         var toggle = Descendants<CheckBox>(dialog).Single(box => AutomationProperties.GetName(box) == "Launch Codex through TUN by default");
         Check(toggle.IsEnabled && toggle.IsChecked == false, "Shortcut changes require enabling the default option.");
         if (output >= 0) Capture(dialog, args[output + 1], "settings-tun-en.png");
@@ -257,8 +258,27 @@ internal static class GuideSmoke
         Check(legacy.IsChecked == true, "Existing TUN setup retains its auto-start setting.");
         legacy.IsChecked = false;
         Check(!store.LoadSettings().WebSocketTunnelAutoStart, "Legacy auto-start can be disabled from the new settings tab.");
+        var ready = DateTime.UtcNow;
+        var live = 1;
+        main.ReadTunHealth = () => Volatile.Read(ref live) == 1 ? ready : null;
+        // Rebuild the current page so the demo can watch an injected live probe.
+        Descendants<RadioButton>(dialog).Single(button => AutomationProperties.GetName(button) == "General").IsChecked = true;
+        Descendants<RadioButton>(dialog).Single(button => AutomationProperties.GetName(button) == "Proxy & TUN").IsChecked = true;
+        await Settle(dialog);
+        Volatile.Write(ref live, 0);
+        await WaitForTunAction("Start TUN");
+        Check(!ByName("Open Codex with TUN").IsVisible, "Losing the tunnel hides Open Codex.");
+        Volatile.Write(ref live, 1);
+        await WaitForTunAction("Open Codex with TUN");
+        Check(!ByName("Start TUN").IsVisible, "Recovering the tunnel hides Start again without a click.");
         CheckTunLinks(store.Root);
         Console.WriteLine("PASS WebSocket guide animation and independent TUN settings with proxy selection and guarded launch");
+
+        async Task WaitForTunAction(string caption)
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            while (!ByName(caption).IsVisible) await Task.Delay(50, timeout.Token);
+        }
     }
 
     private static void CheckTunLinks(string dataRoot)
