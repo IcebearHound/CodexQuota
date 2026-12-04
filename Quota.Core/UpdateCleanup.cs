@@ -110,28 +110,28 @@ public static class UpdateCleanup
         return null;
     }
 
-    public static void PruneRuntimeCaches(string cacheRoot, IReadOnlySet<string> liveBundleIds, bool updaterRunning)
+    public static StorageCleanupResult PruneRuntimeCaches(string cacheRoot, IReadOnlySet<string> liveBundleIds, bool updaterRunning,
+        CancellationToken token = default)
     {
-        Try(() =>
+        var clean = new JunkFiles(token);
+        clean.InDirectory(Path.Combine(cacheRoot, "CodexQuota"), app =>
         {
-            var app = new DirectoryInfo(Path.Combine(cacheRoot, "CodexQuota"));
-            UpdateInstaller.EnsurePhysical(app.FullName);
-            if (!app.Exists) return;
-            var bundles = app.EnumerateDirectories().Where(folder => !IsLink(folder) && IsBundleId(folder.Name)).ToArray();
-            // "Updater" is a generic executable name. Only remove entries whose
-            // bundle also exists under CodexQuota, since Updater.exe is a byte-for-byte copy.
-            var updater = new DirectoryInfo(Path.Combine(cacheRoot, "Updater"));
-            foreach (var bundle in bundles)
-            {
-                if (!updaterRunning && Try(() => DeleteRuntimeTree(new DirectoryInfo(Path.Combine(updater.FullName, bundle.Name)))))
+            foreach (var bundle in app.EnumerateDirectories().Where(folder => IsBundleId(folder.Name)))
+                clean.Run(() =>
                 {
-                    if (!liveBundleIds.Contains(bundle.Name)) Try(() => DeleteRuntimeTree(bundle));
-                }
-            }
+                    if (JunkFiles.PhysicalAttributes(bundle.FullName) is null) return;
+                    if (updaterRunning) { if (!liveBundleIds.Contains(bundle.Name)) clean.Skip(); return; }
+                    // "Updater" is generic. Only delete caches paired with a CodexQuota bundle.
+                    var companion = Path.Combine(cacheRoot, "Updater", bundle.Name);
+                    clean.Tree(companion, probeFiles: true);
+                    if (!liveBundleIds.Contains(bundle.Name) && JunkFiles.PhysicalAttributes(companion) is null)
+                        clean.Tree(bundle.FullName, probeFiles: true);
+                });
             foreach (var partial in app.EnumerateDirectories())
                 if (partial.Name.Length <= 8 && partial.Name.All(Uri.IsHexDigit) && partial.LastWriteTimeUtc < DateTime.UtcNow.AddHours(-1))
-                    Try(() => DeleteRuntimeTree(partial));
+                    clean.Run(() => clean.Tree(partial.FullName, probeFiles: true));
         });
+        return clean.Result;
     }
 
     private static UpdatePlan? ReadPlan(DirectoryInfo job)
@@ -167,30 +167,21 @@ public static class UpdateCleanup
         || name.Length == 32 && name[^1] == '=' && name[..^1].All(c => char.IsAsciiLetterOrDigit(c) || c is '+' or '_');
     private static bool IsLink(FileSystemInfo entry) => (entry.Attributes & FileAttributes.ReparsePoint) != 0;
 
-    private static bool IsPhysicalTree(DirectoryInfo directory, bool probeFiles)
+    private static bool IsPhysicalTree(DirectoryInfo directory)
     {
         if (IsLink(directory)) return false;
         foreach (var entry in directory.EnumerateFileSystemInfos())
         {
-            if (entry is DirectoryInfo child)
-            {
-                if (!IsPhysicalTree(child, probeFiles)) return false;
-            }
-            else
-            {
-                if (IsLink(entry)) return false;
-                if (probeFiles) ProbeUnlocked(directory, entry.Name);
-            }
+            if (entry is DirectoryInfo child ? !IsPhysicalTree(child) : IsLink(entry)) return false;
         }
         return true;
     }
 
-    private static void DeleteRuntimeTree(DirectoryInfo directory) => DeleteTree(directory, probeFiles: true);
-    private static void DeleteTree(DirectoryInfo directory, bool probeFiles = false)
+    private static void DeleteTree(DirectoryInfo directory)
     {
         UpdateInstaller.EnsurePhysical(directory.FullName);
         if (!directory.Exists) return;
-        if (!IsPhysicalTree(directory, probeFiles)) throw new IOException("Cleanup will not traverse links.");
+        if (!IsPhysicalTree(directory)) throw new IOException("Cleanup will not traverse links.");
         directory.Delete(recursive: true);
     }
 

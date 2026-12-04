@@ -47,8 +47,28 @@ internal static class ApiBillingBrowser
         """;
 
     internal static Task<CoreWebView2Environment> OpenProfileAsync(AccountStore store, string id) =>
-        CoreWebView2Environment.CreateAsync(userDataFolder: store.CreateApiBrowserProfile(id),
+        OpenBrowserDataAsync(store.CreateApiBrowserProfile(id));
+
+    private static Task<CoreWebView2Environment> OpenBrowserDataAsync(string directory) =>
+        CoreWebView2Environment.CreateAsync(userDataFolder: directory,
             options: new() { Language = "en-US", AllowSingleSignOnUsingOSPrimaryAccount = false });
+
+    internal static async Task<bool> ClearSavedDiskCacheAsync(AccountStore store, string id, nint parent, CancellationToken token)
+    {
+        var directory = Path.Combine(store.ProfilePath(id), "api-browser");
+        UpdateInstaller.EnsurePhysical(directory);
+        if (!Directory.Exists(directory)) return false;
+        var environment = await OpenBrowserDataAsync(directory);
+        token.ThrowIfCancellationRequested();
+        var controller = await environment.CreateCoreWebView2ControllerAsync(parent);
+        try
+        {
+            controller.IsVisible = false;
+            await controller.CoreWebView2.Profile.ClearBrowsingDataAsync(CoreWebView2BrowsingDataKinds.DiskCache).WaitAsync(token);
+        }
+        finally { controller.Close(); }
+        return true;
+    }
 
     internal static void Configure(CoreWebView2 browser)
     {

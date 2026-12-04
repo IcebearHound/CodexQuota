@@ -43,6 +43,18 @@ internal sealed class QuotaToast(string dataDirectory, string profileSuffix)
         }
     }
 
+    internal bool ClearHistory()
+    {
+        try
+        {
+            using var registration = Registry.CurrentUser.OpenSubKey(@"Software\Classes\AppUserModelId\" + Sender);
+            if (registration is not null) ToastNotificationManager.History.Clear(Sender);
+            return true;
+        }
+        catch (Exception error) when (StartupRegistration.IsAccessFailure(error) || error is ArgumentException)
+        { return false; }
+    }
+
     internal static XElement BuildPayload(string title, string detail, Uri contentIcon, string scheme, Guid id) =>
         new("toast", new XAttribute("activationType", "protocol"), new XAttribute("launch", scheme + ":" + id.ToString("N")),
             new XElement("visual", new XElement("binding", new XAttribute("template", "ToastGeneric"),

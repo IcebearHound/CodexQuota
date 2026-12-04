@@ -88,6 +88,8 @@ internal static class GuideSmoke
                     var guide = app.Windows.OfType<GuideWindow>().Single();
                     if (weeklyCycle) { guide.Dismiss(); await WeeklyCycleSmoke.Run((MainWindow)app.MainWindow, store, args); }
                     else if (args.Contains("--api-credits-smoke") && demo) await ApiCreditsSmoke.Run(guide, (MainWindow)app.MainWindow, store, args);
+                    else if (args.Contains("--storage-cleanup-smoke") && demo) { guide.Dismiss(); await StorageCleanupSmoke.Run((MainWindow)app.MainWindow, store, args); }
+                    else if (args.Contains("--api-cache-cleanup-smoke") && demo) await StorageCleanupSmoke.CheckApiCache((MainWindow)app.MainWindow, store);
                     else if (args.Contains("--reconnect-smoke")) { guide.Close(); await QuotaReconnectSmoke.Run((MainWindow)app.MainWindow, store); }
                     else if (args.Contains("--switching"))
                     {

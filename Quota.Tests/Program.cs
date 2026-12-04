@@ -73,6 +73,7 @@ JsonElement Json(string text) => JsonDocument.Parse(text).RootElement.Clone();
 CodexClient Client(string mode = "normal", string? profile = null) => new(Environment.ProcessPath!, profile, ["--fake", mode]);
 var testRoot = Path.Combine(Path.GetTempPath(), "CodexQuotaTests-" + Guid.NewGuid().ToString("N"));
 Directory.CreateDirectory(testRoot);
+await Test("one-click cleanup removes only inactive app junk and preserves profiles, recovery and unrelated files", () => StorageCleanupRegression.Run(testRoot));
 await Test("proxy launch options are isolated and an overriding Codex .env is detected", () => CodexHealthRegression.Proxy(testRoot));
 await Test("WebSocket probes distinguish a real upgrade, service rejection and failed CONNECT", CodexWebSocketRegression.Handshake);
 await Test("desktop proxy launch and TUN rules cover app processes without changing their original settings", () => CodexWebSocketRegression.Settings(testRoot));

@@ -136,7 +136,15 @@ internal static class UpdateRunner
         }
         finally { installation.Release(); }
     }
-    private static void PruneRuntimeCaches()
+    internal static StorageCleanupResult ClearStorage(CancellationToken token)
+    {
+        using var installation = OpenInstallationLock();
+        if (!installation.WaitOne(0)) return new(0, 0, 1);
+        try { return StorageCleanup.UpdateFiles(JobsRoot, AppContext.BaseDirectory, token) + PruneRuntimeCaches(token); }
+        finally { installation.Release(); }
+    }
+
+    private static StorageCleanupResult PruneRuntimeCaches(CancellationToken token = default)
     {
         var activeBundles = new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var apps = Process.GetProcessesByName("CodexQuota");
@@ -152,9 +160,9 @@ internal static class UpdateRunner
                     if (bundle is not null && string.Equals(Path.GetFileName(Path.GetDirectoryName(bundle)), "CodexQuota", StringComparison.OrdinalIgnoreCase))
                         activeBundles.Add(Path.GetFileName(bundle));
                 }
-            UpdateCleanup.PruneRuntimeCaches(Path.Combine(Path.GetTempPath(), ".net"), activeBundles, updaters.Length > 0);
+            return UpdateCleanup.PruneRuntimeCaches(Path.Combine(Path.GetTempPath(), ".net"), activeBundles, updaters.Length > 0, token);
         }
-        catch (Exception error) when (error is System.ComponentModel.Win32Exception or InvalidOperationException) { }
+        catch (Exception error) when (error is System.ComponentModel.Win32Exception or InvalidOperationException) { return new(0, 0, 1); }
         finally { foreach (var app in apps) app.Dispose(); foreach (var updater in updaters) updater.Dispose(); }
     }
     internal static void ReleaseLease(UpdatePlan plan)

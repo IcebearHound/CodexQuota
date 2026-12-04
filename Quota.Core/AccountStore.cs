@@ -32,6 +32,7 @@ public sealed class AccountStore
     public List<NotificationEntry> LoadNotificationHistory() => Read<List<NotificationEntry>>("notification-history.json") ?? [];
     // Clearing the inbox must not leave a second copy of the cleared records.
     public void SaveNotificationHistory(IReadOnlyList<NotificationEntry> entries) => Write("notification-history.json", entries, retainBackup: false);
+    public StorageCleanupResult ClearNotificationHistory() => StorageCleanup.NotificationFiles(Root);
     internal Dictionary<DateTime, UsageTotals>? LoadUsageHours() => Read<Dictionary<DateTime, UsageTotals>>("usage-hours.json");
     internal void SaveUsageHours(Dictionary<DateTime, UsageTotals> hours) => Write("usage-hours.json", hours, retainBackup: false);
     internal Dictionary<string, AccountQuotaLog>? LoadAccountQuotaLogs() => Read<Dictionary<string, AccountQuotaLog>>("account-quota-history.json");

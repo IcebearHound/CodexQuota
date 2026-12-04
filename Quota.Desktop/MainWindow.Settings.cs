@@ -51,6 +51,7 @@ public partial class MainWindow
         dialog.Closed += (_, _) =>
         {
             tunDiscoveryStarted = false;
+            storageCleanupFeedback = null;
             diagnosticsPanel?.Dispose();
             diagnosticsPanel = null;
             statisticsDashboard = null;
@@ -405,6 +406,7 @@ public partial class MainWindow
         var help = SettingsControls.Section(body, L.F("帮助", "Help"), "info");
         help.Children.Add(SettingsControls.Action("使用导览与说明书", "info", () => ShowUserGuide()));
         BuildUpdateSettings(body);
+        BuildStorageCleanup(body);
     }
 
     private void SettingsFrame(Window dialog, UIElement navigation, bool narrow)

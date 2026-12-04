@@ -274,6 +274,12 @@ public partial class MainWindow
     private async Task InstallAppUpdateAsync(bool confirmed = false, bool elevated = false)
     {
         if (demo || exiting || (elevated ? !appUpdateState.NeedsAdministrator : !appUpdateState.CanInstall)) return;
+        if (storageCleaning)
+        {
+            DialogLayout.Alert(AccountDialogOwner, L.F("正在清理", "Cleanup in progress"),
+                L.F("清理完成后再安装更新。", "Install the update after cleanup finishes."));
+            return;
+        }
         await InstallAppUpdateAttemptAsync(confirmed, elevated);
         if (!elevated && !exiting && appUpdateState.Phase == "permission-required")
             await InstallAppUpdateAttemptAsync(confirmed, elevated: true);

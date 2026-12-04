@@ -290,7 +290,7 @@ public partial class MainWindow : Window
             usageStatistics.ObserveQuota(account.Snapshot, snapshot);
         account.SetSnapshot(snapshot, fromCache);
         if (!fromCache) ObserveFrenzyQuota(account, snapshot);
-        try { store.SaveCache(account.Record.Id, snapshot); }
+        try { if (!storageCleaning) store.SaveCache(account.Record.Id, snapshot); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { ShowNotice(L.T("额度已更新，但本地缓存未能保存。")); }
     }
     private void UpdateSummary()

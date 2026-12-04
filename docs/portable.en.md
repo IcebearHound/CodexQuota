@@ -6,6 +6,8 @@ Use **Settings → General → Version and updates** to check stable releases. A
 
 After a healthy restart, CodexQuota removes the downloaded package, extracted staging files and older update jobs. Each installation keeps only its latest complete rollback in `%LOCALAPPDATA%\CodexQuotaUpdater\jobs`. For manual recovery, exit CodexQuota and follow the job's `RECOVERY.txt`.
 
+Use **Settings → General → Clean up storage** to remove app logs, downloaded updates, unused temporary files, caches, and notification history. Sign-ins, settings, usage statistics, and update recovery backups stay. CodexQuota does not scan your Windows Downloads folder and skips files that are in use.
+
 After connecting a backup account, enable **Switch accounts when quota runs out** in the first-run guide or **Settings → Accounts**. When Codex Quota restarts the desktop app, it reopens the most recently running chat so you can continue there.
 
 When you switch through CodexQuota, missing local project groups are filled in after Codex closes, as long as the destination already has local sidebar settings. Existing assignments take priority. Choose **Restart now** for the most reliable handoff. Turn this off in **Settings → Accounts**.

@@ -46,7 +46,14 @@ public sealed class NotificationInbox : Observable
         if (HasUnread) Replace(Entries.Select(entry => entry.IsRead ? entry : entry with { IsRead = true }).ToArray());
     }
 
-    internal void Clear() => Replace([]);
+    internal StorageCleanupResult Clear()
+    {
+        var result = store?.ClearNotificationHistory() ?? default;
+        Saved = result.Skipped == 0;
+        if (Saved) Replace([], save: false);
+        else Raise("");
+        return result;
+    }
 
     private void Replace(IReadOnlyList<NotificationEntry> entries, bool save = true)
     {
