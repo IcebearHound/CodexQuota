@@ -13,7 +13,11 @@ public enum CodexExitOutcome { Stopped, DesktopStillRunning, OtherSessionDetecte
 public static class CodexDesktopRestart
 {
     internal static bool IsDesktopExecutable(string? path)
-        => path is not null && path.Contains("OpenAI.Codex_", StringComparison.OrdinalIgnoreCase) && Path.GetFileName(path).Equals("ChatGPT.exe", StringComparison.OrdinalIgnoreCase);
+        => IsDesktopImage(path.AsSpan());
+
+    internal static bool IsDesktopImage(ReadOnlySpan<char> path)
+        => path.Contains("OpenAI.Codex_", StringComparison.OrdinalIgnoreCase)
+            && Path.GetFileName(path).Equals("ChatGPT.exe", StringComparison.OrdinalIgnoreCase);
 
     public static string? InstalledApplicationId() => CliLocator.FindInstalledDesktop() is { } executable ? FindApplicationId(executable) : null;
 

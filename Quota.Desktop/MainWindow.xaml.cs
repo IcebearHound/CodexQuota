@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Diagnostics;
-using System.Drawing;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -15,7 +14,6 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Threading;
 using Quota.Core;
-using Forms = System.Windows.Forms;
 
 namespace Quota.Desktop;
 public partial class MainWindow : Window
@@ -32,7 +30,7 @@ public partial class MainWindow : Window
     private readonly SemaphoreSlim concurrency = new(3);
     private readonly Dictionary<AccountViewModel, Task> accountRefreshes = [];
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromSeconds(30) };
-    private readonly Forms.NotifyIcon tray;
+    private readonly TrayIcon tray;
     private readonly bool demo;
     private bool deferredStartupGuide;
     private bool refreshing, syncingCcSwitch, exiting, loggingIn, noticeIsCli;
@@ -84,9 +82,7 @@ public partial class MainWindow : Window
         AccountList.ItemsSource = mainAccounts;
         SimplifiedAccounts.ItemsSource = simplifiedAccounts;
         ApplySimplifiedLayout();
-        tray = new Forms.NotifyIcon { Text = L.T("Codex Quota · 额度监控"), Icon = MakeIcon(), Visible = true };
-        tray.MouseUp += (_, args) => { if (args.Button == Forms.MouseButtons.Right) Dispatcher.BeginInvoke(ShowTrayMenu); };
-        tray.DoubleClick += (_, _) => Dispatcher.Invoke(ShowFromTray);
+        tray = new TrayIcon(ShowFromTray, ShowTrayMenu);
         PreviewKeyDown += OnKeyDown;
         MouseMove += (_, args) => { if (settings.DesktopOnly && desktopHost.IsDragging && args.LeftButton == MouseButtonState.Pressed) { desktopHost.MoveDrag(this); SnapSimplifiedPanel(); } };
         MouseLeftButtonUp += (_, _) => { if (desktopHost.IsDragging) { desktopHost.EndDrag(this); SnapSimplifiedPanel(); SavePlacement(); } };
@@ -153,17 +149,9 @@ public partial class MainWindow : Window
         updatePrompt?.Close(); frenzyDialog?.Close(); resetPopup?.Close(); settingsWindow?.Close(); notificationCenter?.Close(); sessionIssuesWindow?.Close(); guideWindow?.Close(); attentionNotification?.Close();
         foreach (var group in visibleAccounts) group.Dispose();
         foreach (var source in observedSources) source.PropertyChanged -= AccountSourceChanged;
-        lifetime.Cancel(); resetHttp?.Dispose(); updateCheckHttp?.Dispose(); StopMonitoringQuotaConnection(); activityTimer.Stop(); tunHealthTimer?.Stop(); taskbarMonitor.Stop(); taskbarWidget?.Close(); tray.Visible = false;
-        var icon = tray.Icon; tray.Dispose(); icon?.Dispose(); timer.Stop();
+        lifetime.Cancel(); resetHttp?.Dispose(); updateCheckHttp?.Dispose(); StopMonitoringQuotaConnection(); activityTimer.Stop(); tunHealthTimer?.Stop(); taskbarMonitor.Stop(); taskbarWidget?.Close(); tray.Dispose(); timer.Stop();
         if (recover && System.Windows.Application.Current is App app) app.RecoverDesktopWindow(this, demo, visibleBeforeNativeLoss);
         else System.Windows.Application.Current.Shutdown();
-    }
-    private static Icon MakeIcon()
-    {
-        var resource = System.Windows.Application.GetResourceStream(new Uri("pack://application:,,,/CodexQuota;component/Assets/app.ico"));
-        using var stream = resource.Stream;
-        using var icon = new System.Drawing.Icon(stream, 32, 32);
-        return (System.Drawing.Icon)icon.Clone();
     }
     private void ApplySettings()
     {
@@ -185,7 +173,6 @@ public partial class MainWindow : Window
         UpdateFrenzyPresentation();
         ApplySimplifiedLayout();
         if (IsLoaded) { ApplyActivityMonitor(); ApplyTaskbarWidget(); }
-        tray.Text = "Codex Quota";
 
     }
     private bool SaveSettings()

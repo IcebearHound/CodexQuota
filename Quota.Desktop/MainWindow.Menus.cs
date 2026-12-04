@@ -64,11 +64,13 @@ public partial class MainWindow
         trayMenuAnchor = anchor;
         anchor.Show();
         var handle = new WindowInteropHelper(anchor).Handle;
-        var point = System.Windows.Forms.Cursor.Position;
-        SetMenuWindowPos(handle, -1, point.X, point.Y, 1, 1, 0x0010);
+        if (tray.TryGetBounds(out var icon))
+            SetMenuWindowPos(handle, -1, (icon.Left + icon.Right) / 2, (icon.Top + icon.Bottom) / 2, 1, 1, 0x0010);
+        else if (GetCursorPos(out var point))
+            SetMenuWindowPos(handle, -1, point.X, point.Y, 1, 1, 0x0010);
         SetForegroundWindow(handle);
         var menu = CreateWidgetMenu(); trayMenu = menu;
-        menu.PlacementTarget = anchor; menu.Placement = PlacementMode.MousePoint;
+        menu.PlacementTarget = anchor; menu.Placement = PlacementMode.RelativePoint;
         menu.Closed += (_, _) =>
         {
             anchor.Close();
@@ -78,5 +80,6 @@ public partial class MainWindow
     }
 
     [DllImport("user32.dll")] private static extern bool SetForegroundWindow(nint window);
+    [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool GetCursorPos(out MonitorGeometry.Point point);
     [DllImport("user32.dll", EntryPoint = "SetWindowPos")] private static extern bool SetMenuWindowPos(nint window, nint after, int x, int y, int width, int height, uint flags);
 }

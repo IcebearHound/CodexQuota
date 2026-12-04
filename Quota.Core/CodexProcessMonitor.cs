@@ -42,25 +42,23 @@ internal static class CodexProcessMonitor
 
     public static (bool Found, DateTimeOffset? Started) Read()
     {
+        List<(int Id, bool Desktop)> snapshot;
+        try { snapshot = CodexProcessSnapshot.Read(); }
+        catch (Win32Exception) { return (true, null); } // Unavailable, not evidence that Codex is offline.
+
         var desktopIds = new HashSet<int>();
-        foreach (var process in Process.GetProcessesByName("ChatGPT"))
-        {
-            using (process)
-            {
-                try { if (CodexDesktopRestart.IsDesktopExecutable(process.MainModule?.FileName)) desktopIds.Add(process.Id); }
-                catch (Exception error) when (error is Win32Exception or InvalidOperationException) { }
-            }
-        }
         var processes = new Dictionary<int, DateTimeOffset>();
         var inaccessible = false;
-        foreach (var process in Process.GetProcessesByName("codex"))
+        foreach (var (id, desktop) in snapshot)
         {
-            using (process)
+            if (desktop)
             {
-                if (CodexClient.OwnsProcess(process.Id)) continue;
-                try { processes[process.Id] = new(process.StartTime.ToUniversalTime()); }
-                catch (Exception error) when (error is Win32Exception or InvalidOperationException) { inaccessible = true; }
+                if (OperatingSystem.IsWindows() && IsDesktopProcess(id)) desktopIds.Add(id);
+                continue;
             }
+            if (CodexClient.OwnsProcess(id)) continue;
+            if (ReadStartTime(id) is { } started) processes[id] = started;
+            else inaccessible = true;
         }
         lock (Gate)
         {
@@ -74,6 +72,36 @@ internal static class CodexProcessMonitor
             if (servers.Length == 0) servers = candidates;
             var unknown = inaccessible || processes.Any(process => !Cache.TryGetValue(process.Key, out var data) || data.Kind == ProcessKind.Unknown);
             return (servers.Length > 0 || unknown, servers.Select(data => (DateTimeOffset?)data.Started).Min());
+        }
+    }
+
+    internal static DateTimeOffset? ReadStartTime(int id)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            using var handle = OpenProcess(0x1000, false, id);
+            return !handle.IsInvalid && GetProcessTimes(handle, out var created, out _, out _, out _)
+                ? DateTimeOffset.FromFileTime(created).ToUniversalTime() : null;
+        }
+        try { using var process = Process.GetProcessById(id); return new(process.StartTime.ToUniversalTime()); }
+        catch (Exception error) when (error is ArgumentException or Win32Exception or InvalidOperationException) { return null; }
+    }
+
+    private static unsafe bool IsDesktopProcess(int id)
+    {
+        using var handle = OpenProcess(0x1000, false, id);
+        if (handle.IsInvalid) return false;
+        var capacity = 512;
+        char* buffer = stackalloc char[capacity];
+        if (QueryFullProcessImageNameW(handle, 0, buffer, ref capacity))
+            return CodexDesktopRestart.IsDesktopImage(new ReadOnlySpan<char>(buffer, capacity));
+        if (Marshal.GetLastPInvokeError() != 122) return false; // ERROR_INSUFFICIENT_BUFFER
+        var path = new char[32768];
+        fixed (char* longBuffer = path)
+        {
+            capacity = path.Length;
+            return QueryFullProcessImageNameW(handle, 0, longBuffer, ref capacity)
+                && CodexDesktopRestart.IsDesktopImage(path.AsSpan(0, capacity));
         }
     }
 
@@ -184,6 +212,10 @@ internal static class CodexProcessMonitor
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)] private static extern nint CommandLineToArgvW(string command, out int count);
     [DllImport("kernel32.dll")] private static extern nint LocalFree(nint memory);
     [DllImport("kernel32.dll", SetLastError = true)] private static extern SafeProcessHandle OpenProcess(uint access, bool inherit, int processId);
+    [DllImport("kernel32.dll")] [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetProcessTimes(SafeProcessHandle process, out long created, out long exited, out long kernel, out long user);
+    [DllImport("kernel32.dll", ExactSpelling = true, SetLastError = true)] [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern unsafe bool QueryFullProcessImageNameW(SafeProcessHandle process, uint flags, char* imageName, ref int size);
     [DllImport("ntdll.dll")] private static extern int NtQueryInformationProcess(SafeProcessHandle process, int informationClass, nint information, int length, out int required);
     [DllImport("ntdll.dll", EntryPoint = "NtQueryInformationProcess")] private static extern int NtQueryBasicInformation(SafeProcessHandle process, int informationClass, out ProcessBasicInformation information, int length, out int required);
 }

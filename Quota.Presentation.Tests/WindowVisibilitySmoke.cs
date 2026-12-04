@@ -1,3 +1,4 @@
+using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Windows;
@@ -17,9 +18,14 @@ internal static class WindowVisibilitySmoke
         {
             Check(!Application.Current.Windows.OfType<GuideWindow>().Any(), "background startup does not open onboarding");
             Check(!main.IsVisible && !IsWindowVisible(handle), $"background startup keeps the WPF content and native glass window hidden (WPF {main.Visibility}/{main.IsVisible}, native {IsWindowVisible(handle)})");
-            var tray = (System.Windows.Forms.NotifyIcon)Field("tray").GetValue(main)!;
-            Check(tray.Visible, "the background process has a tray icon");
-            Method("ShowFromTray").Invoke(main, null); await Settle();
+            var tray = (TrayIcon)Field("tray").GetValue(main)!;
+            Check(tray.UsesVersion4 && tray.TryGetBounds(out _), "Explorer has registered the background tray icon");
+            SendMessage(tray.Handle, TrayIcon.CallbackMessage, 0, 0x1007B); await Settle();
+            var menu = (ContextMenu?)Field("trayMenu").GetValue(main);
+            Check(menu is { IsOpen: true }, "shell context action opens the tray menu");
+            if (Array.IndexOf(args, "--preview-dir") is var preview && preview >= 0) Capture(menu!, args[preview + 1]);
+            menu!.IsOpen = false; await Settle();
+            SendMessage(tray.Handle, TrayIcon.CallbackMessage, 0, 0x10203); await Settle();
             Check(main.IsVisible && IsWindowVisible(handle) && ((FrameworkElement)main.FindName("FullLayout")).IsVisible,
                 "opening the background-started app restores the main window and its content");
         }
@@ -43,7 +49,12 @@ internal static class WindowVisibilitySmoke
             Method("ApplySettings").Invoke(main, null); await Settle();
             Check(!main.IsVisible && !IsWindowVisible(handle), "changing settings cannot expose an already hidden panel");
 
-            Method("ShowFromTray").Invoke(main, null); await Settle();
+            if (args.Contains("--background"))
+            {
+                var tray = (TrayIcon)Field("tray").GetValue(main)!;
+                SendMessage(tray.Handle, TrayIcon.CallbackMessage, 0, 0x10401); await Settle();
+            }
+            else { Method("ShowFromTray").Invoke(main, null); await Settle(); }
             Check(main.IsVisible && IsWindowVisible(handle), "tray restore reopens a complete main window");
             settings.CloseToTray = true; main.Close(); await Settle();
             Check(!main.IsVisible && !IsWindowVisible(handle), "closing to tray hides the native glass layer");
@@ -55,9 +66,20 @@ internal static class WindowVisibilitySmoke
         main.Show(); await Settle();
         Console.WriteLine("PASS background startup minimize close-to-tray restore and queued-material visibility");
     }
+    private static void Capture(ContextMenu menu, string directory)
+    {
+        var top = menu.PointToScreen(new Point());
+        var end = menu.PointToScreen(new Point(menu.ActualWidth, menu.ActualHeight));
+        using var image = new System.Drawing.Bitmap((int)(end.X - top.X), (int)(end.Y - top.Y));
+        using var graphics = System.Drawing.Graphics.FromImage(image);
+        graphics.CopyFromScreen((int)top.X, (int)top.Y, 0, 0, image.Size);
+        Directory.CreateDirectory(directory);
+        image.Save(Path.Combine(directory, "tray-menu.png"));
+    }
     private static FieldInfo Field(string name) => typeof(MainWindow).GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)!;
     private static MethodInfo Method(string name) => typeof(MainWindow).GetMethod(name, BindingFlags.NonPublic | BindingFlags.Instance)!;
     private static async Task Settle() { await Dispatcher.Yield(DispatcherPriority.ApplicationIdle); await Task.Delay(250); }
     private static void Check(bool condition, string message) { if (!condition) throw new InvalidOperationException(message); }
     [DllImport("user32.dll")] private static extern bool IsWindowVisible(nint window);
+    [DllImport("user32.dll", EntryPoint = "SendMessageW")] private static extern nint SendMessage(nint window, int message, nint wParam, nint lParam);
 }

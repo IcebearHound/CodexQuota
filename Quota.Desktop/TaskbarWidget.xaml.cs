@@ -70,8 +70,8 @@ public partial class TaskbarWidget : Window
         var panel = PrepareFlyout();
         panel.SetAccountLayout(main.DetailedTaskbar);
         panel.ShowActivated = activate;
-        var screen = System.Windows.Forms.Screen.FromPoint(new System.Drawing.Point(host.Bounds.Left, host.Bounds.Top));
-        var offset = host.TaskbarBounds.CenterY < screen.WorkingArea.Top + screen.WorkingArea.Height / 2d ? -8 : 8;
+        var offset = MonitorGeometry.FromPoint(host.Bounds.Left, host.Bounds.Top, out var work)
+            && host.TaskbarBounds.CenterY < work.CenterY ? -8 : 8;
         panel.ShowAnimated(() => host.PositionFlyout(panel), offset);
         if (activate) panel.Activate();
         if (proofDirectory is not null) Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, SaveFlyoutProof);

@@ -17,6 +17,19 @@ var pass = 0;
 var cases = new (string Name, Action Verify)[]
 {
     ("desktop keeps its stable Windows application identity", AppIdentitySmoke.Run),
+    ("native monitor geometry preserves physical bounds and working areas", () =>
+    {
+        var screens = System.Windows.Forms.Screen.AllScreens;
+        Check(MonitorGeometry.WorkAreas().ToHashSet().SetEquals(screens.Select(screen => Pixels(screen.WorkingArea))));
+        foreach (var screen in screens)
+        {
+            var bounds = Pixels(screen.Bounds);
+            var work = Pixels(screen.WorkingArea);
+            Check(MonitorGeometry.FromPoint((int)bounds.CenterX, (int)bounds.CenterY, out var atPoint) && atPoint == work);
+            Check(MonitorGeometry.FromBounds(bounds, out var atBounds) && atBounds == work);
+        }
+        static PixelRect Pixels(System.Drawing.Rectangle area) => new(area.Left, area.Top, area.Width, area.Height);
+    }),
     ("quota toasts select distinct content icons and preserve the Windows payload", QuotaToastSmoke.CheckPayload),
     ("startup registration uses an interactive undelayed sign-in task and migrates legacy state", StartupRegistrationSmoke.Run),
     ("status read failures expose specific localized reasons and recover", () =>

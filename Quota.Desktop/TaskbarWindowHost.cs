@@ -68,12 +68,10 @@ internal sealed class TaskbarWindowHost : IDisposable
 
     public void PositionFlyout(Window window)
     {
-        var screen = System.Windows.Forms.Screen.FromPoint(new System.Drawing.Point(Bounds.Left, Bounds.Top));
+        if (!MonitorGeometry.FromPoint(Bounds.Left, Bounds.Top, out var pixels)) return;
         var scale = GetDpiForWindow(handle) / 96d;
         if (scale <= 0) scale = 1;
-        var workArea = screen.WorkingArea;
-        var pixels = new PixelRect(workArea.Left, workArea.Top, workArea.Width, workArea.Height);
-        var maximum = TaskbarLayout.PlaceFlyout(TaskbarBounds, Bounds, pixels, scale, workArea.Height / scale);
+        var maximum = TaskbarLayout.PlaceFlyout(TaskbarBounds, Bounds, pixels, scale, pixels.Height / scale);
         window.MaxWidth = maximum.Width / scale;
         window.MaxHeight = maximum.Height / scale;
         var content = (FrameworkElement)window.Content;
@@ -115,8 +113,8 @@ internal sealed class TaskbarWindowHost : IDisposable
         TaskbarBounds = new(nativeBounds.Left, nativeBounds.Top, nativeBounds.Right - nativeBounds.Left, nativeBounds.Bottom - nativeBounds.Top);
         var dpi = GetDpiForWindow(parent);
         var scale = dpi > 0 ? dpi / 96d : 1;
-        var monitor = System.Windows.Forms.Screen.FromHandle(parent).Bounds;
-        if (!IsWindowVisible(parent) || ForegroundIsFullscreen(parent, new(monitor.Left, monitor.Top, monitor.Width, monitor.Height)))
+        if (!MonitorGeometry.FromWindow(parent, out var monitor, out _)) { Hide(); return false; }
+        if (!IsWindowVisible(parent) || ForegroundIsFullscreen(parent, monitor))
         {
             Suppressed = true; Hide(); return false;
         }

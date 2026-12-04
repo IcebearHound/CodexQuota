@@ -103,20 +103,19 @@ public sealed class AttentionNotificationWindow : Window
         frenzyAction.Visibility = openFrenzy is null ? Visibility.Collapsed : Visibility.Visible;
         AutomationProperties.SetName(this, title + Environment.NewLine + detail);
         var anchorHandle = new WindowInteropHelper(anchor).Handle;
-        var screen = System.Windows.Forms.Screen.FromHandle(anchorHandle);
-        var area = screen.WorkingArea;
+        if (!MonitorGeometry.FromWindow(anchorHandle, out _, out var area)) return;
         var scale = Math.Max(1, GetDpiForWindow(anchorHandle)) / 96d;
         MaxWidth = area.Width / scale; MaxHeight = area.Height / scale;
         ((FrameworkElement)Content).Measure(new Size(Math.Min(Width, MaxWidth), MaxHeight));
         var height = Math.Max(1, ((FrameworkElement)Content).DesiredSize.Height);
         var width = Math.Min((int)Math.Ceiling(Width * scale), area.Width);
         var pixelsHigh = Math.Min((int)Math.Ceiling(height * scale), area.Height);
-        var left = area.Right - width - (int)(12 * scale);
-        var top = area.Bottom - pixelsHigh - (int)(12 * scale);
+        var left = (int)area.Right - width - (int)(12 * scale);
+        var top = (int)area.Bottom - pixelsHigh - (int)(12 * scale);
         if (atTaskbar && GetWindowRect(anchorHandle, out var bounds))
         {
             var rect = new PixelRect(bounds.Left, bounds.Top, bounds.Right - bounds.Left, bounds.Bottom - bounds.Top);
-            var target = TaskbarLayout.PlaceFlyout(rect, rect, new(area.Left, area.Top, area.Width, area.Height), scale, height);
+            var target = TaskbarLayout.PlaceFlyout(rect, rect, area, scale, height);
             left = target.Left; top = target.Top; width = target.Width; pixelsHigh = target.Height;
         }
         // Position the native surface before revealing it, without activating the window.

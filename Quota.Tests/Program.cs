@@ -240,6 +240,37 @@ await Test("taskbar rates reserve space without displacing essential quota", () 
     return Task.CompletedTask;
 });
 
+await Test("process-only snapshot identifies Codex candidates and reads their real start times", async () =>
+{
+    if (!OperatingSystem.IsWindows()) return;
+    var directory = Directory.CreateDirectory(Path.Combine(testRoot, "process-snapshot"));
+    foreach (var name in new[] { "Quota.Tests.dll", "Quota.Tests.deps.json", "Quota.Tests.runtimeconfig.json", "Quota.Core.dll" })
+        File.Copy(Path.Combine(AppContext.BaseDirectory, name), Path.Combine(directory.FullName, name));
+    foreach (var (image, desktop) in new[] { ("CoDeX.ExE", false), ("ChatGPT.exe", true), ("unrelated.exe", (bool?)null) })
+    {
+        var executable = Path.Combine(directory.FullName, image);
+        File.Copy(Environment.ProcessPath!, executable);
+        var start = new System.Diagnostics.ProcessStartInfo(executable) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true };
+        start.ArgumentList.Add("--fake"); start.ArgumentList.Add("normal");
+        using var process = System.Diagnostics.Process.Start(start)!;
+        try
+        {
+            var match = CodexProcessSnapshot.Read().Where(candidate => candidate.Id == process.Id).ToArray();
+            if (desktop is { } expected)
+            {
+                Check(match.SequenceEqual([(process.Id, expected)]));
+                Check(CodexProcessMonitor.ReadStartTime(process.Id)?.UtcDateTime == process.StartTime.ToUniversalTime());
+            }
+            else Check(match.Length == 0);
+        }
+        finally
+        {
+            if (!process.HasExited) process.Kill();
+            await process.WaitForExitAsync();
+        }
+        Check(CodexProcessSnapshot.Read().All(candidate => candidate.Id != process.Id));
+    }
+});
 await Test("native process metadata reads quoted Unicode commands without COM", async () =>
 {
     if (!OperatingSystem.IsWindows()) return;
