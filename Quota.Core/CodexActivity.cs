@@ -217,14 +217,19 @@ public sealed class CodexActivityMonitor
     private readonly AccountStore? persistence;
     private readonly CodexActivityJournal journal;
     private readonly TimeProvider clock;
+    private readonly Func<(bool Found, DateTimeOffset? Started)> readProcess;
     private string? savedJournal;
     public CodexActivityMonitor(string? codexHome = null, AccountStore? persistence = null) : this(codexHome, persistence, TimeProvider.System) { }
     public CodexActivityMonitor(string? codexHome, AccountStore? persistence, TimeProvider clock)
+        : this(codexHome, persistence, clock, CodexProcessMonitor.Read) { }
+    internal CodexActivityMonitor(string? codexHome, AccountStore? persistence, TimeProvider clock,
+        Func<(bool Found, DateTimeOffset? Started)> readProcess)
     {
         sessionsRoot = Path.Combine(codexHome ?? Environment.GetEnvironmentVariable("CODEX_HOME") ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".codex"), "sessions");
         catalog = new(Path.GetDirectoryName(sessionsRoot)!);
         this.persistence = persistence;
         this.clock = clock;
+        this.readProcess = readProcess;
         var homeKey = SessionKey(sessionsRoot);
         journal = persistence?.LoadActivityJournal() is { } saved && saved.HomeKey == homeKey ? saved : new() { HomeKey = homeKey };
         journal.Sessions ??= [];
@@ -255,7 +260,13 @@ public sealed class CodexActivityMonitor
     public CodexActivitySnapshot Read(CancellationToken cancellationToken = default) => Read(cancellationToken, includeTokenRate: false);
     public CodexActivitySnapshot Read(CancellationToken cancellationToken, bool includeTokenRate)
     {
-        var process = CodexProcessMonitor.Read();
+        (bool Found, DateTimeOffset? Started) process;
+        try { process = readProcess(); }
+        catch (OutOfMemoryException)
+        {
+            // A failed process snapshot is not evidence that Codex exited.
+            return new(CodexActivityKind.Unknown, ReadIssue: CodexActivityReadIssue.ProcessMetadataUnavailable);
+        }
         if (process.Found && process.Started is null)
             return new(CodexActivityKind.Unknown, ReadIssue: CodexActivityReadIssue.ProcessMetadataUnavailable);
         try { return ReadSince(process.Started, cancellationToken, includeTokenRate); }

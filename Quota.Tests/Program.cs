@@ -262,6 +262,33 @@ await Test("native process metadata reads quoted Unicode commands without COM", 
     }
     Check(read.Invoke(null, [int.MaxValue, DateTimeOffset.UtcNow]) is null, "exited or unavailable processes are retried through the fallback");
 });
+await Test("activity retries after process enumeration runs out of memory without marking sessions interrupted", () =>
+{
+    var root = Path.Combine(testRoot, "activity-process-enumeration");
+    var store = new AccountStore(Path.Combine(root, "data"));
+    var sessions = Directory.CreateDirectory(Path.Combine(root, "sessions"));
+    var threadId = Guid.NewGuid().ToString("D");
+    var now = DateTimeOffset.UtcNow;
+    File.WriteAllText(Path.Combine(sessions.FullName, $"rollout-{threadId}.jsonl"),
+        JsonSerializer.Serialize(new { timestamp = now, type = "event_msg", payload = new { type = "task_started" } }) + "\n");
+    var reads = 0;
+    var monitor = new CodexActivityMonitor(root, store, TimeProvider.System, () => (++reads) switch
+    {
+        2 => throw new OutOfMemoryException(),
+        4 => (false, null),
+        _ => (true, now.AddMinutes(-1))
+    });
+    Check(monitor.Read().Kind == CodexActivityKind.Working);
+    var unavailable = monitor.Read();
+    Check(unavailable.Kind == CodexActivityKind.Unknown && unavailable.ReadIssue == CodexActivityReadIssue.ProcessMetadataUnavailable);
+    var checkpoint = store.LoadActivityJournal()!.Sessions.Values.Single();
+    Check(checkpoint.Kind == CodexActivityKind.Working && checkpoint.InterruptedAt is null);
+    var recovered = monitor.Read();
+    Check(recovered.Kind == CodexActivityKind.Working && recovered.ReadIssue == CodexActivityReadIssue.None);
+    var offline = monitor.Read();
+    Check(offline.Kind == CodexActivityKind.Offline && offline.InterruptedTasks?.Single().ThreadId == threadId);
+    return Task.CompletedTask;
+});
 await Test("activity distinguishes missing session files from waiting for events", () =>
 {
     var root = Path.Combine(testRoot, "activity-read-reasons");
