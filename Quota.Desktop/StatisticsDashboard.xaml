@@ -24,6 +24,15 @@
    <Setter Property="CornerRadius" Value="12"/><Setter Property="Background" Value="{DynamicResource Surface}"/>
    <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/><Setter Property="BorderThickness" Value="1"/>
   </Style>
+  <DataTemplate x:Key="ConsumptionRow">
+   <Grid ToolTip="{Binding Detail}">
+    <Grid.ColumnDefinitions><ColumnDefinition Width="1.55*"/><ColumnDefinition Width="1.16*"/><ColumnDefinition Width=".85*"/><ColumnDefinition Width=".85*"/></Grid.ColumnDefinitions>
+    <TextBlock Text="{Binding Label}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Margin="0,0,7,0"/>
+    <TextBlock Grid.Column="1" Text="{Binding Tokens}" TextAlignment="Right" TextTrimming="CharacterEllipsis"/>
+    <TextBlock Grid.Column="2" Text="{Binding ShortLoss}" TextAlignment="Right"/>
+    <TextBlock Grid.Column="3" Text="{Binding WeekLoss}" TextAlignment="Right"/>
+   </Grid>
+  </DataTemplate>
  </UserControl.Resources>
  <StackPanel x:Name="Dashboard" Margin="0,2,10,16" MaxWidth="740">
   <Grid x:Name="Heading" Margin="0,0,0,14">
@@ -41,10 +50,11 @@
     </StackPanel>
    </Border>
   </Grid>
-  <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+  <WrapPanel Margin="0,0,0,10">
    <RadioButton x:Name="OverviewTab" GroupName="StatsPage" Style="{StaticResource StatChoice}" Checked="PageChanged" IsChecked="True"/>
    <RadioButton x:Name="AccountsTab" GroupName="StatsPage" Style="{StaticResource StatChoice}" Checked="PageChanged" Margin="4,0,0,0"/>
-  </StackPanel>
+   <RadioButton x:Name="ConsumptionTab" GroupName="StatsPage" Style="{StaticResource StatChoice}" Checked="PageChanged" Margin="4,0,0,0"/>
+  </WrapPanel>
   <StackPanel x:Name="OverviewPage">
   <Border Style="{StaticResource StatSurface}" Padding="14,12,14,12">
    <StackPanel>
@@ -147,6 +157,60 @@
     </StackPanel>
    </Border>
   </StackPanel>
+  <Border x:Name="ConsumptionPage" Visibility="Collapsed" Style="{StaticResource StatSurface}" Padding="15,13">
+   <StackPanel>
+    <UniformGrid Columns="3" Margin="0,0,0,11">
+     <StackPanel Margin="0,0,5,0">
+      <TextBlock x:Name="TokenTotalLabel" Foreground="{DynamicResource DataTeal}" FontSize="12" TextWrapping="Wrap"/>
+      <TextBlock x:Name="TokenTotalValue" FontSize="21" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+     </StackPanel>
+     <StackPanel Margin="0,0,5,0">
+      <TextBlock x:Name="ShortTotalLabel" Foreground="{DynamicResource DataAmber}" FontSize="12" TextWrapping="Wrap"/>
+      <TextBlock x:Name="ShortTotalValue" FontSize="21" FontWeight="SemiBold"/>
+     </StackPanel>
+     <StackPanel>
+      <TextBlock x:Name="WeekTotalLabel" Foreground="{DynamicResource DataViolet}" FontSize="12" TextWrapping="Wrap"/>
+      <TextBlock x:Name="WeekTotalValue" FontSize="21" FontWeight="SemiBold"/>
+     </StackPanel>
+    </UniformGrid>
+    <Border Height="1" Background="{DynamicResource BorderBrush}" Margin="0,1,0,8"/>
+    <WrapPanel Margin="0,0,0,7">
+     <RadioButton x:Name="ByTask" GroupName="UsageGrouping" Style="{StaticResource StatChoice}" Checked="GroupingChanged" IsChecked="True"/>
+     <RadioButton x:Name="ByProject" GroupName="UsageGrouping" Style="{StaticResource StatChoice}" Checked="GroupingChanged"/>
+     <RadioButton x:Name="ByModel" GroupName="UsageGrouping" Style="{StaticResource StatChoice}" Checked="GroupingChanged"/>
+     <RadioButton x:Name="ByTime" GroupName="UsageGrouping" Style="{StaticResource StatChoice}" Checked="GroupingChanged"/>
+    </WrapPanel>
+    <TextBlock x:Name="ConsumptionHint" FontSize="12" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,0,0,8"/>
+    <Grid x:Name="ConsumptionColumns" Margin="9,0,16,4">
+     <Grid.ColumnDefinitions><ColumnDefinition Width="1.55*"/><ColumnDefinition Width="1.16*"/><ColumnDefinition Width=".85*"/><ColumnDefinition Width=".85*"/></Grid.ColumnDefinitions>
+     <TextBlock x:Name="GroupHeader" Foreground="{DynamicResource Muted}" FontSize="12" VerticalAlignment="Bottom" TextWrapping="Wrap"/>
+     <TextBlock x:Name="TokensHeader" Grid.Column="1" Foreground="{DynamicResource Muted}" FontSize="12" TextAlignment="Right" VerticalAlignment="Bottom" TextWrapping="Wrap"/>
+     <TextBlock x:Name="ShortHeader" Grid.Column="2" Foreground="{DynamicResource Muted}" FontSize="12" TextAlignment="Right" VerticalAlignment="Bottom" TextWrapping="Wrap"/>
+     <TextBlock x:Name="WeekHeader" Grid.Column="3" Foreground="{DynamicResource Muted}" FontSize="12" TextAlignment="Right" VerticalAlignment="Bottom" TextWrapping="Wrap"/>
+    </Grid>
+    <ListBox x:Name="ConsumptionRows" MaxHeight="254" Background="Transparent" Padding="0" BorderThickness="0" ItemTemplate="{StaticResource ConsumptionRow}"
+             ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Visible">
+     <ListBox.ItemContainerStyle>
+      <Style TargetType="ListBoxItem">
+       <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+       <Setter Property="AutomationProperties.Name" Value="{Binding Description}"/>
+       <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem">
+        <Border x:Name="UsageRow" Padding="8,6" BorderThickness="1" BorderBrush="Transparent" CornerRadius="6" Background="Transparent"><ContentPresenter/></Border>
+        <ControlTemplate.Triggers>
+         <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="UsageRow" Property="Background" Value="{DynamicResource HoverFill}"/></Trigger>
+         <Trigger Property="IsSelected" Value="True"><Setter TargetName="UsageRow" Property="Background" Value="{DynamicResource SelectedFill}"/></Trigger>
+         <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="UsageRow" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
+        </ControlTemplate.Triggers>
+       </ControlTemplate></Setter.Value></Setter>
+      </Style>
+     </ListBox.ItemContainerStyle>
+    </ListBox>
+    <Border x:Name="UnattributedRow" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0" Margin="0,3,7,0" Padding="9,7,9,6">
+     <ContentControl x:Name="UnattributedUsage" ContentTemplate="{StaticResource ConsumptionRow}" AutomationProperties.Name="{Binding Content.Description, RelativeSource={RelativeSource Self}}"/>
+    </Border>
+    <TextBlock x:Name="ConsumptionStatus" Margin="2,4,0,0" Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/>
+   </StackPanel>
+  </Border>
   <TextBlock x:Name="StorageNote" Margin="2,10,2,0" Foreground="{DynamicResource Muted}" FontSize="12" TextWrapping="Wrap"/>
  </StackPanel>
 </UserControl>

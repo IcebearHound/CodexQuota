@@ -216,6 +216,8 @@ await Test("per-account quota history isolates workspaces and preserves schedule
 {
     AccountStatisticsRegression.Run(Path.Combine(testRoot, "account-statistics")); return Task.CompletedTask;
 });
+await Test("local token breakdown reconciles task, project, model and civil-time totals without double-counting quota",
+    () => UsageBreakdownRegression.Run(Path.Combine(testRoot, "usage-breakdown")));
 await Test("auto-start only dispatches once for a verified, unused weekly quota recovery", WeeklyQuotaRecoveryRegression.DetectsRecovery);
 await Test("weekly quota auto-start uses a single isolated greeting and no approvals", WeeklyQuotaRecoveryRegression.TemporaryPrompt);
 await Test("scheduled quota resets dispatch independently and coalesce with weekly recovery", QuotaRecoveryRegression.ScheduledResets);

@@ -99,10 +99,37 @@ internal static class StatisticsSmoke
         L.Apply("zh-CN"); ThemeService.Apply("light"); window.Week.IsChecked = true; window.LongWindow.IsChecked = true;
         await Settle(host);
         if (output != null) ProductScreenshotSmoke.Capture(host, output, "statistics-accounts.png");
+        window.ConsumptionTab.IsChecked = true;
+        await Settle(host);
+        Check(window.ConsumptionPage.IsVisible && !window.OverviewPage.IsVisible && !window.AccountsPage.IsVisible &&
+            window.ByTask.IsChecked == true && window.ConsumptionRows.Items.Count >= 6 &&
+            window.UnattributedRow.IsVisible && window.UnattributedUsage.Content.ToString()!.Contains("未归因额度") &&
+            window.TokenTotalValue.Text != "—" && window.ShortTotalValue.Text.EndsWith("点") && window.WeekTotalValue.Text.EndsWith("点"),
+            "breakdown opens with task rows, token totals, both quota windows, and an unattributed row");
+        if (output != null) ProductScreenshotSmoke.Capture(host, output, "statistics-consumption.png");
+        var tokenTotal = window.TokenTotalValue.Text;
+        window.ByProject.IsChecked = true;
+        Check(window.ConsumptionRows.Items.Count == 3 && window.GroupHeader.Text == "项目目录" && window.TokenTotalValue.Text == tokenTotal,
+            "by project rolls up the same total");
+        window.ByModel.IsChecked = true;
+        Check(window.ConsumptionRows.Items.Count == 3 && window.UnattributedRow.IsVisible && window.ConsumptionRows.Items.Cast<object>().Any(r => r.ToString()!.Contains("gpt-")),
+            "by model lists model IDs and preserves unassigned quota");
+        window.ByTime.IsChecked = true;
+        Check(window.GroupHeader.Text == "本地日期" && window.ConsumptionRows.Items.Count == 7 && !window.UnattributedRow.IsVisible,
+            "time view shows observed readings per day without an attribution footer");
+        window.Month.IsChecked = true;
+        Check(window.ConsumptionRows.Items.Count == 30, "the selected date range also controls the breakdown");
+        window.Today.IsChecked = true;
+        Check(window.GroupHeader.Text == "本地小时" && window.ConsumptionRows.Items.Count <= 24, "today groups by elapsed local hours");
+        L.Apply("en"); ThemeService.Apply("dark"); window.Week.IsChecked = true; window.ByModel.IsChecked = true;
+        await Settle(host);
+        Check(window.ConsumptionTab.Content as string == "Usage breakdown" && window.ConsumptionHint.Text.Contains("percentage points"), "breakdown localizes units and attribution");
+        if (output != null) ProductScreenshotSmoke.Capture(host, output, "statistics-consumption-en.png");
         host.Close();
         Check(!File.Exists(Path.Combine(store.Root, "usage-hours.json")), "demo records never reach the real sampler");
 
-        L.Apply("en"); var empty = new StatisticsDashboard(new UsageStatistics(), false, () => false, () => true);
+        var pending = new TaskCompletionSource<LocalTokenHistory>();
+        L.Apply("en"); var empty = new StatisticsDashboard(new UsageStatistics(), false, () => false, () => true, readTokenHistory: () => pending.Task);
         var emptyHost = new Window { Content = empty, Width = 600, Height = 640 };
         emptyHost.Show(); await Settle(emptyHost);
         Check(empty.NoTrend.IsVisible && empty.PeakTime.Text == "" && empty.StorageNote.Text.Contains("retried"), "unobserved history and disk errors are visible");
@@ -110,6 +137,11 @@ internal static class StatisticsSmoke
         Check(empty.NoTrend.Text.Contains("Turn on") && AutomationProperties.GetName(tps).Contains("—"), "disabled TPS is missing rather than zero");
         empty.AccountsTab.IsChecked = true;
         Check(empty.AccountsEmpty.IsVisible && !empty.AccountDetail.IsVisible, "no invented account rows on an empty device");
+        empty.ConsumptionTab.IsChecked = true;
+        Check(empty.ConsumptionStatus.Text.Contains("Reading") && empty.TokenTotalValue.Text == "—", "first read leaves missing values blank");
+        pending.SetResult(LocalTokenHistory.Empty);
+        await Settle(emptyHost);
+        Check(empty.ConsumptionStatus.Text.Contains("No local token") && !empty.ConsumptionRows.IsVisible, "empty logs do not create fake usage");
         emptyHost.Close();
         Console.WriteLine("PASS statistics dashboard: navigation, ranges, metric selection, keyboard inspection, languages, empty history, persistence warning and demo isolation");
     }

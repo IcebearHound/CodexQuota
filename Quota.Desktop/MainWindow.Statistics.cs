@@ -11,6 +11,7 @@ public partial class MainWindow
 {
     private readonly UsageStatistics usageStatistics;
     private readonly AccountQuotaHistory accountQuotaHistory;
+    private readonly CodexUsageRollouts usageRollouts = new();
     internal const string StatisticsPage = "使用统计";
     private StatisticsDashboard? statisticsDashboard;
     private DateTimeOffset nextStatisticsSave;
@@ -23,7 +24,8 @@ public partial class MainWindow
     }
 
     private StatisticsDashboard GetStatisticsDashboard() =>
-        statisticsDashboard ??= new(usageStatistics, demo, () => settings.ShowTokenRate, () => statisticsSaveFailed, accountQuotaHistory, StatisticsAccounts);
+        statisticsDashboard ??= new(usageStatistics, demo, () => settings.ShowTokenRate, () => statisticsSaveFailed, accountQuotaHistory, StatisticsAccounts,
+            demo ? null : () => usageRollouts.ReadAsync(DateTimeOffset.Now, lifetime.Token));
 
     private void SaveStatistics(bool closing = false)
     {

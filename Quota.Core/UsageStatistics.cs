@@ -119,6 +119,13 @@ public sealed class UsageStatistics
         return new(start, end, total, trend, heatmap);
     }
 
+    public UsageBreakdown Breakdown(LocalTokenHistory tokens, DateTimeOffset now, int days, UsageGrouping grouping)
+    {
+        if (days is not (1 or 7 or RetentionDays)) throw new ArgumentOutOfRangeException(nameof(days));
+        var end = TimeZoneInfo.ConvertTime(now, zone).Date;
+        return UsageBreakdown.Build(tokens, hours, end.AddDays(1 - days), end, grouping);
+    }
+
     public static UsageStatistics Load(AccountStore store, DateTimeOffset now)
     {
         var result = new UsageStatistics(store.LoadUsageHours());

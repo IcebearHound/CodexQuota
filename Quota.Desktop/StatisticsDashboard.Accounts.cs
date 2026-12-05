@@ -19,7 +19,12 @@ public partial class StatisticsDashboard
     private bool renderingAccounts;
     private int Minutes => LongWindow.IsChecked == true ? 10080 : 300;
     internal void RefreshAccountPage() { if (ready && AccountsTab.IsChecked == true) RenderAccounts(); }
-    private void PageChanged(object sender, RoutedEventArgs e) { if (ready) Render(); }
+    private void PageChanged(object sender, RoutedEventArgs e)
+    {
+        if (!ready) return;
+        Render();
+        if (ReferenceEquals(sender, ConsumptionTab)) _ = RefreshTokenHistory();
+    }
     private void AccountSelected(object sender, SelectionChangedEventArgs e)
     {
         if (ready && !renderingAccounts && AccountRows.SelectedItem is AccountRow row) RenderAccountTrend(row);

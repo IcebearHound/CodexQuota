@@ -1,6 +1,7 @@
 using System;
 using System.Globalization;
 using System.Linq;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -23,14 +24,16 @@ public partial class StatisticsDashboard : UserControl
     private bool ready;
 
     internal StatisticsDashboard(UsageStatistics history, bool demo, Func<bool> tpsEnabled, Func<bool> saveFailed,
-        AccountQuotaHistory? accountHistory = null, Func<StatisticsAccount[]>? accounts = null)
+        AccountQuotaHistory? accountHistory = null, Func<StatisticsAccount[]>? accounts = null,
+        Func<Task<LocalTokenHistory>>? readTokenHistory = null)
     {
         this.history = history; this.demo = demo; this.tpsEnabled = tpsEnabled; this.saveFailed = saveFailed;
         this.accountHistory = accountHistory ?? new(); this.accounts = accounts ?? (() => []);
+        this.readTokenHistory = readTokenHistory;
         InitializeComponent();
         BuildMetrics();
         ready = true; Render();
-        refresh.Tick += (_, _) => Render();
+        refresh.Tick += (_, _) => { Render(); if (ConsumptionTab.IsChecked == true) _ = RefreshTokenHistory(); };
         Loaded += (_, _) => { Render(); refresh.Start(); L.LanguageChanged += OnLanguage; };
         Unloaded += (_, _) => { refresh.Stop(); L.LanguageChanged -= OnLanguage; };
         SizeChanged += (_, _) => ApplyWidth();
@@ -78,21 +81,27 @@ public partial class StatisticsDashboard : UserControl
         var report = history.Report(DateTimeOffset.Now, days);
         var totals = report.Total;
         var comparing = AccountsTab.IsChecked == true;
+        var breakingDown = ConsumptionTab.IsChecked == true;
         OverviewTab.Content = L.F("本机概览", "Device overview"); AccountsTab.Content = L.F("账号额度", "Account quotas");
-        OverviewPage.Visibility = comparing ? Visibility.Collapsed : Visibility.Visible;
+        ConsumptionTab.Content = L.F("消耗明细", "Usage breakdown");
+        OverviewPage.Visibility = comparing || breakingDown ? Visibility.Collapsed : Visibility.Visible;
         AccountsPage.Visibility = comparing ? Visibility.Visible : Visibility.Collapsed;
+        ConsumptionPage.Visibility = breakingDown ? Visibility.Visible : Visibility.Collapsed;
         OverviewTitle.Text = L.T("使用统计"); AutomationProperties.SetHeadingLevel(OverviewTitle, AutomationHeadingLevel.Level1);
         var activeDays = days == 1 ? (totals.Working > 0 ? 1 : 0) : report.Trend.Count(bin => bin.Working > 0);
         var endDate = report.End.ToString(report.Start.Year == report.End.Year ? "MM.dd" : "yyyy.MM.dd");
         DateRange.Text = (days == 1 ? report.End.ToString("yyyy.MM.dd") : $"{report.Start:yyyy.MM.dd}  —  {endDate}")
-            + (!comparing && days > 1 && totals.Observed > 0 ? L.F("   ·   活跃 {0} 天", activeDays == 1 ? "   ·   1 active day" : "   ·   {0} active days", activeDays) : "")
+            + (!comparing && !breakingDown && days > 1 && totals.Observed > 0 ? L.F("   ·   活跃 {0} 天", activeDays == 1 ? "   ·   1 active day" : "   ·   {0} active days", activeDays) : "")
             + (demo ? L.F("   ·   演示数据", "   ·   Demo data") : "");
         DateRange.TextWrapping = TextWrapping.Wrap;
         Today.Content = L.F("今天", "Today"); Week.Content = L.F("近 7 天", "7 days"); Month.Content = L.F("近 30 天", "30 days");
         StorageNote.Text = saveFailed()
             ? L.F("统计暂未能写入磁盘，将自动重试。", "Could not save statistics to disk. Saving will be retried.")
-            : L.F("仅在本机保留最近 30 天的统计。未采样时段留空。", "Statistics stay on this device for 30 days. Unsampled periods are blank.");
+            : breakingDown
+                ? L.F("仅查看最近 30 天的本机数据。未采样时段留空。", "Shows the last 30 days of local data. Unsampled periods are blank.")
+                : L.F("仅在本机保留最近 30 天的统计。未采样时段留空。", "Statistics stay on this device for 30 days. Unsampled periods are blank.");
         if (comparing) { RenderAccounts(); return; }
+        if (breakingDown) { RenderConsumption(); return; }
         string[] names = [L.F("运行时长", "Working time"), L.F("工作时平均 TPS", "Working TPS"), L.F("5 小时额度下降", "5-hour quota loss"), L.F("每周额度下降", "Weekly quota loss")];
         var minutes = totals.Working < 3600;
         double?[] values = [totals.Observed > 0 ? totals.Working / (minutes ? 60 : 3600) : null, totals.AverageTps, totals.ShortPace, totals.WeekPace];

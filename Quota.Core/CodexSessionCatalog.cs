@@ -84,7 +84,7 @@ internal sealed class CodexSessionCatalog(string home)
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
     }
 
-    private void ReadDatabase()
+    internal void ReadDatabase()
     {
         var path = Directory.Exists(home) ? Directory.EnumerateFiles(home, "state_*.sqlite")
             .OrderByDescending(path => int.TryParse(Path.GetFileNameWithoutExtension(path).AsSpan(6), out var version) ? version : 0).FirstOrDefault() : null;
