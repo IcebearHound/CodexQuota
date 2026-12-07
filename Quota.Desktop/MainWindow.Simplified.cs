@@ -56,8 +56,16 @@ public partial class MainWindow
         SavePlacement();
         settings.SimplifiedMode = enabled;
         ApplySimplifiedLayout();
+        ApplyPanelTopmost();
         WindowPlacementGuard.EnsureVisible(this);
         SavePlacement();
+    }
+
+    private void ApplyPanelTopmost()
+    {
+        Topmost = settings.SimplifiedMode && settings.SimplifiedTopmost && !settings.DesktopOnly;
+        if (notificationCenter is { } center) center.Topmost = Topmost;
+        if (guideWindow is { } guide) guide.Topmost = Topmost;
     }
 
     private void ApplySimplifiedLayout()

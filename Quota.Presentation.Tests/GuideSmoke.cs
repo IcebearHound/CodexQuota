@@ -63,9 +63,9 @@ internal static class GuideSmoke
         {
             LayoutVersion = 4, TaskbarVersion = 1, GuideVersion = args.Contains("--installed-guide") ? 1 : 0,
             Language = args.Contains("--screenshots") || args.Contains("--account-hover") ? "zh-CN" : "en", Theme = "dark",
-            DesktopWidgetEnabled = false, TaskbarWidgetEnabled = false, Topmost = args.Contains("--visibility-smoke"),
+            DesktopWidgetEnabled = false, TaskbarWidgetEnabled = false,
             Material = args.Contains("--visibility-smoke") ? "glass" : "solid",
-            AutoCheckUpdates = !weeklyCycle && !weatherWidgets && !args.Contains("--update-prompt") && !args.Contains("--installed-guide") && !args.Contains("--reconnect-smoke") && !args.Contains("--switching") && !args.Contains("--settings-smoke") && !args.Contains("--statistics-smoke"),
+            AutoCheckUpdates = !weeklyCycle && !weatherWidgets && !args.Contains("--update-prompt") && !args.Contains("--installed-guide") && !args.Contains("--reconnect-smoke") && !args.Contains("--switching") && !args.Contains("--settings-smoke") && !args.Contains("--compact-pin-smoke") && !args.Contains("--statistics-smoke"),
             NotifyLowQuota = false, NotifyExhausted = false, NotifyReset = false, NotifyCardExpiry = false,
             CodexPath = demo ? null : Path.GetFullPath(args[fakeIndex + 1])
         });
@@ -103,7 +103,7 @@ internal static class GuideSmoke
                     else if (args.Contains("--account-hover") && demo) { guide.Dismiss(); await AccountHoverSmoke.Run((MainWindow)app.MainWindow, args); }
                     else if (args.Contains("--taskbar-quota-smoke") && demo) { guide.Dismiss(); await TaskbarQuotaSmoke.Run((MainWindow)app.MainWindow); }
                     else if (weatherWidgets) await WeatherWidgetsSmoke.Run(guide, (MainWindow)app.MainWindow, store, args);
-                    else if (args.Contains("--settings-smoke") && demo) await SettingsSmoke.Run(guide, (MainWindow)app.MainWindow, store, args);
+                    else if (demo && (args.Contains("--settings-smoke") || args.Contains("--compact-pin-smoke"))) await SettingsSmoke.Run(guide, (MainWindow)app.MainWindow, store, args);
                     else if (args.Contains("--codex-health-smoke") && demo) await CodexHealthSmoke.Run(guide, (MainWindow)app.MainWindow, store, args);
                     else if (args.Contains("--websocket-guide") && demo) await CheckWebSocketGuide(guide, store, args);
                     else if (args.Contains("--ui-polish") || args.Contains("--account-layout-smoke")) await UiPolishSmoke.Run((MainWindow)app.MainWindow, args);
@@ -374,7 +374,7 @@ internal static class GuideSmoke
         main.Width = main.MinWidth;
         await Settle(main);
         CheckRates(header, main, (Button)main.FindName("SessionIssuesButton"), "TPS 12.5", "1.00/h");
-        Check(Bounds(header, main).Right <= Bounds((Button)main.FindName("PinButton"), main).Left,
+        Check(Bounds(header, main).Right <= Bounds((Button)main.FindName("SettingsButton"), main).Left,
             "rates do not collide with window actions at minimum width");
         main.Width = 560;
         Descendants<RadioButton>(settings).Single(tab => AutomationProperties.GetName(tab) == "Quota monitoring").IsChecked = true;
@@ -439,7 +439,7 @@ internal static class GuideSmoke
             await Settle(main);
             CheckRates(header, main, heartbeat, "TPS 12.5", "No change");
             Check(metric.Hint.Contains("Last hour: no change observed."), "the tooltip distinguishes a flat reading from zero consumption");
-            Check(Bounds(header, main).Right <= Bounds((Button)main.FindName("PinButton"), main).Left, "the no-change label fits at minimum width");
+            Check(Bounds(header, main).Right <= Bounds((Button)main.FindName("SettingsButton"), main).Left, "the no-change label fits at minimum width");
             if (output is not null) Capture(main, output, "dashboard-monitoring-no-change.png");
         }
         finally { main.Width = width; metric.Update(true, current); }

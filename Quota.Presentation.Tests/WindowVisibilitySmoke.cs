@@ -32,7 +32,6 @@ internal static class WindowVisibilitySmoke
         Application.Current.Windows.OfType<GuideWindow>().Single().Hide();
 
         var settings = (WidgetSettings)Field("settings").GetValue(main)!;
-        settings.Topmost = true;
         foreach (var material in new[] { "glass", "solid", "glass" })
         {
             settings.Material = material;

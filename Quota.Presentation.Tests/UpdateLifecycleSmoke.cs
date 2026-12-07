@@ -58,7 +58,7 @@ internal static class UpdateLifecycleSmoke
         if (broken) File.WriteAllText(Path.Combine(job, "stage", "CodexQuota.exe"), "deliberately invalid executable");
         if (healthFailure is not null) File.Copy(healthFailure, Path.Combine(job, "stage", "CodexQuota.exe"), true);
         var store = new AccountStore(profile);
-        store.SaveSettings(new() { GuideVersion = 1, LayoutVersion = 4, TaskbarVersion = 1, TaskbarWidgetEnabled = false, CloseToTray = false, AutoCheckUpdates = false, LowQuotaThreshold = 12.5, Language = name == "success" ? "zh-CN" : "en", Material = recover ? "glass" : "solid", Topmost = recover });
+        store.SaveSettings(new() { GuideVersion = 1, LayoutVersion = 4, TaskbarVersion = 1, TaskbarWidgetEnabled = false, CloseToTray = false, AutoCheckUpdates = false, LowQuotaThreshold = 12.5, Language = name == "success" ? "zh-CN" : "en", Material = recover ? "glass" : "solid" });
         File.WriteAllText(Path.Combine(profile, "auth-sentinel.txt"), "untouched account data");
         var parentNonce = Guid.NewGuid().ToString("N"); var nonce = Guid.NewGuid().ToString("N");
         using var parentHealth = new EventWaitHandle(false, EventResetMode.ManualReset, Event(parentNonce, "Health"));

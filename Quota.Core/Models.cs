@@ -112,11 +112,11 @@ public static class JsonFields
 }
 public sealed class WidgetSettings
 {
-    public bool Topmost { get; set; } = true;
     public bool Privacy { get; set; } = true;
     public bool Compact { get; set; } = true;
     public bool SimplifiedMode { get; set; }
     public string SimplifiedLayout { get; set; } = "ring";
+    public bool SimplifiedTopmost { get; set; }
     public int LayoutVersion { get; set; }
     public string Theme { get; set; } = "system";
     public string Palette { get; set; } = "monochrome";

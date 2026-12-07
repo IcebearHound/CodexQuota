@@ -788,6 +788,17 @@ await Test("new settings and old settings default to compact with persisted norm
     settings.Compact = false; settings.Width = 560; settings.Height = 316; store.SaveSettings(settings);
     Check(!store.LoadSettings().Compact && store.LoadSettings().Height == 316); return Task.CompletedTask;
 });
+await Test("compact pin requires its own opt-in even with legacy topmost settings", () =>
+{
+    var store = new AccountStore(Path.Combine(testRoot, "compact-pin-settings"));
+    Check(!store.LoadSettings().SimplifiedTopmost);
+    File.WriteAllText(Path.Combine(store.Root, "settings.json"), """{"Topmost":true,"SimplifiedMode":true}""");
+    var settings = store.LoadSettings();
+    Check(settings.SimplifiedMode && !settings.SimplifiedTopmost);
+    settings.SimplifiedTopmost = true; settings.SimplifiedMode = false; store.SaveSettings(settings);
+    Check(store.LoadSettings() is { SimplifiedTopmost: true, SimplifiedMode: false });
+    return Task.CompletedTask;
+});
 await Test("switch entry returns the committed quota identity and retains the selected credentials", async () =>
 {
     var store = new AccountStore(Path.Combine(testRoot, "switch-entry"));

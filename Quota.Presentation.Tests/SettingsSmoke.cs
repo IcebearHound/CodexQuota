@@ -1,9 +1,11 @@
 using System.IO;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
 using Quota.Core;
@@ -36,6 +38,11 @@ internal static class SettingsSmoke
         await Settle(guide);
         Check(Toggle(guide, "全部到账后暂停任务").IsChecked == false && !store.LoadSettings().FrenzyPauseOnReset, "Guide reflects a setting changed in Settings");
         guide.Dismiss();
+        if (args.Contains("--compact-pin-smoke"))
+        {
+            await CheckCompactPin(main, dialog, store, output);
+            return;
+        }
         await CheckStatusLayout(dialog, output);
 
         var now = DateTimeOffset.UtcNow;
@@ -149,6 +156,54 @@ internal static class SettingsSmoke
         void Capture(Window window, string name) { if (output is not null) ProductScreenshotSmoke.Capture(window, output, name + ".png"); }
     }
 
+    private static async Task CheckCompactPin(MainWindow main, Window dialog, AccountStore store, string? output)
+    {
+        Call(main, "ShowSettingsPage", "外观");
+        await Settle(dialog);
+        const string pin = "精简小组件置顶";
+        Button ModeButton(string name) => Descendants<Button>(dialog).Single(button => AutomationProperties.GetName(button) == name);
+        void CheckTopmost(bool expected, string state)
+        {
+            const int exStyle = -20, topmost = 0x0008;
+            bool IsNativeTopmost(Window window) => (GetWindowLongPtr(new WindowInteropHelper(window).Handle, exStyle).ToInt64() & topmost) != 0;
+            Check(main.Topmost == expected && IsNativeTopmost(main) == expected, state);
+            Check(!dialog.Topmost && !IsNativeTopmost(dialog), "Settings stays out of the topmost window band: " + state);
+        }
+
+        Check(Toggle(dialog, pin).IsChecked == false, "Compact pin is off by default");
+        CheckTopmost(false, "Full panel with compact rings is not topmost");
+        Click(ModeButton("精简模式")); await Settle(dialog);
+        CheckTopmost(false, "Compact widget is not topmost without opt-in");
+        var option = Toggle(dialog, pin);
+        option.IsChecked = true; option.BringIntoView(); await Settle(dialog);
+        CheckTopmost(true, "Opting in pins the compact widget immediately");
+        Check(store.LoadSettings() is { SimplifiedMode: true, SimplifiedTopmost: true }, "Compact mode and its opt-in persist");
+        if (output is not null) ProductScreenshotSmoke.Capture(dialog, output, "compact-pin-settings.png");
+
+        dialog.Close();
+        Call(main, "ShowSettingsPage", "外观");
+        dialog = (Window)Field("settingsWindow").GetValue(main)!;
+        await Settle(dialog);
+        CheckTopmost(true, "Opening Settings while the compact widget is pinned");
+        Descendants<RadioButton>(dialog).Single(button => AutomationProperties.GetName(button) == "仅桌面").IsChecked = true;
+        await Settle(dialog);
+        CheckTopmost(false, "Desktop-only placement overrides the pin");
+        Descendants<RadioButton>(dialog).Single(button => AutomationProperties.GetName(button) == "普通窗口").IsChecked = true;
+        await Settle(dialog);
+        CheckTopmost(true, "Returning to a normal window restores the compact pin");
+
+        Click(ModeButton("返回完整界面")); await Settle(dialog);
+        CheckTopmost(false, "Returning to the full panel clears topmost immediately");
+        Check(Toggle(dialog, pin).IsChecked == true, "The full panel remembers the compact-only preference");
+        Click(ModeButton("精简模式")); await Settle(dialog);
+        CheckTopmost(true, "Returning to compact mode restores the pin");
+        Toggle(dialog, pin).IsChecked = false; await Settle(dialog);
+        CheckTopmost(false, "Turning the setting off unpins the compact widget immediately");
+        Click(ModeButton("返回完整界面")); await Settle(dialog);
+        dialog.Close();
+        Console.WriteLine("PASS only the opted-in compact widget is topmost, including native z-order, desktop placement and live mode changes");
+    }
+
     private static async Task CheckStatusLayout(Window dialog, string? output)
     {
         dialog.Width = 820;
@@ -203,6 +258,7 @@ internal static class SettingsSmoke
     private static FieldInfo Field(string name) => typeof(MainWindow).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!;
     private static void Check(bool condition, string message) { if (!condition) throw new InvalidOperationException(message); }
     private static async Task Settle(Window window) { await Dispatcher.Yield(DispatcherPriority.ApplicationIdle); window.UpdateLayout(); }
+    [DllImport("user32.dll")] private static extern nint GetWindowLongPtr(nint window, int index);
     private static IEnumerable<T> Descendants<T>(DependencyObject root) where T : DependencyObject
     {
         if (root is T match) yield return match;

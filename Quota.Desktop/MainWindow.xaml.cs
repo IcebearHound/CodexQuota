@@ -82,6 +82,7 @@ public partial class MainWindow : Window
         AccountList.ItemsSource = mainAccounts;
         SimplifiedAccounts.ItemsSource = simplifiedAccounts;
         ApplySimplifiedLayout();
+        ApplyPanelTopmost();
         tray = new TrayIcon(ShowFromTray, ShowTrayMenu);
         PreviewKeyDown += OnKeyDown;
         MouseMove += (_, args) => { if (settings.DesktopOnly && desktopHost.IsDragging && args.LeftButton == MouseButtonState.Pressed) { desktopHost.MoveDrag(this); SnapSimplifiedPanel(); } };
@@ -157,18 +158,13 @@ public partial class MainWindow : Window
     {
         WindowViewModel.AlertThreshold = settings.LowQuotaThreshold;
         ThemeService.ApplyAppearance(settings.Theme, settings.Palette, settings.Material);
-        Topmost = settings.Topmost && !settings.DesktopOnly;
-        if (settingsWindow is { } preferences) preferences.Topmost = Topmost;
-        if (notificationCenter is { } center) center.Topmost = Topmost;
-        if (guideWindow is { } guide) guide.Topmost = Topmost;
-        PinButton.Foreground = (System.Windows.Media.Brush)FindResource(settings.Topmost ? "Accent" : "Muted");
-        PinButton.ToolTip = settings.Topmost ? L.T("取消置顶") : L.T("置顶窗口");
         foreach (var a in accounts) { a.Privacy = settings.Privacy; a.Compact = settings.Compact; }
         statisticsDashboard?.RefreshAccountPage();
         foreach (var group in visibleAccounts) group.ShowUsed = settings.ShowUsed;
         CompactPanel.Visibility = settings.Compact ? Visibility.Visible : Visibility.Collapsed;
         NormalPanel.Visibility = settings.Compact ? Visibility.Collapsed : Visibility.Visible;
         if (IsLoaded) ApplyDesktopWindowMode();
+        ApplyPanelTopmost();
         UpdateSummary();
         UpdateFrenzyPresentation();
         ApplySimplifiedLayout();
@@ -327,7 +323,6 @@ public partial class MainWindow : Window
     }
     private void UpdateRefreshStatus() => RefreshStatus.Update(refreshing || syncingCcSwitch || apiBatchRunning || accounts.Any(account => account.IsRefreshing));
     private async void RefreshClick(object sender, RoutedEventArgs e) => await RefreshFromPanelAsync();
-    private void TogglePin(object sender, RoutedEventArgs e) { settings.DesktopOnly = false; settings.Topmost = !settings.Topmost; ApplySettings(); SaveSettings(); }
     private void PanelDrag(object sender, MouseButtonEventArgs args)
     {
         if (args.Handled) return;

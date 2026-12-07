@@ -41,7 +41,7 @@ public partial class MainWindow
         dialog.MinWidth = Math.Min(320, dialog.Width);
         dialog.MinHeight = Math.Min(380, dialog.Height);
         dialog.ShowInTaskbar = true;
-        dialog.Topmost = Topmost;
+        dialog.Topmost = false;
         System.Windows.Shell.WindowChrome.SetWindowChrome(dialog, new()
         {
             CaptionHeight = 0, ResizeBorderThickness = new Thickness(6), GlassFrameThickness = new Thickness(0), UseAeroCaptionButtons = false
@@ -247,13 +247,14 @@ public partial class MainWindow
         SettingChoices(panel, "主面板精简布局", "minimize-2", ["圆环模式", "状态条模式"], ["ring", "bar"], ["rotate-cw", "activity"],
             settings.SimplifiedLayout, value => settings.SimplifiedLayout = value, grouped: true);
         panel.Children.Add(SettingsControls.Action(settings.SimplifiedMode ? "返回完整界面" : "精简模式", "minimize-2", () => { SetSimplifiedMode(!settings.SimplifiedMode); QueueSettingsRender(); }));
+        SettingsControls.Toggle(panel, "精简小组件置顶", "pin", settings.SimplifiedTopmost,
+            on => { settings.SimplifiedTopmost = on; CommitSettings(); },
+            "仅在主面板处于精简模式、窗口位置为「普通窗口」时生效。");
         SettingsControls.Divider(panel);
         SettingChoices(panel, "额度口径", "timer", ["剩余用量", "已用量"], ["remaining", "used"], ["minus", "plus"],
             settings.ShowUsed ? "used" : "remaining", value => settings.ShowUsed = value == "used", grouped: true);
-        SettingChoices(body, "窗口位置", "pin", ["始终置顶", "普通窗口", "仅桌面"], ["top", "normal", "desktop"], ["pin", "layout-grid", "monitor"], settings.DesktopOnly ? "desktop" : settings.Topmost ? "top" : "normal", value =>
-        {
-            settings.DesktopOnly = value == "desktop"; settings.Topmost = value == "top";
-        });
+        SettingChoices(body, "窗口位置", "monitor", ["普通窗口", "仅桌面"], ["normal", "desktop"], ["layout-grid", "monitor"],
+            settings.DesktopOnly ? "desktop" : "normal", value => settings.DesktopOnly = value == "desktop");
         body.Children.Add(SettingsControls.Action("设置小组件位置", "monitor", () => OpenSettingsPage("小组件")));
     }
 

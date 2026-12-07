@@ -131,16 +131,15 @@ internal static class AppearanceSmoke
         {
             Width = SystemParameters.WorkArea.Width - 24, Height = SystemParameters.WorkArea.Height - 24,
             Left = SystemParameters.WorkArea.Left + 12, Top = SystemParameters.WorkArea.Top + 12,
-            WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize, ShowInTaskbar = false, Topmost = true, Content = scene
+            WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize, ShowInTaskbar = false, Content = scene
         };
-        var original = (main.Left, main.Top, main.Topmost);
-        var originalTopmostSetting = settings.Topmost;
+        var original = (main.Left, main.Top);
         TaskbarWidget? strip = null; TaskbarFlyout? flyout = null;
         try
         {
-            background.Show(); main.Left = background.Left + 50; main.Top = background.Top + 70; main.Topmost = true; main.Activate();
-            settings.Theme = "light"; settings.Palette = "monochrome"; settings.Topmost = true;
-            main.Show(); main.Topmost = false; main.Topmost = true; main.Activate();
+            background.Show(); main.Left = background.Left + 50; main.Top = background.Top + 70;
+            settings.Theme = "light"; settings.Palette = "monochrome";
+            main.Show(); main.Activate();
             var distance = 0;
             foreach (var material in new[] { "solid", "glass", "solid", "glass", "solid", "glass" })
             {
@@ -174,7 +173,7 @@ internal static class AppearanceSmoke
             if (output is not null) CaptureNative(background, Path.Combine(output, "glass-dark.png"), 860, 555);
             Console.WriteLine($"PASS compositor glass transmits background colors ({distance}), solid blocks them, full-window light and dark renders");
         }
-        finally { flyout?.Close(); strip?.Close(); background.Close(); settings.Topmost = originalTopmostSetting; (main.Left, main.Top, main.Topmost) = original; }
+        finally { flyout?.Close(); strip?.Close(); background.Close(); (main.Left, main.Top) = original; }
     }
     private static async Task CheckFirstOpenGlass(MainWindow main, TaskbarWidget strip,
         ObservableCollection<AccountGroupViewModel> groups, Window background, Canvas scene, string? output)

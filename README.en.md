@@ -168,6 +168,8 @@ The pinned strip shows quota for the current Codex login only. It shows a dash u
 
 Compact mode shows account names, quotas, reset timers and a live status light that opens session issues. Double-click blank space to switch between compact and full mode; buttons, account text and the light do not trigger this shortcut. Esc and the context menu also restore the full interface. Drag near a screen’s work-area edge or corner to snap the compact panel without covering the taskbar; drag away to release.
 
+To keep the compact widget above other windows, turn on **Settings → Appearance → Main panel → Keep compact widget on top**. It’s off by default and applies only in compact mode when **Window mode** is set to **Normal**. Settings and the full main panel never stay on top.
+
 | Compact ring | Compact status bar |
 | --- | --- |
 | <img src="docs/images/compact-ring-en.png" alt="Light compact ring" width="176"> | <img src="docs/images/compact-bar-en.png" alt="Light compact status bar" width="176"> |

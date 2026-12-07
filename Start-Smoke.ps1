@@ -19,7 +19,7 @@ foreach($index in 1..2){
  }
 }
 ConvertTo-Json -InputObject $accounts -Depth 8 | Set-Content -LiteralPath (Join-Path $data 'accounts-v2.json') -Encoding utf8
-$settings=@{Width=380;Height=520;Topmost=$true;Privacy=$true;Compact=$true;CloseToTray=$false;CodexPath=$fake;RefreshMinutes=5}
+$settings=@{Width=380;Height=520;Privacy=$true;Compact=$true;CloseToTray=$false;CodexPath=$fake;RefreshMinutes=5}
 if($Offscreen){$settings.Left=100000;$settings.Top=100000}
 $settings | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $data 'settings.json') -Encoding utf8
 $start=[Diagnostics.ProcessStartInfo]::new($application)

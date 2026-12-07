@@ -177,18 +177,6 @@ internal static class NativeWindowSmoke
         try
         {
             await Settle(settingsWindow);
-            var settingsForTopmost = (WidgetSettings)typeof(MainWindow).GetField("settings", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(main)!;
-            var originalTopmost = settingsForTopmost.Topmost;
-            var openGuide = Application.Current.Windows.OfType<GuideWindow>().Single();
-            foreach (var enabled in new[] { true, false })
-            {
-                settingsForTopmost.Topmost = enabled;
-                typeof(MainWindow).GetMethod("ApplySettings", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(main, null);
-                Check(settingsWindow.Topmost == main.Topmost && openGuide.Topmost == main.Topmost, "open settings and guide follow main topmost changes");
-            }
-            settingsForTopmost.Topmost = originalTopmost;
-            typeof(MainWindow).GetMethod("ApplySettings", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(main, null);
-            Console.WriteLine("PASS settings and guide topmost state follows the main panel live");
             Descendants<RadioButton>(settingsWindow).Single(button => button.GroupName == "settings-pages" && AutomationProperties.GetName(button) == L.T("小组件")).IsChecked = true;
             await Settle(settingsWindow);
             Check(!Descendants<TextBlock>(settingsWindow).Any(text => text.Text == L.T("打开 Windows 任务栏设置")), "retired Windows Widgets controls are absent");
