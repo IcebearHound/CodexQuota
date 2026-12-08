@@ -47,7 +47,9 @@ UninstallLogMode=overwrite
 SetupIconFile=..\Quota.Desktop\Assets\app.ico
 WizardStyle=modern dynamic windows11
 OutputBaseFilename=CodexQuota-{#ReleaseVersion}-win-x64-setup
-Compression=lzma2/fast
+; The wizard must extract the already-compressed .NET bundle before it can open.
+; Deflate decodes faster than LZMA2 with a small increase in download size.
+Compression=zip
 SolidCompression=yes
 
 [Languages]
