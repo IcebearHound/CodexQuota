@@ -60,7 +60,7 @@ public partial class TaskbarWidget : Window
     public string UnavailableMessage => host.LayoutReady
         ? L.F("任务栏空位不足，额度条已暂停显示。请为任务栏腾出空位，或在外观设置中关闭任务栏额度条。", "There is not enough taskbar space. Free some taskbar space or disable the quota strip in Appearance settings.")
         : L.F("暂时无法读取任务栏布局。请稍候，或在外观设置中重新开关任务栏额度条。", "The taskbar layout is temporarily unavailable. Wait a moment or toggle the taskbar strip in Appearance settings.");
-    public object DockState => new { Attached = host.IsAttached, Hosting = "owned-popup", Detailed = main.DetailedTaskbar, Widget = host.Bounds, Taskbar = host.TaskbarBounds, host.OccupiedBounds, ActualWidth, ActualHeight, Visible = host.Visible, host.HitTestVisible, Layered = host.Layered, TaskbarBackground = host.BackgroundColor?.Hex, TextColor = PercentText.Foreground?.ToString(), RingColor = ProgressRing.Foreground?.ToString(), TrackColor = ProgressRing.Track?.ToString(), host.LayoutReady, host.Suppressed, host.ShowsApi, Signal = main.CodexStatus.Signal.ToString(), ReadIssue = main.CodexStatus.ReadIssue.ToString(), main.CodexStatus.Breathing, main.CodexStatus.NeedsInput, FlyoutVisible = flyout?.IsVisible == true, host.FlyoutBounds, host.FlyoutNativeVisible, host.FlyoutHitTestVisible, AccountCount = accounts.Count };
+    public object DockState => new { Attached = host.IsDocked, Hosting = "independent-overlay", Detailed = main.DetailedTaskbar, Widget = host.Bounds, Taskbar = host.TaskbarBounds, host.OccupiedBounds, ActualWidth, ActualHeight, Visible = host.Visible, host.HitTestVisible, Layered = host.Layered, TaskbarBackground = host.BackgroundColor?.Hex, TextColor = PercentText.Foreground?.ToString(), RingColor = ProgressRing.Foreground?.ToString(), TrackColor = ProgressRing.Track?.ToString(), host.LayoutReady, host.Suppressed, host.ShowsApi, Signal = main.CodexStatus.Signal.ToString(), ReadIssue = main.CodexStatus.ReadIssue.ToString(), main.CodexStatus.Breathing, main.CodexStatus.NeedsInput, FlyoutVisible = flyout?.IsVisible == true, host.FlyoutBounds, host.FlyoutNativeVisible, host.FlyoutHitTestVisible, AccountCount = accounts.Count };
     public void ShowAccounts(bool activate = true)
     {
         if (closed) return;
@@ -148,10 +148,10 @@ public partial class TaskbarWidget : Window
         if (closed) return;
         try
         {
-            var attached = host.Dock(this, main.DetailedTaskbar, main.TaskbarPosition, main.TaskbarMetricsRequested, ApiAccounts.Any());
+            var docked = host.Dock(this, main.DetailedTaskbar, main.TaskbarPosition, main.TaskbarMetricsRequested, ApiAccounts.Any());
             DockError = null;
-            if (!attached) flyout?.HideImmediately();
-            if (attached)
+            if (!docked) flyout?.HideImmediately();
+            else
             {
                 flyout?.SetAccountLayout(main.DetailedTaskbar);
                 if (flyout is { IsVisible: true, IsTransitioning: false }) host.PositionFlyout(flyout);
@@ -240,7 +240,7 @@ public partial class TaskbarWidget : Window
     }
     private void SaveProof()
     {
-        if (proofDirectory is null || proofSaved || !host.IsAttached || ActualWidth <= 0 || ActualHeight <= 0 || DataContext is null) return;
+        if (proofDirectory is null || proofSaved || !host.IsDocked || ActualWidth <= 0 || ActualHeight <= 0 || DataContext is null) return;
         try
         {
             Directory.CreateDirectory(proofDirectory);
@@ -249,7 +249,7 @@ public partial class TaskbarWidget : Window
             bitmap.Render(Bar);
             var encoder = new PngBitmapEncoder(); encoder.Frames.Add(BitmapFrame.Create(bitmap));
             using (var stream = File.Create(Path.Combine(proofDirectory, "taskbar-preview.png"))) encoder.Save(stream);
-            File.WriteAllText(Path.Combine(proofDirectory, "taskbar-proof.json"), JsonSerializer.Serialize(new { AttachedToTaskbar = host.IsAttached, Widget = host.Bounds, Taskbar = host.TaskbarBounds, ActualWidth, ActualHeight }, new JsonSerializerOptions { WriteIndented = true }));
+            File.WriteAllText(Path.Combine(proofDirectory, "taskbar-proof.json"), JsonSerializer.Serialize(new { AttachedToTaskbar = host.IsDocked, Widget = host.Bounds, Taskbar = host.TaskbarBounds, ActualWidth, ActualHeight }, new JsonSerializerOptions { WriteIndented = true }));
             proofSaved = true;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }

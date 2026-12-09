@@ -17,7 +17,9 @@ namespace Quota.Desktop;
 internal sealed class TaskbarWindowHost : IDisposable
 {
     private const uint GaRoot = 2;
-    private const uint SwpNoSize = 0x0001, SwpNoMove = 0x0002, SwpNoActivate = 0x0010, SwpNoOwnerZOrder = 0x0200;
+    private const uint SwpNoSize = 0x0001, SwpNoMove = 0x0002, SwpNoActivate = 0x0010, SwpShowWindow = 0x0040, SwpNoOwnerZOrder = 0x0200;
+    private const int GwlExStyle = -20;
+    private const long WsExNoActivate = 0x08000000, WsExLayered = 0x00080000;
     private readonly Dispatcher dispatcher = Dispatcher.CurrentDispatcher;
     private nint taskbar;
     private nint handle;
@@ -30,10 +32,10 @@ internal sealed class TaskbarWindowHost : IDisposable
     private WinEventCallback? foregroundCallback;
     private sealed record LayoutSnapshot(nint Taskbar, PixelRect Bounds, PixelRect[] Occupied, PixelRect? Widgets, PixelRect? Tray, bool StartAlignedLeft, long ReadAt);
 
-    public bool IsAttached => handle != 0 && IsWindow(handle) && taskbar != 0 && GetParent(handle) == taskbar;
+    public bool IsDocked { get; private set; }
     public bool WindowAlive => handle != 0 && IsWindow(handle);
     public bool Visible => WindowAlive && IsWindowVisible(handle);
-    public bool Layered => WindowAlive && (GetWindowLongPtr(handle, -20).ToInt64() & 0x00080000) != 0;
+    public bool Layered => WindowAlive && (GetWindowLongPtr(handle, GwlExStyle).ToInt64() & WsExLayered) != 0;
     public bool HitTestVisible => Visible && WindowAtCenter(Bounds) == handle;
     public bool LayoutReady { get; private set; }
     public bool Suppressed { get; private set; }
@@ -49,7 +51,11 @@ internal sealed class TaskbarWindowHost : IDisposable
     public RgbColor? BackgroundColor { get; private set; }
     public event Action? LayoutAvailable;
 
-    public void Hide() { if (WindowAlive) ShowWindow(handle, 0); }
+    public void Hide()
+    {
+        IsDocked = false;
+        if (Visible) ShowWindow(handle, 0);
+    }
     public void InvalidateLayout() { layoutRevision++; lastProbe = 0; snapshot = null; }
 
     public void WatchForeground(Action changed)
@@ -87,40 +93,45 @@ internal sealed class TaskbarWindowHost : IDisposable
 
     public bool Dock(Window window, bool detailed = false, string position = "auto", bool includeMetrics = false, bool includeApi = false)
     {
+        IsDocked = false;
         LayoutReady = false;
         Suppressed = false;
         ShowsMetrics = false;
         ShowsApi = false;
-        var parent = FindWindow("Shell_TrayWnd", null);
-        handle = new WindowInteropHelper(window).Handle;
-        if (parent == 0 || handle == 0 || !IsWindow(handle)) { Hide(); return false; }
-        if (!GetWindowRect(parent, out var nativeBounds) || !GetClientRect(parent, out var client)) { Hide(); return false; }
-        if (client.Right <= 0 || client.Bottom <= 0 || client.Bottom > client.Right) { Hide(); return false; }
-        var ownerChanged = GetParent(handle) != parent;
-        if (ownerChanged)
+        var shell = FindWindow("Shell_TrayWnd", null);
+        if (shell != taskbar)
         {
-            var style = GetWindowLongPtr(handle, -16).ToInt64();
-            SetWindowLongPtr(handle, -16, (nint)((style & ~0x40000000L) | 0x80000000L));
-            var extended = GetWindowLongPtr(handle, -20).ToInt64();
-            var presentation = window.ShowInTaskbar ? 0x00040000L : 0x08000080L;
-            var layered = window.AllowsTransparency ? 0x00080000L : 0;
-            SetWindowLongPtr(handle, -20, (nint)((extended & ~0x080C00A0L) | presentation | layered));
-            Marshal.SetLastPInvokeError(0);
-            var previous = SetWindowLongPtr(handle, -8, parent);
-            if (previous == 0 && Marshal.GetLastPInvokeError() != 0) throw new Win32Exception(Marshal.GetLastPInvokeError());
+            taskbar = shell;
+            InvalidateLayout();
         }
-        taskbar = parent;
+        var widget = new WindowInteropHelper(window).Handle;
+        if (shell == 0 || widget == 0 || !IsWindow(widget)) { Hide(); return false; }
+        if (!GetWindowRect(shell, out var nativeBounds) || !GetClientRect(shell, out var client)) { Hide(); return false; }
+        if (client.Right <= 0 || client.Bottom <= 0 || client.Bottom > client.Right) { Hide(); return false; }
+        if (handle != widget)
+        {
+            // Explorer supplies geometry only. A cross-process owner or parent
+            // implicitly joins the input queues, so either UI thread can stall the other.
+            if (!window.ShowInTaskbar)
+            {
+                var extended = GetWindowLongPtr(widget, GwlExStyle).ToInt64();
+                var previous = SetWindowLongPtr(widget, GwlExStyle, (nint)(extended | WsExNoActivate));
+                if (previous == 0 && Marshal.GetLastPInvokeError() != 0)
+                    throw new Win32Exception(Marshal.GetLastPInvokeError());
+            }
+            handle = widget;
+        }
         TaskbarBounds = new(nativeBounds.Left, nativeBounds.Top, nativeBounds.Right - nativeBounds.Left, nativeBounds.Bottom - nativeBounds.Top);
-        var dpi = GetDpiForWindow(parent);
+        var dpi = GetDpiForWindow(shell);
         var scale = dpi > 0 ? dpi / 96d : 1;
-        if (!MonitorGeometry.FromWindow(parent, out var monitor, out _)) { Hide(); return false; }
-        if (!IsWindowVisible(parent) || ForegroundIsFullscreen(parent, monitor))
+        if (!MonitorGeometry.FromWindow(shell, out var monitor, out _)) { Hide(); return false; }
+        if (!IsWindowVisible(shell) || ForegroundIsFullscreen(shell, monitor))
         {
             Suppressed = true; Hide(); return false;
         }
         var measured = snapshot;
-        LayoutReady = measured is not null && measured.Taskbar == parent && measured.Bounds == TaskbarBounds && Stopwatch.GetElapsedTime(measured.ReadAt) <= TimeSpan.FromSeconds(15);
-        ProbeLayout(parent, TaskbarBounds);
+        LayoutReady = measured is not null && measured.Taskbar == shell && measured.Bounds == TaskbarBounds && Stopwatch.GetElapsedTime(measured.ReadAt) <= TimeSpan.FromSeconds(15);
+        ProbeLayout(shell, TaskbarBounds);
         if (!LayoutReady) { Hide(); return false; }
         OccupiedBounds = measured!.Occupied;
         if (measured.Widgets is { Width: > 0 } widgets && widgets.Width / scale >= 96) weatherWidth = widgets.Width / scale;
@@ -137,13 +148,12 @@ internal sealed class TaskbarWindowHost : IDisposable
         GetWindowRect(handle, out var current);
         var moved = current.Left != target.Left || current.Top != target.Top;
         var resized = current.Right - current.Left != target.Width || current.Bottom - current.Top != target.Height;
-        var newBackground = ownerChanged || moved || resized ? SampleBackground(target) : null;
-        // A top-level owned window has its own DWM surface over the taskbar.
-        if (ownerChanged || moved || resized || !Visible)
+        var newBackground = moved || resized ? SampleBackground(target) : null;
+        if (moved || resized || !Visible)
         {
-            if (!SetWindowPos(handle, -1, target.Left, target.Top, target.Width, target.Height, (uint)(SwpNoActivate | 0x0040 | (ownerChanged ? 0x0020 : 0)))) throw new Win32Exception(Marshal.GetLastPInvokeError());
+            if (!SetWindowPos(handle, -1, target.Left, target.Top, target.Width, target.Height, SwpNoActivate | SwpShowWindow | SwpNoOwnerZOrder)) throw new Win32Exception(Marshal.GetLastPInvokeError());
         }
-        else if (GetAncestor(WindowAtCenter(target), GaRoot) == parent)
+        else if (GetAncestor(WindowAtCenter(target), GaRoot) == shell)
         {
             // Capture can leave the taskbar above a still-visible widget. Restore only
             // when Explorer itself covers the strip, not while another overlay is on top.
@@ -153,10 +163,10 @@ internal sealed class TaskbarWindowHost : IDisposable
         GetWindowRect(handle, out var actual);
         Bounds = new(actual.Left, actual.Top, actual.Right - actual.Left, actual.Bottom - actual.Top);
         BackgroundColor = newBackground ?? SampleBackground(Bounds) ?? BackgroundColor;
-        var attached = IsAttached && Visible;
-        ShowsMetrics = attached && showsMetrics;
-        ShowsApi = attached && showsApi;
-        return attached;
+        IsDocked = Visible;
+        ShowsMetrics = IsDocked && showsMetrics;
+        ShowsApi = IsDocked && showsApi;
+        return IsDocked;
     }
 
     private static RgbColor? SampleBackground(PixelRect bounds)
@@ -230,7 +240,7 @@ internal sealed class TaskbarWindowHost : IDisposable
                 var outsideProcess = new NotCondition(new PropertyCondition(AutomationElement.ProcessIdProperty, Environment.ProcessId));
                 var condition = new AndCondition(controlTypes, outsideProcess);
                 var root = AutomationElement.FromHandle(parent);
-                // Owned popups appear as taskbar children. Skip their entire UIA subtree.
+                // Do not query CodexQuota's own UI while measuring Explorer.
                 var branches = root.FindAll(TreeScope.Children, outsideProcess).Cast<AutomationElement>().ToArray();
                 var cache = new CacheRequest { TreeScope = TreeScope.Element, AutomationElementMode = AutomationElementMode.None };
                 cache.Add(AutomationElement.ProcessIdProperty); cache.Add(AutomationElement.IsOffscreenProperty);
@@ -314,7 +324,6 @@ internal sealed class TaskbarWindowHost : IDisposable
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern nint FindWindowEx(nint parent, nint after, string className, string? name);
     [DllImport("user32.dll")] private static extern bool GetWindowRect(nint window, out NativeRect rect);
     [DllImport("user32.dll")] private static extern bool GetClientRect(nint window, out NativeRect rect);
-    [DllImport("user32.dll")] private static extern nint GetParent(nint window);
     [DllImport("user32.dll")] private static extern bool IsWindow(nint window);
     [DllImport("user32.dll")] private static extern bool IsWindowVisible(nint window);
     [DllImport("user32.dll")] private static extern bool ShowWindow(nint window, int command);

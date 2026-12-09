@@ -95,9 +95,16 @@ internal static class TaskbarPerformanceSmoke
     {
         const uint noActivate = 0x0010, noOwnerZOrder = 0x0200, keepBounds = 0x0001 | 0x0002;
         var handle = new WindowInteropHelper(widget).Handle;
-        var taskbar = GetWindow(handle, 4); // GW_OWNER
+        var taskbar = FindWindow("Shell_TrayWnd", null);
+        var owner = GetWindow(handle, 4); // GW_OWNER; WPF may use its own hidden window.
+        Check(taskbar != 0 && GetAncestor(handle, 2) == handle, "widget is a top-level window next to the native taskbar");
+        if (owner != 0)
+        {
+            GetWindowThreadProcessId(owner, out var processId);
+            Check(processId == Environment.ProcessId, "widget input queue must not be attached to a foreign owner");
+        }
         var center = new NativePoint { X = (int)bounds.CenterX, Y = (int)bounds.CenterY };
-        Check(taskbar != 0 && WindowFromPoint(center) == handle, "widget begins on top of its taskbar owner");
+        Check(WindowFromPoint(center) == handle, "independent widget begins above the taskbar");
 
         var overlay = new Window
         {
@@ -122,7 +129,7 @@ internal static class TaskbarPerformanceSmoke
         widget.Align();
         Check(WindowFromPoint(center) == handle, "alignment restores the covered widget without clicking the taskbar");
         Check(GetForegroundWindow() == foreground, "restoring the widget does not steal foreground focus");
-        Console.WriteLine("PASS native taskbar z-order recovery without input or focus changes");
+        Console.WriteLine("PASS no cross-process ownership; native taskbar z-order recovery without input or focus changes");
     }
 
     private static async Task WaitForDock(TaskbarWidget widget)
@@ -139,6 +146,8 @@ internal static class TaskbarPerformanceSmoke
     private static void Check(bool value, string message) { if (!value) throw new InvalidOperationException(message); }
     [StructLayout(LayoutKind.Sequential)] private struct NativePoint { public int X, Y; }
     [DllImport("user32.dll")] private static extern nint GetWindow(nint window, uint relationship);
+    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(nint window, out uint processId);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern nint FindWindow(string className, string? name);
     [DllImport("user32.dll")] private static extern nint GetAncestor(nint window, uint relationship);
     [DllImport("user32.dll")] private static extern nint WindowFromPoint(NativePoint point);
     [DllImport("user32.dll")] private static extern nint GetForegroundWindow();
