@@ -32,7 +32,7 @@ internal static class TaskbarPerformanceSmoke
             Check(!panel.IsVisible && !IsWindowVisible(new WindowInteropHelper(panel).Handle), "idle preparation leaves its native flyout hidden");
             var host = typeof(TaskbarWidget).GetField("host", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(widget)!;
             var bounds = (PixelRect)hostType.GetProperty("Bounds")!.GetValue(host)!;
-            CheckTaskbarZOrder(widget, bounds);
+            await CheckTaskbarZOrder(widget, bounds);
             var sample = hostType.GetMethod("SampleBackground", BindingFlags.Static | BindingFlags.NonPublic)!;
             var watch = new Stopwatch();
             var samples = new List<double>();
@@ -91,7 +91,7 @@ internal static class TaskbarPerformanceSmoke
         finally { (settings.DetailedTaskbar, settings.TaskbarPlacement) = (originalLayout, originalPlacement); widget.Close(); }
     }
 
-    private static void CheckTaskbarZOrder(TaskbarWidget widget, PixelRect bounds)
+    private static async Task CheckTaskbarZOrder(TaskbarWidget widget, PixelRect bounds)
     {
         const uint noActivate = 0x0010, noOwnerZOrder = 0x0200, keepBounds = 0x0001 | 0x0002;
         var handle = new WindowInteropHelper(widget).Handle;
@@ -118,6 +118,8 @@ internal static class TaskbarPerformanceSmoke
             var overlayHandle = new WindowInteropHelper(overlay).Handle;
             Check(SetWindowPos(overlayHandle, -1, center.X - 20, center.Y - 20, 40, 40, noActivate), "fixture covers the widget with another window");
             Check(WindowFromPoint(center) == overlayHandle, "fixture overlay is above the widget");
+            await Task.Delay(100);
+            Check(WindowFromPoint(center) == overlayHandle, "window reorder notifications do not raise the widget over another overlay");
             widget.Align();
             Check(WindowFromPoint(center) == overlayHandle, "widget does not raise over an unrelated overlay");
         }
@@ -126,10 +128,11 @@ internal static class TaskbarPerformanceSmoke
         var foreground = GetForegroundWindow();
         Check(SetWindowPos(handle, taskbar, 0, 0, 0, 0, keepBounds | noActivate | noOwnerZOrder), "fixture puts the widget behind Explorer");
         Check(IsWindowVisible(handle) && GetAncestor(WindowFromPoint(center), 2) == taskbar, "Explorer covers the widget while it still reports visible");
-        widget.Align();
-        Check(WindowFromPoint(center) == handle, "alignment restores the covered widget without clicking the taskbar");
+        var watch = Stopwatch.StartNew();
+        while (WindowFromPoint(center) != handle && watch.ElapsedMilliseconds < 500) await Task.Delay(15);
+        Check(WindowFromPoint(center) == handle, "a shell z-order change restores the covered widget without a focus change or manual alignment");
         Check(GetForegroundWindow() == foreground, "restoring the widget does not steal foreground focus");
-        Console.WriteLine("PASS no cross-process ownership; native taskbar z-order recovery without input or focus changes");
+        Console.WriteLine($"PASS no cross-process ownership; automatic taskbar z-order recovery in {watch.ElapsedMilliseconds} ms without input or focus changes");
     }
 
     private static async Task WaitForDock(TaskbarWidget widget)

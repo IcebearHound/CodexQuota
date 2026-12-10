@@ -17,6 +17,7 @@ namespace Quota.Desktop;
 internal sealed class TaskbarWindowHost : IDisposable
 {
     private const uint GaRoot = 2;
+    private const uint EventSystemForeground = 0x0003, EventObjectReorder = 0x8004;
     private const uint SwpNoSize = 0x0001, SwpNoMove = 0x0002, SwpNoActivate = 0x0010, SwpShowWindow = 0x0040, SwpNoOwnerZOrder = 0x0200;
     private const int GwlExStyle = -20;
     private const long WsExNoActivate = 0x08000000, WsExLayered = 0x00080000;
@@ -29,7 +30,8 @@ internal sealed class TaskbarWindowHost : IDisposable
     private double weatherWidth = 152;
     private LayoutSnapshot? snapshot;
     private nint foregroundHook;
-    private WinEventCallback? foregroundCallback;
+    private nint reorderHook;
+    private WinEventCallback? windowCallback;
     private sealed record LayoutSnapshot(nint Taskbar, PixelRect Bounds, PixelRect[] Occupied, PixelRect? Widgets, PixelRect? Tray, bool StartAlignedLeft, long ReadAt);
 
     public bool IsDocked { get; private set; }
@@ -58,17 +60,28 @@ internal sealed class TaskbarWindowHost : IDisposable
     }
     public void InvalidateLayout() { layoutRevision++; lastProbe = 0; snapshot = null; }
 
-    public void WatchForeground(Action changed)
+    public void WatchWindowChanges(Action foregroundChanged)
     {
-        if (foregroundHook != 0) return;
-        foregroundCallback = (_, _, _, _, _, _, _) => changed();
-        foregroundHook = SetWinEventHook(3, 3, 0, foregroundCallback, 0, 0, 0);
+        if (windowCallback is not null) return;
+        var desktop = GetDesktopWindow();
+        windowCallback = (_, type, window, _, child, _, _) =>
+        {
+            if (type == EventSystemForeground) foregroundChanged();
+            // Top-level z-order changes are reported against the desktop.
+            // Ignore reorders within applications, including Explorer's own controls.
+            else if (window == desktop && child == 0) RestoreAfterReorder();
+        };
+        // Out-of-context hooks run on this dispatcher; no injected code or shared input queue.
+        foregroundHook = SetWinEventHook(EventSystemForeground, EventSystemForeground, 0, windowCallback, 0, 0, 0);
+        reorderHook = SetWinEventHook(EventObjectReorder, EventObjectReorder, 0, windowCallback, 0, 0, 0);
     }
 
     public void Dispose()
     {
         if (foregroundHook != 0) UnhookWinEvent(foregroundHook);
-        foregroundHook = 0;
+        if (reorderHook != 0) UnhookWinEvent(reorderHook);
+        foregroundHook = reorderHook = 0;
+        windowCallback = null;
         LayoutAvailable = null;
     }
 
@@ -153,13 +166,8 @@ internal sealed class TaskbarWindowHost : IDisposable
         {
             if (!SetWindowPos(handle, -1, target.Left, target.Top, target.Width, target.Height, SwpNoActivate | SwpShowWindow | SwpNoOwnerZOrder)) throw new Win32Exception(Marshal.GetLastPInvokeError());
         }
-        else if (GetAncestor(WindowAtCenter(target), GaRoot) == shell)
-        {
-            // Capture can leave the taskbar above a still-visible widget. Restore only
-            // when Explorer itself covers the strip, not while another overlay is on top.
-            if (!SetWindowPos(handle, -1, 0, 0, 0, 0, SwpNoSize | SwpNoMove | SwpNoActivate | SwpNoOwnerZOrder))
-                throw new Win32Exception(Marshal.GetLastPInvokeError());
-        }
+        else if (CoveredByTaskbar(shell, target) && !RaiseWithoutActivation())
+            throw new Win32Exception(Marshal.GetLastPInvokeError());
         GetWindowRect(handle, out var actual);
         Bounds = new(actual.Left, actual.Top, actual.Right - actual.Left, actual.Bottom - actual.Top);
         BackgroundColor = newBackground ?? SampleBackground(Bounds) ?? BackgroundColor;
@@ -168,6 +176,18 @@ internal sealed class TaskbarWindowHost : IDisposable
         ShowsApi = IsDocked && showsApi;
         return IsDocked;
     }
+
+    private void RestoreAfterReorder()
+    {
+        // Clicking the taskbar can raise it over the strip without another foreground change.
+        // Repair only the stacking order here, without a layout probe or compositor readback.
+        if (!IsDocked || !CoveredByTaskbar(taskbar, Bounds) || !Visible) return;
+        if (MonitorGeometry.FromWindow(taskbar, out var monitor, out _) && !ForegroundIsFullscreen(taskbar, monitor))
+            RaiseWithoutActivation(); // Normal alignment can retry and report a native failure.
+    }
+
+    private static bool CoveredByTaskbar(nint shell, PixelRect bounds) => GetAncestor(WindowAtCenter(bounds), GaRoot) == shell;
+    private bool RaiseWithoutActivation() => SetWindowPos(handle, -1, 0, 0, 0, 0, SwpNoSize | SwpNoMove | SwpNoActivate | SwpNoOwnerZOrder);
 
     private static RgbColor? SampleBackground(PixelRect bounds)
     {
@@ -315,6 +335,7 @@ internal sealed class TaskbarWindowHost : IDisposable
     private delegate void WinEventCallback(nint hook, uint eventType, nint window, int objectId, int childId, uint threadId, uint time);
     [DllImport("user32.dll")] private static extern nint SetWinEventHook(uint firstEvent, uint lastEvent, nint module, WinEventCallback callback, uint processId, uint threadId, uint flags);
     [DllImport("user32.dll")] private static extern bool UnhookWinEvent(nint hook);
+    [DllImport("user32.dll")] private static extern nint GetDesktopWindow();
     [DllImport("user32.dll")] private static extern nint GetForegroundWindow();
     [DllImport("user32.dll")] private static extern bool IsIconic(nint window);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(nint window, StringBuilder className, int length);

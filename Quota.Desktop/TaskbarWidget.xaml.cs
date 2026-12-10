@@ -135,7 +135,7 @@ public partial class TaskbarWidget : Window
         // Windows can show the taskbar again after the foreground event, or restore the same foreground window.
         visibilityRetry.Tick += (_, _) => Align();
         host.LayoutAvailable += Align;
-        Loaded += (_, _) => { ObserveAccounts(); host.WatchForeground(QueueAlignment); Align(); Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, WarmFlyout); };
+        Loaded += (_, _) => { ObserveAccounts(); host.WatchWindowChanges(QueueAlignment); Align(); Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, WarmFlyout); };
         Closed += (_, _) => { closed = true; queuedAlignment?.Abort(); visibilityRetry.Stop(); host.Dispose(); flyout?.Close(); openTimer.Stop(); closeTimer.Stop(); accounts.CollectionChanged -= AccountsChanged; foreach (var account in observed) account.PropertyChanged -= AccountChanged; };
     }
     internal void QueueAlignment()
