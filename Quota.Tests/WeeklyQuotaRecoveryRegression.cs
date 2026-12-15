@@ -86,7 +86,10 @@ internal static class WeeklyQuotaRecoveryRegression
     internal static async Task Fake(string mode)
     {
         var home = Environment.GetEnvironmentVariable("CODEX_HOME");
-        var integration = mode == "weekly-fixture";
+        var idle = mode == "weekly-idle-fixture";
+        var integration = idle || mode == "weekly-fixture";
+        var account = idle ? "idle-account" : Account;
+        var email = idle ? "idle@example.com" : Email;
         var shortWindow = integration ? Path.Combine(home!, ".quota-test-short-window") : null;
         var requests = 0;
         var threadStarted = false;
@@ -103,17 +106,18 @@ internal static class WeeklyQuotaRecoveryRegression
             {
                 case "initialize": await Send(new { id, result = new { } }); break;
                 case "account/read":
-                    await Send(new { id, result = new { account = new { type = "chatgpt", email = Email },
-                        workspaceRouting = new { chatgptAccountId = Account } } });
+                    await Send(new { id, result = new { account = new { type = "chatgpt", email },
+                        workspaceRouting = new { chatgptAccountId = account } } });
                     break;
                 case "account/rateLimits/read":
                     usageRead = true;
                     var used = integration ? int.Parse(File.ReadAllText(Path.Combine(home!, ".quota-test-used-percent"))) : mode == "weekly-consumed" ? 1 : 0;
-                    var resetsAt = integration ? long.Parse(File.ReadAllText(Path.Combine(home!, ".quota-test-resets-at"))) : DateTimeOffset.UtcNow.AddDays(7).ToUnixTimeSeconds();
+                    var resetsAt = idle ? DateTimeOffset.UtcNow.AddDays(7).AddSeconds(-1).ToUnixTimeSeconds()
+                        : integration ? long.Parse(File.ReadAllText(Path.Combine(home!, ".quota-test-resets-at"))) : DateTimeOffset.UtcNow.AddDays(7).ToUnixTimeSeconds();
                     var shortQuota = File.Exists(shortWindow) ? File.ReadAllLines(shortWindow!) : null;
                     var secondary = shortQuota is not null
                         ? new { usedPercent = int.Parse(shortQuota[0]), windowDurationMins = 300, resetsAt = long.Parse(shortQuota[1]) } : null;
-                    await Send(new { id, result = new { accountId = Account, ordinaryUsageAllowed = secondary?.usedPercent != 100,
+                    await Send(new { id, result = new { accountId = account, ordinaryUsageAllowed = secondary?.usedPercent != 100,
                         rateLimits = new { primary = new { usedPercent = used, windowDurationMins = 10080, resetsAt }, secondary } } });
                     break;
                 case "config/read":
@@ -133,8 +137,9 @@ internal static class WeeklyQuotaRecoveryRegression
                 case "turn/start":
                     var input = p.GetProperty("input");
                     Check(threadStarted && ++requests == 1 && p.Str("threadId") == "temporary-chat" && input.GetArrayLength() == 1
-                        && input[0].Str("type") == "text" && input[0].Str("text") == "回复“你好”", "Send exactly one fixed prompt to the temporary chat");
+                        && input[0].Str("type") == "text" && input[0].Str("text") == "回我\"1\"", "Send exactly one fixed prompt to the temporary chat");
                     if (integration) File.AppendAllLines(Path.Combine(home!, ".quota-test-weekly-prompts"), [input[0].Str("text")!]);
+                    if (idle) File.WriteAllText(Path.Combine(home!, ".quota-test-used-percent"), "1");
                     if (File.Exists(shortWindow))
                         File.WriteAllLines(shortWindow!, ["1", DateTimeOffset.UtcNow.AddHours(5).ToUnixTimeSeconds().ToString()]);
                     if (mode == "weekly-approval")

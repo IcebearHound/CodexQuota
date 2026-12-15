@@ -213,10 +213,12 @@ public sealed class AccountViewModel(AccountRecord record) : Observable
         }
     }
     public string UpdatedTooltip => Snapshot is null ? L.T("尚无成功读取记录") : L.F("最后成功读取 {0:yyyy-MM-dd HH:mm:ss zzz}", "Last successful update {0:yyyy-MM-dd HH:mm:ss zzz}", Snapshot.FetchedAt.ToLocalTime());
-    public void SetSnapshot(UsageSnapshot snapshot, bool fromCache = false)
+    public bool WeeklyTimerPending { get; private set; }
+    public void SetSnapshot(UsageSnapshot snapshot, bool fromCache = false, bool weeklyTimerPending = false)
     {
         if (Record.IsCurrent && !fromCache) quotaPace = (quotaPaceHistory ??= new()).Observe(snapshot);
         else ClearQuotaPace();
+        WeeklyTimerPending = weeklyTimerPending;
         Snapshot = snapshot;
         loadedFromCache = fromCache;
         error = null; syncTimedOut = false;
@@ -224,8 +226,8 @@ public sealed class AccountViewModel(AccountRecord record) : Observable
         RefreshDerived();
     }
     private void ClearQuotaPace() { quotaPaceHistory = null; quotaPace = null; }
-    public void SetError(string message, bool timedOut = false) { error = message; syncTimedOut = timedOut; ClearQuotaPace(); RefreshDerived(); }
-    public void ClearSnapshot() { Snapshot = null; loadedFromCache = false; error = null; syncTimedOut = false; ClearQuotaPace(); RefreshDerived(); }
+    public void SetError(string message, bool timedOut = false) { WeeklyTimerPending = false; error = message; syncTimedOut = timedOut; ClearQuotaPace(); RefreshDerived(); }
+    public void ClearSnapshot() { WeeklyTimerPending = false; Snapshot = null; loadedFromCache = false; error = null; syncTimedOut = false; ClearQuotaPace(); RefreshDerived(); }
     internal BucketViewModel BuildBucket(QuotaBucket bucket, string? displayName = null) => new(bucket, displayName, quotaPace, Record.ApiCycleAllowanceUsd);
     public void Rename(string name) { Record.Name = AccountStore.CleanName(name); Raise(nameof(Name)); Raise(nameof(Initial)); }
     public void RefreshDerived()

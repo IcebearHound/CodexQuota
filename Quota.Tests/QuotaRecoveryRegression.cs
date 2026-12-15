@@ -5,6 +5,49 @@ internal static class QuotaRecoveryRegression
     private static readonly DateTimeOffset Due = new(2026, 12, 3, 12, 0, 0, TimeSpan.Zero);
     private const int Short = 300, Week = 10080;
 
+    internal static Task IdleWeeks()
+    {
+        UsageSnapshot Full(int at, int? end = null, bool allowed = true, string id = "account")
+            => Usage(at, [Window(Week, 0, end ?? Week * 60 + at - 2)], allowed, id);
+        var tracker = new QuotaRecovery();
+        QuotaRecovery.IdleWeek? Observe(UsageSnapshot snapshot, bool dispatch = false)
+        {
+            tracker.Observe(snapshot, false, false, true);
+            return tracker.WaitingWeek(snapshot, dispatch);
+        }
+
+        Check(Observe(Full(0)) is null && Observe(Full(1)) is null, "One full reading or a mirror is insufficient");
+        Check(Observe(Full(30, id: "other")) is null, "Require the same account");
+        Check(Observe(Full(60, Week * 60 - 2)) is null, "A fixed reset within the 6d23h display interval is already running");
+        Check(Observe(Full(120)) is null, "A jump to another deadline needs confirmation");
+        var blocked = Full(180, allowed: false);
+        Check(Observe(blocked) is not null && tracker.WaitingWeek(blocked, true) is null,
+            "An idle week is visible even with automation off, but blocked accounts cannot send");
+        var ready = Full(240);
+        var week = Observe(ready, true)!;
+        Check(week is not null && week.CanStart(Full(242)) && !week.CanStart(Full(242, id: "other"))
+            && !week.CanStart(Usage(242, [Window(Week, 1, Week * 60 + 240)]))
+            && !week.CanStart(Full(260, Week * 60 + 238)) && !week.CanStart(Full(242, allowed: false)),
+            "Recheck identity, unused rolling deadline and capacity before sending");
+        tracker.MarkIdleWeekAttempted(week!, QuotaPrimerOutcome.Skipped);
+        Check(tracker.WaitingWeek(ready, true) is not null, "A skipped turn does not count as a send");
+        tracker.MarkIdleWeekAttempted(week!, QuotaPrimerOutcome.Completed);
+        Check(Observe(Full(242)) is null, "A completed turn clears the warning even if usage rounds to zero");
+        Check(Observe(Full(300), true) is null, "A moving estimate cannot replay the prompt");
+        Check(Observe(Full(360, Week * 60 + 298)) is null, "Stop warning when the reset time becomes fixed even at 0% used");
+        Check(Observe(Usage(400, [Window(Week, 2, Week * 60 + 298)])) is null
+            && Observe(Full(600)) is null && Observe(Full(660), true) is not null, "A subsequent reset can start again");
+
+        tracker = new();
+        tracker.Observe(Usage(-60, [Window(Week, 91)]), true, true, true);
+        var existing = tracker.Observe(Full(0), true, true, true)!;
+        tracker.Finished(existing);
+        Check(Observe(Full(60), true) is null, "Do not repeat the other reset automations' prompt");
+        Check(Observe(Usage(120, [Window(Short, 0, Short * 60 + 120)]), true) is null,
+            "A missing weekly window cannot start a chat");
+        return Task.CompletedTask;
+    }
+
     internal static Task ScheduledResets()
     {
         foreach (var minutes in new[] { Short, Week })

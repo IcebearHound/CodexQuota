@@ -14,7 +14,7 @@
     <!-- The old single-time label supplies the row's original height. -->
     <TextBlock Text="{Binding FocusWindow.ResetText,FallbackValue=—}" Style="{StaticResource FlyoutResetText}" Visibility="Hidden"/>
     <Viewbox StretchDirection="DownOnly" VerticalAlignment="Center">
-     <TextBlock x:Name="CardResetLabel" Text="{Binding CardResetText}" Style="{StaticResource FlyoutResetText}"/>
+     <TextBlock x:Name="CardResetLabel" Text="{Binding CardResetText}" Foreground="{Binding ResetColor}" Style="{StaticResource FlyoutResetText}"/>
     </Viewbox>
    </Grid>
   </DataTemplate>

@@ -54,17 +54,22 @@ public partial class MainWindow
     {
         if (frenzy is not null) { await TryFrenzyContinuationAsync(cli); return; }
         if (frenzyDialog is not null || frenzyPausingWork) return;
-        if (!settings.AutoSwitchOnExhaustion || demo || switching || refreshing || loggingIn || exiting
+        if ((!settings.AutoSwitchOnExhaustion && !settings.AutoSwitchForIdleWeek) || demo || switching || refreshing || loggingIn || exiting
             || accountRefreshes.Count != 0 || appUpdateState.Phase == "installing") return;
         var current = accounts.FirstOrDefault(source => source.Record.IsCurrent);
-        if (FreshSnapshot(current) is not { } exhausted) return;
+        if (current is null || FreshSnapshot(current) is not { } loginSnapshot) return;
         var now = DateTimeOffset.UtcNow;
         var maxAge = TimeSpan.FromMinutes(settings.RefreshMinutes + 1);
-        if (!QuotaFailover.IsExhausted(exhausted, now, maxAge)) return;
+        if (!settings.AutoSwitchOnExhaustion || !QuotaFailover.IsExhausted(loginSnapshot, now, maxAge))
+        {
+            if (settings.AutoSwitchForIdleWeek && now >= nextAutomaticRestart)
+                await TryStartIdleWeekAsync(cli, current, loginSnapshot, now, maxAge);
+            return;
+        }
         if (now < nextAutomaticRestart) return;
 
         var candidates = accounts.Where(source => source.Managed && FreshSnapshot(source) is not null)
-            .Select(source => (Source: source, Remaining: QuotaFailover.Available(exhausted, source.Snapshot!, now, maxAge)))
+            .Select(source => (Source: source, Remaining: QuotaFailover.Available(loginSnapshot, source.Snapshot!, now, maxAge)))
             .Where(candidate => candidate.Remaining is not null).OrderByDescending(candidate => candidate.Remaining)
             .ThenBy(candidate => candidate.Source.Record.Id, StringComparer.Ordinal).Select(candidate => candidate.Source).ToArray();
         if (candidates.Length == 0) return;
@@ -78,8 +83,8 @@ public partial class MainWindow
                 await RefreshAccountTrackedAsync(cli, target);
                 if (!settings.AutoSwitchOnExhaustion || exiting) return;
                 var verifiedAt = DateTimeOffset.UtcNow;
-                if (!QuotaFailover.IsExhausted(exhausted, verifiedAt, maxAge)) return;
-                if (FreshSnapshot(target) is not { } verified || QuotaFailover.Available(exhausted, verified, verifiedAt, maxAge) is null) continue;
+                if (!QuotaFailover.IsExhausted(loginSnapshot, verifiedAt, maxAge)) return;
+                if (FreshSnapshot(target) is not { } verified || QuotaFailover.Available(loginSnapshot, verified, verifiedAt, maxAge) is null) continue;
                 var name = visibleAccounts.First(group => group.Sources.Contains(target)).Name;
                 var switcher = new AccountSwitcher(store);
                 var outcome = await restartCodex(async cancellationToken =>
@@ -90,13 +95,13 @@ public partial class MainWindow
                 }, async cancellationToken =>
                 {
                     var commitTime = DateTimeOffset.UtcNow;
-                    if (!settings.AutoSwitchOnExhaustion || !QuotaFailover.IsExhausted(exhausted, commitTime, maxAge)
-                        || QuotaFailover.Available(exhausted, verified, commitTime, maxAge) is null) return;
-                    await switcher.CommitVerifiedAsync(target.Record, verified, cancellationToken, exhausted.AccountId);
+                    if (!settings.AutoSwitchOnExhaustion || !QuotaFailover.IsExhausted(loginSnapshot, commitTime, maxAge)
+                        || QuotaFailover.Available(loginSnapshot, verified, commitTime, maxAge) is null) return;
+                    await switcher.CommitVerifiedAsync(target.Record, verified, cancellationToken, loginSnapshot.AccountId);
                     committed = true;
-                    PublishQuotaSnapshot(current!, verified, fromCache: true);
+                    PublishQuotaSnapshot(current, verified, fromCache: true);
                     deferredSidebarSync?.Cancel();
-                    if (SidebarTransfer(exhausted.AccountId, verified.AccountId) is { } transfer)
+                    if (SidebarTransfer(loginSnapshot.AccountId, verified.AccountId) is { } transfer)
                         await SyncSidebarAfterCloseAsync(transfer, false, cancellationToken);
                 }, false, lifetime.Token);
 
@@ -107,7 +112,7 @@ public partial class MainWindow
                 }
                 else if (committed)
                 {
-                    await RefreshAccountTrackedAsync(cli, current!);
+                    await RefreshAccountTrackedAsync(cli, current);
                     if (automaticSwitchNotice is not null && Notice.Text == automaticSwitchNotice) NoticeBorder.Visibility = Visibility.Collapsed;
                     automaticSwitchNotice = null;
                     var detail = outcome switch

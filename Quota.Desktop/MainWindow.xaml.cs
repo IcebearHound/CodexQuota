@@ -255,8 +255,9 @@ public partial class MainWindow : Window
             try { snapshot = await service.RefreshAsync(cli, account.Record, lifetime.Token); }
             finally { concurrency.Release(); }
             if (lifetime.IsCancellationRequested || !accounts.Contains(account)) return;
+            var attempt = quotaRecovery.Observe(snapshot, settings.AutoStartWeeklyCycle, settings.AutoRefreshScheduledReset, CanRunQuotaPrompt(account));
             PublishQuotaSnapshot(account, snapshot);
-            ObserveQuotaRecovery(cli, account, snapshot);
+            if (attempt is not null) _ = SendQuotaRecoveryPromptAsync(cli, account, attempt);
         }
         catch (OperationCanceledException) { }
         catch (Exception e) when (e is CodexException or IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidOperationException)
@@ -271,7 +272,8 @@ public partial class MainWindow : Window
         if (!demo && !fromCache && !account.Record.IsApi) RecordAccountQuota(account, snapshot);
         if (!demo && !fromCache && account.Record.IsCurrent && !account.IsCached && !account.HasError)
             usageStatistics.ObserveQuota(account.Snapshot, snapshot);
-        account.SetSnapshot(snapshot, fromCache);
+        account.SetSnapshot(snapshot, fromCache, weeklyTimerPending: !fromCache && !account.Record.IsApi
+            && quotaRecovery.WaitingWeek(snapshot) is not null);
         if (!fromCache) ObserveFrenzyQuota(account, snapshot);
         try { if (!storageCleaning) store.SaveCache(account.Record.Id, snapshot); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { ShowNotice(L.T("额度已更新，但本地缓存未能保存。")); }

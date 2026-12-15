@@ -70,7 +70,11 @@ When Codex Quota restarts the desktop app, it reopens the most recently running 
 
 ### Start the weekly window after quota recovers
 
-Enable **Start the weekly window after quota recovers** under **Settings → Accounts** or **Settings → Quota monitoring**. Both pages control the same setting, which is off by default. When live readings confirm that the same account's weekly window has renewed and its quota is full, Codex Quota sends one short greeting prompt in a temporary chat on that account. This uses a small amount of quota without switching your sign-in or using any existing chat. A single full-quota reading, a new banked reset card, or a five-hour refresh cannot trigger it.
+Enable **Start the weekly window after quota recovers** under **Settings → Accounts** or **Settings → Quota monitoring**. Both pages control the same setting, which is off by default. When live readings confirm that the same account's weekly window has renewed and its quota is full, Codex Quota sends `回我"1"` once in a temporary chat on that account. This uses a small amount of quota without switching your sign-in or using any existing chat. A single full-quota reading, a new banked reset card, or a five-hour refresh cannot trigger it.
+
+A reset can happen while the app is closed. If two live readings at least 10 seconds apart show a full week and the deadline moves forward with the clock, the panel shows **Week not started** in amber. A fixed deadline that also displays `6d23h` does not trigger this reminder.
+
+Enable **Switch accounts to start idle weeks** on either page to handle one such account per refresh. This is off by default. If the account is already active, the app sends `回我"1"` once in a temporary chat. Otherwise it waits for Codex to be idle, switches accounts and restarts the desktop app if running before sending. This uses a small amount of quota, keeps the new sign-in and refreshes the reading. If another automation has already handled that week, the app skips the switch and prompt.
 
 The same section has a separate **Refresh quota after a scheduled reset** switch, off by default. When live readings cross the scheduled reset of a used 5-hour or weekly window, Codex Quota sends one short prompt in a temporary chat and then reads that account’s quota again, even if the service still shows the expired window. If another window is still exhausted, it waits until quota is available. A reset that qualifies for both switches sends only one prompt.
 

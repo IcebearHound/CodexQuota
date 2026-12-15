@@ -19,6 +19,10 @@ public sealed class CodexService(AccountStore store, Func<string, string?, Codex
         WeeklyQuotaRecovery.Recovery recovery, Func<bool> canStart, CancellationToken ct)
         => StartQuotaPromptAsync(cli, account, usage => WeeklyQuotaRecovery.StillUnused(recovery, usage), canStart, ct);
 
+    public Task<QuotaPrimerOutcome> StartIdleWeekAsync(string cli, AccountRecord current, QuotaRecovery.IdleWeek week,
+        Func<bool> canStart, CancellationToken ct)
+        => StartQuotaPromptAsync(cli, current, week.CanStart, canStart, ct);
+
     public Task<QuotaPrimerOutcome> StartQuotaRecoveryAsync(string cli, AccountRecord account, QuotaRecovery.Attempt attempt,
         Func<bool> weeklyEnabled, Func<bool> scheduledEnabled, CancellationToken ct)
         => StartQuotaPromptAsync(cli, account, usage => attempt.CanSend(usage, weeklyEnabled(), scheduledEnabled()),

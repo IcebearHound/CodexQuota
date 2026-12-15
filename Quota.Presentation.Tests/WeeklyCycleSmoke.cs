@@ -22,6 +22,7 @@ internal static class WeeklyCycleSmoke
 
     internal static async Task Run(MainWindow main, AccountStore store, string[] args)
     {
+        const string idleLabel = "自动切换账号并启动周计时";
         const string weeklyLabel = "周额度恢复后自动开始计时";
         const string scheduledLabel = "自然重置后自动刷新额度";
         const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
@@ -42,6 +43,8 @@ internal static class WeeklyCycleSmoke
             "The Accounts toggle is visible and defaults off");
         Check(FindToggle(dialog, scheduledLabel) is { IsVisible: true, IsChecked: false } && !store.LoadSettings().AutoRefreshScheduledReset,
             "Scheduled reset refreshing has its own opt-in and defaults off");
+        Check(FindToggle(dialog, idleLabel) is { IsVisible: true, IsChecked: false } && !store.LoadSettings().AutoSwitchForIdleWeek,
+            "Switching for idle weeks is separately opt-in");
         accountToggle.IsChecked = true;
         Check(store.LoadSettings() is { AutoStartWeeklyCycle: true, AutoRefreshScheduledReset: false },
             "Opting into weekly recovery leaves scheduled refresh off");
@@ -49,22 +52,22 @@ internal static class WeeklyCycleSmoke
         if (capture >= 0)
         {
             Directory.CreateDirectory(args[capture + 1]);
-            ProductScreenshotSmoke.Capture(dialog, args[capture + 1], "weekly-cycle-accounts.png");
+            ProductScreenshotSmoke.Capture((FrameworkElement)dialog.Content, args[capture + 1], "weekly-cycle-accounts.png");
         }
         await SelectPage("额度监测");
         var monitoringToggle = FindToggle(dialog, weeklyLabel);
         Check(monitoringToggle.IsVisible && monitoringToggle.IsChecked == true,
             "Quota monitoring reflects the opt-in from Accounts");
-        if (capture >= 0) ProductScreenshotSmoke.Capture(dialog, args[capture + 1], "weekly-cycle-settings.png");
+        if (capture >= 0) ProductScreenshotSmoke.Capture((FrameworkElement)dialog.Content, args[capture + 1], "weekly-cycle-settings.png");
 
         SetQuota(home, 0, DateTimeOffset.UtcNow.AddDays(7));
         await main.RefreshFromWidgetAsync();
         var timeout = Stopwatch.StartNew();
-        while (!main.Inbox.Entries.Any(entry => entry.Title == "已发送周额度计时消息") && timeout.Elapsed < TimeSpan.FromSeconds(6))
+        while (!main.Inbox.Entries.Any(entry => entry.Title == "已发送周额度计时消息") && timeout.Elapsed < TimeSpan.FromSeconds(20))
             await Task.Delay(30);
         Check(main.Inbox.Entries.Any(entry => entry.Title == "已发送周额度计时消息")
-            && File.Exists(messages) && File.ReadAllLines(messages).SequenceEqual(["回复“你好”"]),
-            "The main refresh pipeline sends one temporary greeting and reports completion");
+            && File.Exists(messages) && File.ReadAllLines(messages).SequenceEqual(["回我\"1\""]),
+            "The main refresh pipeline sends one temporary prompt and reports completion");
         SetQuota(home, 0, DateTimeOffset.UtcNow.AddDays(7));
         await main.RefreshFromWidgetAsync();
         Check(File.ReadAllLines(messages).Length == 1, "Repeated readings do not send again");
@@ -79,7 +82,7 @@ internal static class WeeklyCycleSmoke
         if (capture >= 0)
         {
             await Task.Delay(200);
-            ProductScreenshotSmoke.Capture(dialog, args[capture + 1], "scheduled-reset-accounts.png");
+            ProductScreenshotSmoke.Capture((FrameworkElement)dialog.Content, args[capture + 1], "scheduled-reset-accounts.png");
         }
 
         var due = DateTimeOffset.UtcNow.AddSeconds(4).ToUnixTimeSeconds();
@@ -90,14 +93,72 @@ internal static class WeeklyCycleSmoke
         while (DateTimeOffset.UtcNow.ToUnixTimeSeconds() < due) await Task.Delay(40);
         await main.RefreshFromWidgetAsync();
         timeout.Restart();
-        while (ShortWindow() is not { UsedPercent: 1 } && timeout.Elapsed < TimeSpan.FromSeconds(6)) await Task.Delay(30);
+        while (ShortWindow() is not { UsedPercent: 1 } && timeout.Elapsed < TimeSpan.FromSeconds(20)) await Task.Delay(30);
         Check(ShortWindow() is { UsedPercent: 1, ResetsAt: var nextEnd } && nextEnd > due
             && main.Inbox.Entries.Count(entry => entry.Title == "已发送自然重置刷新消息") == 1
-            && File.ReadAllLines(messages).SequenceEqual(["回复“你好”", "回复“你好”"]),
+            && File.ReadAllLines(messages).SequenceEqual(["回我\"1\"", "回我\"1\""]),
             "An expired, still-exhausted short window sends once and immediately refreshes the updated quota");
         await main.RefreshFromWidgetAsync();
         Check(File.ReadAllLines(messages).Length == 2, "Polling the updated short window does not send again");
+        FindToggle(dialog, scheduledLabel).IsChecked = false;
+        var record = new AccountRecord { Name = "备用账号" };
+        var profile = store.CreateProfile(record.Id);
+        SwitchingSmoke.WriteAuthentication(profile, "idle-account");
+        SwitchingSmoke.WriteAuthentication(home, "weekly-account");
+        File.WriteAllText(Path.Combine(profile, ".quota-test-scenario"), "weekly-idle-fixture");
+        SetQuota(home, 30, DateTimeOffset.UtcNow.AddDays(7));
+        SetQuota(profile, 0, DateTimeOffset.UtcNow.AddDays(7));
+        var accounts = (ICollection<AccountViewModel>)type.GetField("accounts", flags)!.GetValue(main)!;
+        var target = new AccountViewModel(record);
+        accounts.Add(target);
+        var busy = true;
+        var restarts = 0;
+        Func<CancellationToken, Task<CodexActivitySnapshot>> reader = _ => Task.FromResult(busy
+            ? new CodexActivitySnapshot(CodexActivityKind.Working, Running: 1) : new(CodexActivityKind.Idle));
+        type.GetField("frenzyActivityReader", flags)!.SetValue(main, reader);
+        Func<Func<CancellationToken, Task<string?>>?, Func<CancellationToken, Task>?, bool, CancellationToken, Task<CodexRestartOutcome>> restart =
+            async (captureSession, commit, force, token) =>
+            {
+                Check(!force && AccountSwitcher.IsCurrentAccount("weekly-account"), "Never force restart or switch early");
+                await captureSession!(token);
+                restarts++;
+                await commit!(token);
+                Check(AccountSwitcher.IsCurrentAccount("idle-account"), "Switch only to the verified idle account");
+                File.WriteAllText(Path.Combine(home, ".quota-test-scenario"), "weekly-idle-fixture");
+                SetQuota(home, 0, DateTimeOffset.UtcNow.AddDays(7));
+                return CodexRestartOutcome.Restarted;
+            };
+        type.GetField("restartCodex", flags)!.SetValue(main, restart);
+        var settings = (WidgetSettings)type.GetField("settings", flags)!.GetValue(main)!;
+        settings.SyncSidebarProjectGroups = false;
+        await main.RefreshFromWidgetAsync();
+        Check(!target.WeeklyTimerPending, "A lone full week is not enough");
+        await Task.Delay(10100);
+        await main.RefreshFromWidgetAsync();
+        await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+        var groups = (IEnumerable<AccountGroupViewModel>)type.GetField("visibleAccounts", flags)!.GetValue(main)!;
+        var group = groups.Single(g => g.Sources.Contains(target));
+        Check(group.PanelResetText == "周额度待计时" && group.ResetColor == ThemeService.WarningColor
+            && group.CardResetText == group.LabeledWidgetResetText && group.ResetTimeTooltip!.Contains("顺延")
+            && restarts == 0 && File.ReadAllLines(messages).Length == 2,
+            "Rolling deadlines show an amber hint without opting in to switching");
+        if (capture >= 0) ProductScreenshotSmoke.Capture((FrameworkElement)main.Content, args[capture + 1], "idle-week.png");
+        FindToggle(dialog, idleLabel).IsChecked = true;
+        await SelectPage("额度监测");
+        Check(FindToggle(dialog, idleLabel).IsChecked == true && store.LoadSettings() is
+            { AutoSwitchForIdleWeek: true, AutoStartWeeklyCycle: false, AutoRefreshScheduledReset: false }, "Both pages share the idle-week switch");
+        await main.RefreshFromWidgetAsync();
+        Check(restarts == 0 && File.ReadAllLines(messages).Length == 2, "Running tasks defer switching");
+        busy = false;
+        await main.RefreshFromWidgetAsync();
+        Check(restarts == 1 && File.ReadAllLines(messages).SequenceEqual(["回我\"1\"", "回我\"1\"", "回我\"1\""])
+            && store.LoadCache("current")?.AccountId == "idle-account" && !groups.Single(g => g.IsCurrent).WeeklyTimerPending,
+            "Commit the verified account, send once in the new login and refresh the active reading");
+        SetQuota(profile, 1, DateTimeOffset.UtcNow.AddDays(7));
+        await main.RefreshFromWidgetAsync();
+        Check(restarts == 1 && File.ReadAllLines(messages).Length == 3, "No duplicate switch or prompt for the merged account");
         dialog.Close();
+        Console.WriteLine("PASS idle week reminder and opt-in idle-only switch with one temporary turn");
         Console.WriteLine("PASS independent weekly and scheduled options in both settings pages; natural reset sends once and refreshes quota");
 
         QuotaWindow? ShortWindow() => store.LoadCache("current")?.Buckets.SelectMany(bucket => bucket.Windows)

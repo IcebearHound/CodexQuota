@@ -7,7 +7,7 @@ public enum QuotaPrimerOutcome { Skipped, Completed, Failed }
 /// <summary>Starts one tiny turn in an owned, temporary Codex chat, never in a user's chat.</summary>
 internal static class CodexQuotaPrimer
 {
-    internal const string Prompt = "回复“你好”";
+    internal const string Prompt = "回我\"1\"";
 
     internal static Task<QuotaPrimerOutcome> RunAsync(CodexClient client, WeeklyQuotaRecovery.Recovery recovery,
         string directory, Func<bool> canStart, CancellationToken token)
@@ -50,7 +50,7 @@ internal static class CodexQuotaPrimer
             {
                 cwd = directory, ephemeral = true, sandbox = "read-only", approvalPolicy = "never", modelProvider = "openai",
                 config = new { mcp_servers = disabledServers },
-                developerInstructions = "Answer the user's greeting prompt with just the requested text. Do not use tools."
+                developerInstructions = "Answer the user's prompt with just the requested text. Do not use tools."
             }, deadline.Token);
             if (chat.ValueKind != JsonValueKind.Object || !chat.TryGetProperty("thread", out var thread)
                 || thread.Str("id") is not { Length: > 0 } id)

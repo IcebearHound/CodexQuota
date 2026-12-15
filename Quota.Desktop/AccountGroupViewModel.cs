@@ -30,12 +30,21 @@ public sealed class AccountGroupViewModel : Observable, IDisposable
     public string FocusCaption => FocusWindow is { } window ? window.Caption + " · " + window.Label : "";
     public string ResetCardSummary => selected.Length > 1 ? string.Join(Environment.NewLine, selected.Select((source, index) => L.F("工作区 {0} · {1}", "Workspace {0} · {1}", index + 1, source.ResetCardSummary))) : primary.ResetCardSummary;
     public string ResetInfoSummary => resetStatus?.UpcomingGlobalReset is { } global ? ResetCardSummary + Environment.NewLine + global : ResetCardSummary;
-    public string? ResetTimeTooltip => resetStatus?.UpcomingGlobalReset is not { } global ? FocusWindow?.ResetTooltip
+    public bool WeeklyTimerPending => selected.Any(source => source.WeeklyTimerPending);
+    private bool CurrentWeekPending => IsCurrent && CurrentLogin!.WeeklyTimerPending;
+    private static string PendingLabel => L.F("周额度待计时", "Week not started");
+    private static string PendingHint => L.F("周额度已满，重置时间仍在顺延。用该账号发送一条消息即可开始计时。",
+        "Weekly quota is full and its reset keeps moving. Send a message on this account to start the timer.");
+    public string ResetColor => WeeklyTimerPending ? ThemeService.WarningColor : ThemeService.SecondaryColor;
+    public string? PanelResetText => WeeklyTimerPending ? PendingLabel : FocusWindow?.ResetText;
+    public string? ResetTimeTooltip => WeeklyTimerPending ? PendingHint + Environment.NewLine + ResetDetails : ResetDetails;
+    private string? ResetDetails => resetStatus?.UpcomingGlobalReset is not { } global ? FocusWindow?.ResetTooltip
         : FocusWindow is { } window ? L.F("自然重置 · {0}", "Scheduled reset · {0}", window.ResetTooltip) + Environment.NewLine + global : global;
     public string CardResetText
     {
         get
         {
+            if (WeeklyTimerPending) return PendingLabel;
             var focus = FocusWindow;
             var now = DateTimeOffset.UtcNow;
             if (resetStatus?.UpcomingGlobalReset is null || resetStatus.UpcomingGlobalResetAt <= now)
@@ -47,7 +56,7 @@ public sealed class AccountGroupViewModel : Observable, IDisposable
         }
     }
     public bool HasMetric => FocusWindow is not null;
-    public string MetricTooltip => Identity + Environment.NewLine + SourceSummary + Environment.NewLine + ResetInfoSummary + Environment.NewLine + string.Join(Environment.NewLine, Buckets.SelectMany(bucket => bucket.Windows.Select(window => $"{bucket.Name} · {window.Label} · {window.RingCaption} {window.Percent} · {window.ResetText}"))) + (FocusWindow?.ApiCycleTooltip is { } allowance ? Environment.NewLine + allowance : "") + (Error is { } error ? Environment.NewLine + error : "");
+    public string MetricTooltip => (WeeklyTimerPending ? PendingHint + Environment.NewLine : "") + Identity + Environment.NewLine + SourceSummary + Environment.NewLine + ResetInfoSummary + Environment.NewLine + string.Join(Environment.NewLine, Buckets.SelectMany(bucket => bucket.Windows.Select(window => $"{bucket.Name} · {window.Label} · {window.RingCaption} {window.Percent} · {window.ResetText}"))) + (FocusWindow?.ApiCycleTooltip is { } allowance ? Environment.NewLine + allowance : "") + (Error is { } error ? Environment.NewLine + error : "");
 
     public string Key { get; }
     public IReadOnlyList<AccountViewModel> Sources => sources;
@@ -56,20 +65,21 @@ public sealed class AccountGroupViewModel : Observable, IDisposable
     public bool IsApi => primary.Record.IsApi;
     public bool ShowCodexSwitch => !IsApi;
     public string DisplayName => IsApi ? "API · " + Name : Name;
-    public string? WidgetResetText => FormatWidgetReset(FocusWindow, includeSource: false);
-    public string? LabeledWidgetResetText => FormatWidgetReset(FocusWindow, includeSource: true);
-    public bool WidgetShowsGlobalReset => EarlierGlobalReset(DateTimeOffset.UtcNow, FocusWindow) is not null;
+    public string? WidgetResetText => WeeklyTimerPending ? PendingLabel : FormatWidgetReset(FocusWindow, includeSource: false);
+    public string? LabeledWidgetResetText => WeeklyTimerPending ? PendingLabel : FormatWidgetReset(FocusWindow, includeSource: true);
+    public bool WidgetShowsGlobalReset => !WeeklyTimerPending && EarlierGlobalReset(DateTimeOffset.UtcNow, FocusWindow) is not null;
 
     internal bool HasCurrentLogin => CurrentLogin is not null;
     private AccountViewModel? CurrentLogin { get; }
     // A group can include several workspaces on the same email; the taskbar uses only the local login's reading.
     public WindowViewModel? CurrentTaskbarWindow { get; private set; }
-    public string? TaskbarResetText => FormatWidgetReset(CurrentTaskbarWindow, includeSource: false);
-    public string? LabeledTaskbarResetText => FormatWidgetReset(CurrentTaskbarWindow, includeSource: true);
-    public bool TaskbarShowsGlobalReset => EarlierGlobalReset(DateTimeOffset.UtcNow, CurrentTaskbarWindow) is not null;
+    public string? TaskbarResetText => CurrentWeekPending ? L.F("待计时", "Idle") : FormatWidgetReset(CurrentTaskbarWindow, includeSource: false);
+    public string? LabeledTaskbarResetText => CurrentWeekPending ? PendingLabel : FormatWidgetReset(CurrentTaskbarWindow, includeSource: true);
+    public bool TaskbarShowsGlobalReset => !CurrentWeekPending && EarlierGlobalReset(DateTimeOffset.UtcNow, CurrentTaskbarWindow) is not null;
     public string? TaskbarQuotaTooltip => CurrentLogin is not { } login ? null : string.Join(Environment.NewLine, new[]
     {
         L.F("当前 Codex 登录 · {0}", "Current Codex login · {0}", DisplayName),
+        CurrentWeekPending ? PendingHint : null,
         CurrentTaskbarWindow is { } window ? $"{window.Label} · {window.Caption} {window.Percent} · {window.ResetText}" :
             L.F("尚未核实当前登录的额度", "Quota for the current login has not been verified"),
         CurrentTaskbarWindow is null ? login.ErrorDetail : login.Updated,
@@ -180,6 +190,7 @@ public sealed class AccountGroupViewModel : Observable, IDisposable
 
     private void RaiseResetLabels()
     {
+        Raise(nameof(WeeklyTimerPending)); Raise(nameof(PanelResetText)); Raise(nameof(ResetColor));
         Raise(nameof(CardResetText));
         Raise(nameof(WidgetResetText)); Raise(nameof(LabeledWidgetResetText)); Raise(nameof(WidgetShowsGlobalReset));
         Raise(nameof(TaskbarResetText)); Raise(nameof(LabeledTaskbarResetText)); Raise(nameof(TaskbarShowsGlobalReset));
