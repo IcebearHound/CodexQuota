@@ -60,6 +60,7 @@ public sealed class AccountGroupViewModel : Observable, IDisposable
 
     public string Key { get; }
     public IReadOnlyList<AccountViewModel> Sources => sources;
+    internal IReadOnlyList<AccountViewModel> Workspaces => selected;
     public ObservableCollection<BucketViewModel> Buckets { get; } = [];
     public string Name => sources.FirstOrDefault(source => source.Record.CustomName)?.Name ?? sources.FirstOrDefault(source => source.Managed)?.Name ?? primary.Name;
     public bool IsApi => primary.Record.IsApi;

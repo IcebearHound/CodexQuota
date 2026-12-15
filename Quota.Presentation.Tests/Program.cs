@@ -472,6 +472,33 @@ var cases = new (string Name, Action Verify)[]
         }
         finally { L.Apply("zh-CN"); }
     }),
+    ("quota budget counts distinct live workspaces, masks names and excludes cached and API balances", () =>
+    {
+        var now = DateTimeOffset.FromUnixTimeSeconds(1_800_000_000);
+        var primary = Source("shared@example.com", "current", "a", 60);
+        var mirror = Source("shared@example.com", "private@example.com", "a", 1);
+        var second = Source("shared@example.com", "other", "b", 80);
+        var cached = Source("cached@example.com", "cached", "c", 10);
+        var api = new AccountViewModel(new() { ApiOrganizationId = "org" });
+        foreach (var account in new[] { primary, mirror, second, cached })
+        {
+            account.Snapshot!.FetchedAt = now;
+            account.Snapshot.Buckets[0].Windows[0].ResetsAt = now.AddHours(2).ToUnixTimeSeconds();
+        }
+        cached.SetSnapshot(cached.Snapshot!, fromCache: true);
+        mirror.SetError("offline");
+        var groups = AccountGroupViewModel.Build([primary, mirror, second, cached, api]);
+        try
+        {
+            var budget = QuotaBudgetView.Create(groups, now, 5);
+            Check(budget is { Coverage: "计入 2/3", Remaining: "30%", Pace: "75%", Action: "放慢使用" });
+            Check(budget.Priority.Contains("工作区 1") && !budget.Explanation.Contains("private@"));
+            Check(QuotaBudgetView.Create(groups, now.AddMinutes(20), 5) is { Pace: "—", Remaining: "—" });
+            L.Apply("en");
+            Check(QuotaBudgetView.Create(groups, now.AddMinutes(20), 30) is { Action: "On track", Pace: "90%" });
+        }
+        finally { foreach (var group in groups) group.Dispose(); L.Apply("zh-CN"); }
+    }),
     ("group disposal detaches source notifications", () =>
     {
         var one = Source("same@example.com", "one", "w", 20);

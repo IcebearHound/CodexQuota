@@ -284,6 +284,9 @@ public partial class MainWindow : Window
         UpdateCodexStatus();
         UpdateActiveQuotaPace();
         var shown = mainAccounts.OfType<AccountGroupViewModel>().ToArray();
+        var budget = ReadQuotaBudget();
+        BudgetSummary.Content = budget;
+        statisticsDashboard?.RefreshBudget(budget);
         var busy = shown.Count(account => account.IsRefreshing);
         var low = shown.Count(account => account.HasLowQuota);
         var errors = shown.Sum(group => group.Sources.Count(source => source.HasError));

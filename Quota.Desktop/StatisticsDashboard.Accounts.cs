@@ -13,6 +13,14 @@ public partial class StatisticsDashboard
 {
     private readonly AccountQuotaHistory accountHistory;
     private readonly Func<StatisticsAccount[]> accounts;
+    private readonly Func<QuotaBudgetView>? readBudget;
+    internal void RefreshBudget(QuotaBudgetView? current = null)
+    {
+        if (AccountsTab.IsChecked != true) return;
+        BudgetPanel.DataContext = current ?? readBudget?.Invoke();
+        BudgetPanel.Visibility = BudgetPanel.DataContext is null ? Visibility.Collapsed : Visibility.Visible;
+    }
+
     private sealed record AccountRow(string Key, string Name, string Stamp, string Remaining, double Percent,
         bool HasReading, string Loss, string Pace, UsageReport Report);
     private sealed record ResetRow(string Due, string Early, string Detail);
@@ -31,6 +39,7 @@ public partial class StatisticsDashboard
     }
     private void RenderAccounts()
     {
+        RefreshBudget();
         var now = DateTimeOffset.Now; var weekly = Minutes == 10080;
         CompareTitle.Text = L.F("账号对比", "Compare accounts");
         ShortWindow.Content = L.F("5 小时", "5-hour"); LongWindow.Content = L.F("每周", "Weekly");

@@ -27,6 +27,14 @@ Screenshots use demo data.
 | --- | --- |
 | <img src="docs/images/main-en.png" alt="Light dashboard with account quotas and reset timers" width="320"> | <img src="docs/images/session-issues-en.png" alt="Light session list with errors, interruptions and actions" width="400"><br>See chat titles, issue types and timestamps.<br>Use the arrow to open a chat or the ignore icon to dismiss an occurrence. |
 
+## Plan until the next reset
+
+On the main panel, **Quota pace** uses 100% as the benchmark for spending evenly over a cycle. With 30% left and 2.5 hours to go in a 5-hour window, the pace is 60%: slow down. With the same balance and only 1.5 hours to go, the pace rises to 100% while **Left** stays at 30%.
+
+Start with the suggested account. Among accounts at or above 100%, the panel favors the earliest reset. If all are behind, it suggests the highest pace. Hover or open **Usage statistics → Account quotas** to see which window resets next and how much to keep in windows that reset later. Suggestions do not switch accounts.
+
+Each window’s pace is the percentage of quota left divided by the percentage of time left. For each account, the panel takes the lower pace and lower balance across the 5-hour and weekly windows, then averages accounts equally, regardless of plan price. Duplicate sign-ins for the same workspace count once. Exhausted accounts count as zero. API credits, cached or failed readings and expired windows awaiting refresh are excluded. Partial coverage appears as a count, such as “3/4 counted”.
+
 ## Explore recent usage
 
 Open **Settings → Usage statistics**. The chart icon and the compact panel, taskbar, and tray menus open the same tab. Pick today, 7 days or 30 days, then select a metric to chart. Hover to inspect a period; the heatmap shows which local hours were busiest.
@@ -41,7 +49,7 @@ Open **Settings → Usage statistics**. The chart icon and the compact panel, ta
 - **Reset markers:** A blue circle marks the originally scheduled natural reset; an amber diamond marks when an early reset was first observed. The table pairs the two times even if the original deadline falls outside the chart. Hover over the early reading for its observation interval. An announcement or a balance correction alone is not a reset.
 - Recording continues in the tray and retains 30 local calendar days. Per-account history starts with the first version that supports it and stores no raw email or workspace ID. Earlier device totals remain available without being assigned to an account. Unsampled periods stay blank; TPS and working time remain device-wide.
 
-<img src="docs/images/statistics-accounts-en.png" alt="Account quota comparison and the selected account’s loss trend with its original reset deadline and observed early reset" width="640">
+<img src="docs/images/statistics-accounts-en.png" alt="Quota pace, recommended weekly reserve until the next reset, and account usage comparison" width="640">
 
 ## Act on session issues
 

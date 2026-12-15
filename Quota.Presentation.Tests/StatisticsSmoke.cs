@@ -31,6 +31,8 @@ internal static class StatisticsSmoke
     {
         var startup = (Task?)typeof(MainWindow).GetField("startupRefresh", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(main);
         if (startup != null) await startup;
+        var initial = (QuotaBudgetView)main.BudgetSummary.Content;
+        Check(initial.Remaining == "80%" && initial.Coverage == "", "live quota is visible before opening statistics");
         previousLoss = UsageStatistics.Load(store, DateTimeOffset.Now).Report(DateTimeOffset.Now, 7).Total.ShortLoss;
         var history = AccountQuotaHistory.Load(store, DateTimeOffset.Now);
         previousBackup = AccountLoss(history, "standby"); previousActive = AccountLoss(history, "old-current");
@@ -39,6 +41,9 @@ internal static class StatisticsSmoke
         File.WriteAllText(Path.Combine(store.ProfilePath(Mirror), ".quota-test-used-percent"), "48");
         // Collect without ever opening the statistics window.
         await main.RefreshFromWidgetAsync();
+        var updated = (QuotaBudgetView)main.BudgetSummary.Content;
+        Check(updated.Remaining != initial.Remaining && updated.Pace != initial.Pace && updated.Coverage == "",
+            "a widget refresh updates both panel values without waiting for the clock");
     }
     public static void CheckSaved(AccountStore store)
     {
@@ -57,6 +62,8 @@ internal static class StatisticsSmoke
         var index = Array.IndexOf(args, "--preview-dir");
         var output = index >= 0 ? Directory.CreateDirectory(args[index + 1]).FullName : null;
         ThemeService.Apply("light"); L.Apply("zh-CN");
+        Check(main.BudgetSummary.Content is QuotaBudgetView { Remaining: "23%", Pace: "46%" },
+            "main panel excludes the timed-out account and shows pace independently of remaining quota");
         ((Button)main.FindName("StatisticsButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         var host = Application.Current.Windows.OfType<Window>().Single(item => item.Title == L.T("设置"));
         await Settle(host);
@@ -81,6 +88,9 @@ internal static class StatisticsSmoke
         Check(window.HeatGrid.RowDefinitions.Count == 2 && window.TrendTitle.Text == "Weekly quota loss by hour", "today uses hourly trend and relevant heat row");
         window.AccountsTab.IsChecked = true; window.Week.IsChecked = true; window.LongWindow.IsChecked = true;
         await Settle(host);
+        Check(window.BudgetPanel.IsVisible && window.BudgetPanel.DataContext is QuotaBudgetView
+            { Coverage: "3/4 counted", Pace: "46%", Action: "Slow down" } budget && budget.Explanation.Contains("keep at least"),
+            "live budget includes a reserve until the next reset and is independent of historical range");
         Check(window.AccountRows.Items.Count == 4 && window.ResetLedger.Items.Count >= 2 && window.AccountTrendTitle.Text.Contains("Weekly"),
             "account tab shows all demo subscriptions, weekly readings and original schedules");
         Check(window.AccountTrend.ToolTip == null && window.ResetLedger.Items.Cast<object>().Any(r => r.ToString()!.Contains("◆")), "early reset time appears next to its original deadline");
@@ -98,6 +108,8 @@ internal static class StatisticsSmoke
         Check(!Equals(firstKey, selected) && Equals(window.AccountRows.SelectedValue, selected) && window.AccountTrendTitle.Text.Contains("5-hour"), "account and quota window can be inspected independently across date ranges");
         L.Apply("zh-CN"); ThemeService.Apply("light"); window.Week.IsChecked = true; window.LongWindow.IsChecked = true;
         await Settle(host);
+        Check(window.BudgetPanel.DataContext is QuotaBudgetView { Action: "放慢使用", Coverage: "计入 3/4" },
+            "the open budget follows the selected language");
         if (output != null) ProductScreenshotSmoke.Capture(host, output, "statistics-accounts.png");
         window.ConsumptionTab.IsChecked = true;
         await Settle(host);

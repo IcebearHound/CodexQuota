@@ -13,6 +13,26 @@
   <Style x:Key="PanelCaption" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
    <Setter Property="FontSize" Value="11"/><Setter Property="Foreground" Value="{DynamicResource Muted}"/>
   </Style>
+  <DataTemplate x:Key="QuotaBudgetSummary">
+   <StackPanel Background="Transparent" ToolTipService.ShowDuration="30000">
+    <StackPanel.ToolTip>
+     <ToolTip><TextBlock Text="{Binding Explanation}" TextWrapping="Wrap" MaxWidth="300" FontSize="12"/></ToolTip>
+    </StackPanel.ToolTip>
+    <DockPanel>
+     <TextBlock DockPanel.Dock="Right" Text="{Binding Action}" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center" Foreground="{Binding Color}"/>
+     <TextBlock Text="{Binding PaceLabel}" VerticalAlignment="Center" FontSize="12"/>
+     <TextBlock Text="{Binding Pace}" Margin="5,0,0,0" FontSize="15" FontWeight="SemiBold" Foreground="{Binding Color}"/>
+     <Border Width="1" Margin="10,3" Background="{DynamicResource BorderBrush}"/>
+     <TextBlock Text="{Binding TotalLabel}" VerticalAlignment="Center" FontSize="12"/>
+     <TextBlock Text="{Binding Remaining}" Margin="5,0,4,0" FontSize="15" FontWeight="SemiBold"/>
+    </DockPanel>
+    <DockPanel Margin="0,2,0,0">
+     <TextBlock DockPanel.Dock="Right" Style="{StaticResource PanelCaption}" Text="{Binding Countdown}"/>
+     <TextBlock DockPanel.Dock="Right" Style="{StaticResource PanelCaption}" Text="{Binding Coverage}" Margin="0,0,12,0"/>
+     <TextBlock Style="{StaticResource PanelCaption}" Text="{Binding Priority}" TextTrimming="CharacterEllipsis" Margin="0,0,6,0"/>
+    </DockPanel>
+   </StackPanel>
+  </DataTemplate>
   <Style x:Key="HeaderRateBadge" TargetType="Border">
    <Setter Property="Margin" Value="4,0,0,0"/><Setter Property="Padding" Value="5,2"/><Setter Property="CornerRadius" Value="5"/>
    <Setter Property="Background" Value="{DynamicResource ButtonFill}"/><Setter Property="VerticalAlignment" Value="Center"/>

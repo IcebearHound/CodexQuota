@@ -78,6 +78,7 @@
     </StackPanel>
    </Grid>
    <StackPanel Grid.Row="2">
+    <ContentPresenter x:Name="BudgetSummary" ContentTemplate="{StaticResource QuotaBudgetSummary}" Margin="6,1,6,6"/>
     <Border x:Name="NoticeBorder" Background="{DynamicResource ButtonFill}" CornerRadius="8" Margin="4,0,4,6" Padding="3" Visibility="Collapsed">
      <Grid>
       <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="24"/></Grid.ColumnDefinitions>

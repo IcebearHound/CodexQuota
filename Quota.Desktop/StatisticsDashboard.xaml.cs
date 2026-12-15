@@ -25,11 +25,12 @@ public partial class StatisticsDashboard : UserControl
 
     internal StatisticsDashboard(UsageStatistics history, bool demo, Func<bool> tpsEnabled, Func<bool> saveFailed,
         AccountQuotaHistory? accountHistory = null, Func<StatisticsAccount[]>? accounts = null,
-        Func<Task<LocalTokenHistory>>? readTokenHistory = null)
+        Func<Task<LocalTokenHistory>>? readTokenHistory = null, Func<QuotaBudgetView>? readBudget = null)
     {
         this.history = history; this.demo = demo; this.tpsEnabled = tpsEnabled; this.saveFailed = saveFailed;
         this.accountHistory = accountHistory ?? new(); this.accounts = accounts ?? (() => []);
         this.readTokenHistory = readTokenHistory;
+        this.readBudget = readBudget;
         InitializeComponent();
         BuildMetrics();
         ready = true; Render();

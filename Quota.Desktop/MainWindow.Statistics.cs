@@ -23,9 +23,11 @@ public partial class MainWindow
         if (!exiting) ShowSettingsPage(StatisticsPage);
     }
 
+    private QuotaBudgetView ReadQuotaBudget() => QuotaBudgetView.Create(visibleAccounts, DateTimeOffset.UtcNow, settings.RefreshMinutes);
+
     private StatisticsDashboard GetStatisticsDashboard() =>
         statisticsDashboard ??= new(usageStatistics, demo, () => settings.ShowTokenRate, () => statisticsSaveFailed, accountQuotaHistory, StatisticsAccounts,
-            demo ? null : () => usageRollouts.ReadAsync(DateTimeOffset.Now, lifetime.Token));
+            demo ? null : () => usageRollouts.ReadAsync(DateTimeOffset.Now, lifetime.Token), ReadQuotaBudget);
 
     private void SaveStatistics(bool closing = false)
     {
