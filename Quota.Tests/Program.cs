@@ -787,11 +787,14 @@ await Test("palette and panel material migrate safely and persist independently"
 await Test("new settings and old settings default to compact with persisted normal dimensions", () =>
 {
     var store = new AccountStore(Path.Combine(testRoot, "compact-settings"));
-    Check(store.LoadSettings().Compact);
+    Check(store.LoadSettings() is { Compact: true, Width: 360 });
     File.WriteAllText(Path.Combine(store.Root, "settings.json"), """{"Compact":false,"Width":460,"Height":720}""");
-    var settings = store.LoadSettings(); Check(settings.Compact && settings.Width == 400 && settings.Height == 464);
+    var settings = store.LoadSettings(); Check(settings.Compact && settings.Width == 360 && settings.Height == 464);
+    settings.Width = 400; settings.Height = 490; store.SaveSettings(settings);
+    Check(store.LoadSettings() is { Width: 360, Height: 490 });
+    Check(CompactLayout.SnapWidth(520) == 524 && CompactLayout.SnapWidth(700) == 688);
     settings.Compact = false; settings.Width = 560; settings.Height = 316; store.SaveSettings(settings);
-    Check(!store.LoadSettings().Compact && store.LoadSettings().Height == 316); return Task.CompletedTask;
+    Check(store.LoadSettings() is { Compact: false, Width: 560, Height: 316 }); return Task.CompletedTask;
 });
 await Test("compact pin requires its own opt-in even with legacy topmost settings", () =>
 {

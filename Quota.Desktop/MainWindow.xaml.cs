@@ -67,7 +67,8 @@ public partial class MainWindow : Window
         if (!demo) Inbox.Load(new AccountStore(root));
         mainAccounts = new(visibleAccounts) { Filter = item => item is AccountGroupViewModel group && (!group.IsApi || settings.ShowApiInMain) };
         simplifiedAccounts = new(visibleAccounts) { Filter = item => item is AccountGroupViewModel group && (!group.IsApi || settings.ShowApiInSimplified) };
-        Width = settings.Width; Height = settings.Height;
+        Width = FullPanelWidth; Height = settings.Height;
+        SizeChanged += (_, args) => { if (args.WidthChanged) FitAccountGrid(); };
         if (settings.Left is { } l && settings.Top is { } t) { WindowStartupLocation = WindowStartupLocation.Manual; Left = l; Top = t; }
         L.Apply(settings.Language);
         RefreshStartupRegistration();
@@ -128,6 +129,7 @@ public partial class MainWindow : Window
     }
     private nint NativeWindowMessage(nint hwnd, int message, nint wParam, nint lParam, ref bool handled)
     {
+        if (message == 0x0214 && SnapSizingPanel((int)wParam, lParam)) { handled = true; return 1; }
         if (message == 0x0216 && SnapMovingPanel(lParam)) { handled = true; return 1; }
         if (message == 0x0232 && settings.SimplifiedMode) { SnapSimplifiedPanel(); SavePlacement(); }
         if (message == 0x0002 && settings.DesktopOnly && !exiting)
@@ -290,7 +292,10 @@ public partial class MainWindow : Window
         var busy = shown.Count(account => account.IsRefreshing);
         var low = shown.Count(account => account.HasLowQuota);
         var errors = shown.Sum(group => group.Sources.Count(source => source.HasError));
-        Summary.Text = L.F("{0} 个账号", "{0} accounts", shown.Length) + (busy > 0 ? L.F(" · {0} 个同步中", " · {0} updating", busy) : errors > 0 ? L.F(" · {0} 个来源需处理", errors == 1 ? " · {0} source needs attention" : " · {0} sources need attention", errors) : low > 0 ? L.F(" · {0} 个额度偏低", " · {0} low", low) : L.F(" · 已同步", " · up to date"));
+        Summary.Text = L.F("{0} 个账号", shown.Length == 1 ? "{0} account" : "{0} accounts", shown.Length)
+            + (busy > 0 ? L.F(" · {0} 个同步中", " · {0} updating", busy)
+                : errors > 0 ? L.F(" · {0} 个来源需处理", errors == 1 ? " · {0} source issue" : " · {0} source issues", errors)
+                : low > 0 ? L.F(" · {0} 个额度偏低", " · {0} low", low) : L.F(" · 已同步", " · up to date"));
         Summary.ToolTip = string.Join(Environment.NewLine, shown.SelectMany(group => group.Sources.Where(source => source.HasError).Select(source => group.DisplayName + " · " + AccountGroupViewModel.SourceName(source) + " · " + source.ActionHint)));
     }
     private void RebuildAccountGroups()
@@ -316,8 +321,11 @@ public partial class MainWindow : Window
             ?? mainAccounts.OfType<AccountGroupViewModel>().FirstOrDefault(group => !group.IsApi);
         FocusAccount.Content = current;
         OtherAccountList.ItemsSource = mainAccounts.OfType<AccountGroupViewModel>().Where(group => group != current).ToArray();
+        Grid.SetColumnSpan(FocusAccount, OtherAccountList.HasItems ? 1 : 3);
+        OtherAccountsScroll.Visibility = OtherAccountList.HasItems ? Visibility.Visible : Visibility.Hidden;
         taskbarWidget?.RefreshApiVisibility();
         if (settings.SimplifiedMode) ApplySimplifiedLayout();
+        else FitAccountGrid();
     }
     private void AccountSourceChanged(object? sender, PropertyChangedEventArgs args)
     {

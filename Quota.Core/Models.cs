@@ -183,7 +183,7 @@ public sealed class WidgetSettings
     public bool LaunchCodexWithTun { get; set; }
 
     public CodexProxy? ReadCodexProxy() => CodexProxy.Parse(CodexProxyMode, CodexProxyAddress);
-    public double Width { get; set; } = 400;
+    public double Width { get; set; } = CompactLayout.DefaultWidth;
     public double Height { get; set; } = 464;
     public double? Left { get; set; }
     public double? Top { get; set; }

@@ -9,6 +9,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Data;
 using System.Windows.Media;
 using System.Windows.Threading;
+using Quota.Core;
 
 namespace Quota.Desktop;
 
@@ -240,7 +241,7 @@ public partial class MainWindow
         SettingChoices(panel, "显示模式", "layout-grid", ["紧凑圆环", "圆环 + 账号条"], ["compact", "normal"], ["rotate-cw", "activity"], settings.Compact ? "compact" : "normal", value =>
         {
             settings.Compact = value == "compact";
-            settings.Width = settings.Compact ? 400 : 560; settings.Height = settings.Compact ? 464 : 350;
+            settings.Width = settings.Compact ? CompactLayout.DefaultWidth : 560; settings.Height = settings.Compact ? 464 : 350;
             if (!settings.SimplifiedMode) { Width = settings.Width; Height = settings.Height; }
         }, grouped: true);
         SettingsControls.Divider(panel);

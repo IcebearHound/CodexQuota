@@ -35,6 +35,31 @@ public partial class MainWindow
         if (settings.SimplifiedMode) WindowPlacementGuard.SnapToEdges(this);
     }
     [StructLayout(LayoutKind.Sequential)] private struct MovingRectangle { public int Left, Top, Right, Bottom; }
+    private double FullPanelWidth => settings.Compact ? CompactLayout.SnapWidth(settings.Width) : settings.Width;
+
+    private void FitAccountGrid()
+    {
+        var compact = settings.Compact && !settings.SimplifiedMode;
+        MaxWidth = compact ? CompactLayout.Gutters + Math.Max(2, mainAccounts.Count) * CompactLayout.Cell : double.PositiveInfinity;
+        // Windows can impose an intermediate width (e.g. Snap Layouts). Center complete columns there too.
+        var columns = Math.Max(2, Math.Floor((ActualWidth - CompactLayout.Gutters + 1) / CompactLayout.Cell));
+        FullLayout.MaxWidth = compact ? columns * CompactLayout.Cell : double.PositiveInfinity;
+    }
+
+    private bool SnapSizingPanel(int edge, nint address)
+    {
+        // WM_SIZING uses physical pixels. Keep the opposite edge fixed, including on corner drags.
+        if (!settings.Compact || settings.SimplifiedMode || edge is 3 or 6 || address == 0) return false;
+        var rect = Marshal.PtrToStructure<MovingRectangle>(address);
+        var scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
+        var width = Math.Min(MaxWidth, CompactLayout.SnapWidth((rect.Right - rect.Left) / scale));
+        var pixels = (int)Math.Round(width * scale);
+        if (edge is 1 or 4 or 7) rect.Left = rect.Right - pixels;
+        else rect.Right = rect.Left + pixels;
+        Marshal.StructureToPtr(rect, address, false);
+        return true;
+    }
+
     private bool SnapMovingPanel(nint address)
     {
         if (!settings.SimplifiedMode || address == 0) return false;
@@ -75,9 +100,10 @@ public partial class MainWindow
         SimplifiedPanel.Visibility = simplified ? Visibility.Visible : Visibility.Collapsed;
         SimplifiedAccounts.ItemTemplate = (DataTemplate)FindResource(settings.SimplifiedLayout == "bar" ? "SimplifiedBarAccount" : "SimplifiedRingAccount");
         SimplifiedPanel.ContextMenu ??= new ContextMenu();
-        MinWidth = simplified ? 220 : 360;
+        MinWidth = simplified ? 220 : CompactLayout.DefaultWidth;
         MinHeight = simplified ? 84 : 280;
         ResizeMode = simplified ? ResizeMode.NoResize : ResizeMode.CanResize;
+        FitAccountGrid();
         if (simplified)
         {
             Width = 252;
@@ -85,7 +111,7 @@ public partial class MainWindow
         }
         else if (appliedSimplifiedMode == true)
         {
-            Width = settings.Width; Height = settings.Height;
+            Width = FullPanelWidth; Height = settings.Height;
         }
         appliedSimplifiedMode = simplified;
     }

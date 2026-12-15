@@ -1,9 +1,11 @@
 using System.Collections.ObjectModel;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Shell;
 using System.Windows.Threading;
@@ -17,6 +19,7 @@ internal static class UiPolishSmoke
         if (!args.Contains("--account-layout-smoke")) await CheckSettings(main);
         var preview = Array.IndexOf(args, "--preview-dir");
         await CheckAccountLayouts(main, preview >= 0 ? args[preview + 1] : null);
+        await InteractionSmoke.CheckNormalLayout(main);
     }
 
     private static async Task CheckSettings(MainWindow main)
@@ -103,19 +106,36 @@ internal static class UiPolishSmoke
                 "all cards fit horizontally while extra rows are scrollable");
             Check(narrow.All(card => Math.Abs(card.Width - card.Height) < 1 && SameSize(card, narrow[0])),
                 "all account cards are equal squares");
+            CheckEdges(360);
             Capture("main-cards-narrow.png");
             scroll.ScrollToEnd(); await Settle(main);
             Check(Bounds(AccountCard(Cards(compact)[^1]), scroll).Bottom <= scroll.ViewportHeight + 1,
                 "scrolling reaches the last account card");
 
-            main.Width = 700; main.Height = original.Height;
+            var scale = VisualTreeHelper.GetDpi(main).DpiScaleX;
+            var handle = new WindowInteropHelper(main).Handle;
+            foreach (var edge in new[] { 1, 8 })
+            {
+                var proposed = new NativeRect { Left = -100, Right = (int)Math.Round(530 * scale) - 100, Top = 50, Bottom = 500 };
+                var rect = proposed;
+                SendMessage(handle, 0x0214, edge, ref rect);
+                Check(Math.Abs((rect.Right - rect.Left) / scale - 524) < 1 && rect.Top == proposed.Top && rect.Bottom == proposed.Bottom &&
+                    (edge == 1 ? rect.Right == proposed.Right : rect.Left == proposed.Left), "horizontal sizing snaps to three columns at the dragged edge");
+            }
+            main.Width = 524; main.Height = original.Height;
+            await Settle(main);
+            CheckEdges(524);
+            Check(CardBounds()[3].Top >= CardBounds()[0].Bottom, "the fourth account wraps below three columns");
+
+            main.Width = 700;
             await Settle(main);
             var wide = CardBounds();
             Check(wide.All(card => Math.Abs(card.Top - wide[0].Top) < 1 && SameSize(card, narrow[0])),
                 "widening the window adds columns without resizing cards");
             Check(compact.HorizontalAlignment == HorizontalAlignment.Stretch
                 && Math.Abs(wide[0].Left - narrow[0].Left) < 1 && wide[0].Left <= 4 && wide[0].Top <= 4,
-                "the square grid starts at the top-left even with unused space at the right");
+                "the square grid starts at the top-left");
+            CheckEdges(688);
             foreach (var item in Cards(compact))
             {
                 var card = AccountCard(item);
@@ -147,8 +167,25 @@ internal static class UiPolishSmoke
             Check(Bounds(rows[0], cards).Bottom <= Bounds(rows[1], cards).Top, "bar accounts form a single column");
             var label = Descendants<ContentControl>(rows[1]).Single(control => control.Name == "BarAccountName");
             Check(!Descendants<Button>(label).Any(), "bar account names no longer replace the logged-in quota");
-            Console.WriteLine("PASS fixed square main cards, wrapping and scrolling, long-name layout and single-column taskbar bars");
+            var others = sources.Skip(1).ToArray();
+            try
+            {
+                foreach (var other in others) sources.Remove(other);
+                await Settle(main);
+                CheckEdges(360);
+                Capture("main-single.png");
+            }
+            finally { foreach (var other in others) sources.Add(other); }
+            Console.WriteLine("PASS aligned summary and window edges, fixed square grid, scrolling, native resize and single-column taskbar bars");
 
+            void CheckEdges(double width)
+            {
+                var summary = Bounds(main.BudgetSummary, main);
+                var cardsInWindow = Cards(compact).Select(item => Bounds(AccountCard(item), main)).ToArray();
+                Check(Math.Abs(main.ActualWidth - width) < 1 && Math.Abs(summary.Left - (main.ActualWidth - summary.Right)) <= 1
+                    && Math.Abs(summary.Left - cardsInWindow.Min(c => c.Left)) < 1 && Math.Abs(summary.Right - cardsInWindow.Max(c => c.Right)) < 1,
+                    $"summary and account edges align with balanced margins at {width} (actual {main.ActualWidth}, summary {summary}, cards {cardsInWindow.First()} to {cardsInWindow.Last()})");
+            }
             Rect[] CardBounds() => Cards(compact).Select(item => Bounds(AccountCard(item), scroll)).ToArray();
             void Capture(string name)
             {
@@ -165,6 +202,8 @@ internal static class UiPolishSmoke
         }
     }
 
+    [StructLayout(LayoutKind.Sequential)] private struct NativeRect { public int Left, Top, Right, Bottom; }
+    [DllImport("user32.dll")] private static extern nint SendMessage(nint window, int message, nint wParam, ref NativeRect rect);
     private static Border AccountCard(FrameworkElement item) => Descendants<Border>(item).Single(border => border.Name == "CompactAccountCard");
     private static bool SameSize(Rect first, Rect second) => Math.Abs(first.Width - second.Width) < 1 && Math.Abs(first.Height - second.Height) < 1;
     private static void Wheel(UIElement target, int delta) => target.RaiseEvent(new MouseWheelEventArgs(Mouse.PrimaryDevice, Environment.TickCount, delta) { RoutedEvent = UIElement.PreviewMouseWheelEvent });

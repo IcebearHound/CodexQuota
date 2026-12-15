@@ -1,4 +1,4 @@
-<Window x:Class="Quota.Desktop.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:Quota.Desktop" xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework" Title="Codex Quota" Icon="Assets/app.ico" Width="400" Height="464" MinWidth="360" MinHeight="280" WindowStyle="None" ResizeMode="CanResize" Background="{DynamicResource Background}" Foreground="{DynamicResource Text}" FontFamily="{StaticResource PanelFont}" WindowStartupLocation="CenterScreen" UseLayoutRounding="True" SnapsToDevicePixels="True" MouseLeftButtonDown="PanelDrag" PreviewMouseLeftButtonDown="PanelPointerDown">
+<Window x:Class="Quota.Desktop.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:core="clr-namespace:Quota.Core;assembly=Quota.Core" xmlns:local="clr-namespace:Quota.Desktop" xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework" Title="Codex Quota" Icon="Assets/app.ico" Width="{x:Static core:CompactLayout.DefaultWidth}" Height="464" MinWidth="{x:Static core:CompactLayout.DefaultWidth}" MinHeight="280" WindowStyle="None" ResizeMode="CanResize" Background="{DynamicResource Background}" Foreground="{DynamicResource Text}" FontFamily="{StaticResource PanelFont}" WindowStartupLocation="CenterScreen" UseLayoutRounding="True" SnapsToDevicePixels="True" MouseLeftButtonDown="PanelDrag" PreviewMouseLeftButtonDown="PanelPointerDown">
  <shell:WindowChrome.WindowChrome><shell:WindowChrome CaptionHeight="0" ResizeBorderThickness="6" GlassFrameThickness="0" CornerRadius="16" UseAeroCaptionButtons="False"/></shell:WindowChrome.WindowChrome>
  <Window.Resources>
   <DataTemplate x:Key="SimplifiedRingAccount">
@@ -20,7 +20,7 @@
    </Grid>
   </DataTemplate>
   <DataTemplate x:Key="CompactAccount">
-   <Border x:Name="CompactAccountCard" Width="158" Height="158" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="12" Margin="3" Padding="9,6">
+   <Border x:Name="CompactAccountCard" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="12" Margin="3" Padding="9,6">
     <Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
      <Grid><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="22"/></Grid.ColumnDefinitions><local:AccountName/><Button Grid.Column="1" Width="22" Click="SwitchAccountClick" Tag="{Binding}" IsEnabled="{Binding CanSwitch}" Visibility="{Binding ShowCodexSwitch,Converter={StaticResource Visible}}" Style="{StaticResource IconButton}" ToolTip="{local:Loc 切换账号}"><local:AppIcon Kind="arrow-right-left" Width="14" Height="14"/></Button><Button Grid.Column="2" Click="AccountMenu" Tag="{Binding}" Style="{StaticResource IconButton}" ToolTip="{local:Loc 账号操作}"><local:AppIcon Kind="ellipsis" Width="14" Height="14"/></Button></Grid>
      <Grid x:Name="CompactMetric" Grid.Row="1" Margin="0,2,0,3" ToolTip="{Binding FocusWindow.ApiCycleTooltip}"><Grid Width="80" Height="80" HorizontalAlignment="Center" VerticalAlignment="Center"><local:QuotaRing Value="{Binding FocusWindow.Value,Mode=OneWay}" Foreground="{Binding FocusWindow.Color}" Track="{DynamicResource Track}"/><StackPanel VerticalAlignment="Center" HorizontalAlignment="Center"><TextBlock Text="{Binding FocusWindow.Percent,TargetNullValue=—,FallbackValue=—}" HorizontalAlignment="Center" FontWeight="SemiBold"><TextBlock.Style><Style TargetType="TextBlock"><Setter Property="FontSize" Value="24"/><Style.Triggers><DataTrigger Binding="{Binding FocusWindow.Percent}" Value="100%"><Setter Property="FontSize" Value="19"/></DataTrigger><DataTrigger Binding="{Binding IsApi}" Value="True"><Setter Property="FontSize" Value="16"/></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock><TextBlock Text="{Binding FocusWindow.RingCaption}" HorizontalAlignment="Center" Style="{StaticResource PanelCaption}"/><TextBlock x:Name="CompactWindowLabel" Text="{Binding FocusWindow.Label}" HorizontalAlignment="Center" Style="{StaticResource PanelCaption}" MaxWidth="57" TextTrimming="CharacterEllipsis"/></StackPanel></Grid></Grid>
@@ -36,7 +36,7 @@
    </Border>
   </DataTemplate>
   <DataTemplate x:Key="BarAccount">
-   <Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="12" Padding="11,8" Margin="0,4" MinHeight="72">
+   <Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="12" Padding="11,4" Margin="0,4" MinHeight="64">
     <Grid><Grid.RowDefinitions><RowDefinition Height="24"/><RowDefinition Height="10"/><RowDefinition/></Grid.RowDefinitions>
      <Grid><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><Grid><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="22"/></Grid.ColumnDefinitions><local:AccountName/><Button Grid.Column="1" Width="22" Click="SwitchAccountClick" Tag="{Binding}" IsEnabled="{Binding CanSwitch}" Visibility="{Binding ShowCodexSwitch,Converter={StaticResource Visible}}" Style="{StaticResource IconButton}" ToolTip="{local:Loc 切换账号}"><local:AppIcon Kind="arrow-right-left" Width="14" Height="14"/></Button><Button Grid.Column="2" Click="AccountMenu" Tag="{Binding}" Style="{StaticResource IconButton}" ToolTip="{local:Loc 账号操作}"><local:AppIcon Kind="ellipsis" Width="14" Height="14"/></Button></Grid><TextBlock Grid.Column="1" Text="{Binding FocusWindow.Percent,TargetNullValue=—,FallbackValue=—}" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" Margin="5,0,0,0"/></Grid>
      <ProgressBar Grid.Row="1" Value="{Binding FocusWindow.Value,Mode=OneWay}" Foreground="{Binding FocusWindow.Color}" Height="4"/>
@@ -126,7 +126,26 @@
     </Border>
    </StackPanel>
    <Grid Grid.Row="3">
-    <ScrollViewer x:Name="CompactPanel" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" CanContentScroll="False"><ItemsControl x:Name="AccountList" HorizontalAlignment="Stretch" VerticalAlignment="Top" ItemTemplate="{StaticResource CompactAccount}"><ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel></ItemsControl></ScrollViewer>
+    <ScrollViewer x:Name="CompactPanel" Margin="0,0,-9,0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" CanContentScroll="False">
+     <ItemsControl x:Name="AccountList" HorizontalAlignment="Stretch" VerticalAlignment="Top" ItemTemplate="{StaticResource CompactAccount}">
+      <ItemsControl.ItemsPanel>
+       <ItemsPanelTemplate>
+        <WrapPanel ItemHeight="{x:Static core:CompactLayout.Cell}">
+         <WrapPanel.Style>
+          <Style TargetType="WrapPanel">
+           <Setter Property="ItemWidth" Value="{x:Static core:CompactLayout.Cell}"/>
+           <Style.Triggers>
+            <DataTrigger Binding="{Binding Items.Count,RelativeSource={RelativeSource AncestorType=ItemsControl}}" Value="1">
+             <Setter Property="ItemWidth" Value="{x:Static core:CompactLayout.DefaultGridWidth}"/>
+            </DataTrigger>
+           </Style.Triggers>
+          </Style>
+         </WrapPanel.Style>
+        </WrapPanel>
+       </ItemsPanelTemplate>
+      </ItemsControl.ItemsPanel>
+     </ItemsControl>
+    </ScrollViewer>
     <Grid x:Name="NormalPanel" Visibility="Collapsed" Margin="3,0" SizeChanged="ResizeFocusCard"><Grid.ColumnDefinitions><ColumnDefinition Width="170"/><ColumnDefinition Width="12"/><ColumnDefinition/></Grid.ColumnDefinitions>
      <ContentControl x:Name="FocusAccount" VerticalAlignment="Top" Height="216">
       <ContentControl.ContentTemplate><DataTemplate>
@@ -153,7 +172,7 @@
        </Border>
       </DataTemplate></ContentControl.ContentTemplate>
      </ContentControl>
-     <ScrollViewer x:Name="OtherAccountsScroll" Grid.Column="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" CanContentScroll="False"><ItemsControl x:Name="OtherAccountList" VerticalAlignment="Top" ItemTemplate="{StaticResource BarAccount}" SizeChanged="ResizeFocusCard"/></ScrollViewer>
+     <ScrollViewer x:Name="OtherAccountsScroll" Grid.Column="2" Margin="0,0,-7,0" VerticalScrollBarVisibility="Visible" HorizontalScrollBarVisibility="Disabled" CanContentScroll="False"><ItemsControl x:Name="OtherAccountList" VerticalAlignment="Top" ItemTemplate="{StaticResource BarAccount}" SizeChanged="ResizeFocusCard"/></ScrollViewer>
     </Grid>
    </Grid>
   </Grid>

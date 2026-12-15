@@ -120,7 +120,7 @@ internal static class InteractionSmoke
             var group = groups.Single(group => group.Sources.Contains(current));
             Check(!group.HasError && group.HasMetric, "healthy alternate sources retain usable quota");
             var summary = (TextBlock)main.FindName("Summary");
-            Check(summary.Text.Contains("sources need attention") && summary.ToolTip?.ToString()?.Contains(L.T("检查网络后刷新")) == true, "summary includes failed sources behind healthy quota");
+            Check(summary.Text.Contains("2 source issues") && summary.ToolTip?.ToString()?.Contains(L.T("检查网络后刷新")) == true, "summary includes failed sources behind healthy quota");
             Exception? failure = null;
             _ = main.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () =>
             {
@@ -183,7 +183,7 @@ internal static class InteractionSmoke
         }
     }
 
-    private static async Task CheckNormalLayout(MainWindow main)
+    internal static async Task CheckNormalLayout(MainWindow main)
     {
         var preferences = (WidgetSettings)typeof(MainWindow).GetField("settings", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(main)!;
         var accounts = (ObservableCollection<AccountViewModel>)typeof(MainWindow).GetField("accounts", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(main)!;
@@ -210,6 +210,11 @@ internal static class InteractionSmoke
                 var panel = (Grid)main.FindName("NormalPanel");
                 var panelBounds = panel.TransformToAncestor(main).TransformBounds(new Rect(0, 0, panel.ActualWidth, panel.ActualHeight));
                 Check(ringBounds.Top >= panelBounds.Top && ringBounds.Bottom <= panelBounds.Bottom + 1, "current ring remains fully visible");
+                var rightmost = total == 1 ? (FrameworkElement)focus : others;
+                var summary = main.BudgetSummary;
+                Check(Math.Abs(summary.TranslatePoint(new Point(), main).X - focus.TranslatePoint(new Point(), main).X) < 1 &&
+                    Math.Abs(summary.TranslatePoint(new Point(summary.ActualWidth, 0), main).X - rightmost.TranslatePoint(new Point(rightmost.ActualWidth, 0), main).X) < 1,
+                    "summary aligns with both edges of the normal account layout");
                 if (total == 4) Check(Math.Abs(focus.ActualHeight - others.ActualHeight) <= 1, "current panel matches the height of the three account rows");
                 if (total == 12)
                 {

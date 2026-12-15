@@ -52,9 +52,9 @@ internal static class ProductScreenshotSmoke
     private static async Task CaptureProducts(MainWindow main, string output, string suffix)
     {
         var settings = (WidgetSettings)Field("settings").GetValue(main)!;
-        settings.Compact = true; settings.Width = 400; settings.Height = 464;
+        settings.Compact = true; settings.Width = CompactLayout.DefaultWidth; settings.Height = 464;
         Method("SetSimplifiedMode").Invoke(main, [false]);
-        main.Width = 400; main.Height = 464;
+        main.Width = settings.Width; main.Height = settings.Height;
         Method("ApplySettings").Invoke(main, null);
         await Settle(main);
         Check(main.CompactPanel.ScrollableHeight == 0 && Descendants<QuotaMeter>(main.BudgetSummary).Single()

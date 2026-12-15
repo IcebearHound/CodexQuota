@@ -66,7 +66,8 @@ public sealed class AccountStore
         if (settings.TaskbarVersion < 1) { settings.TaskbarWidgetEnabled = true; settings.TaskbarVersion = 1; }
         settings.TaskbarOffset = double.IsFinite(settings.TaskbarOffset) ? Math.Clamp(settings.TaskbarOffset, 0, 10000) : 8;
         if (!new[] { 1, 5, 15, 30 }.Contains(settings.RefreshMinutes)) settings.RefreshMinutes = 5;
-        settings.Width = double.IsFinite(settings.Width) ? Math.Clamp(settings.Width, 340, 900) : 400;
+        settings.Width = double.IsFinite(settings.Width) ? Math.Clamp(settings.Width, 340, 900) : CompactLayout.DefaultWidth;
+        if (settings.Compact && settings.Width == 400) settings.Width = CompactLayout.DefaultWidth;
         settings.Height = double.IsFinite(settings.Height) ? Math.Clamp(settings.Height, 260, 1400) : 442;
         if (settings.Left is { } l && (!double.IsFinite(l) || Math.Abs(l) > 1_000_000)) settings.Left = null;
         if (settings.Top is { } t && (!double.IsFinite(t) || Math.Abs(t) > 1_000_000)) settings.Top = null;
