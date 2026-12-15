@@ -47,7 +47,7 @@
  </Window.Resources>
  <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="16" Background="{DynamicResource Background}">
   <Grid Background="Transparent">
-  <Grid x:Name="FullLayout" Margin="10,4,10,10"><Grid.RowDefinitions><RowDefinition Height="35"/><RowDefinition Height="35"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+  <Grid x:Name="FullLayout" Margin="10,4,10,10"><Grid.RowDefinitions><RowDefinition Height="35"/><RowDefinition Height="31"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
    <DockPanel Background="Transparent" MouseLeftButtonDown="TitleDrag">
     <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center"><Button x:Name="SettingsButton" Click="SettingsClick" Style="{StaticResource IconButton}" Width="28" Height="28" ToolTip="{local:Loc 设置}"><local:AppIcon Kind="settings-2" Width="14" Height="14"/></Button><Button  Click="MinimizeWindow" Style="{StaticResource IconButton}" Width="28" Height="28" ToolTip="{local:Loc 收起到托盘}"><local:AppIcon Kind="minus" Width="14" Height="14"/></Button><Button  Click="CloseWindow" Style="{StaticResource IconButton}" Width="28" Height="28" ToolTip="{local:Loc 关闭窗口}"><local:AppIcon Kind="x" Width="14" Height="14"/></Button></StackPanel>
     <Grid HorizontalAlignment="Left" VerticalAlignment="Center">
@@ -78,7 +78,7 @@
     </StackPanel>
    </Grid>
    <StackPanel Grid.Row="2">
-    <ContentPresenter x:Name="BudgetSummary" ContentTemplate="{StaticResource QuotaBudgetSummary}" Margin="6,1,6,6"/>
+    <ContentPresenter x:Name="BudgetSummary" ContentTemplate="{StaticResource QuotaBudgetSummary}" Margin="6,0,6,4"/>
     <Border x:Name="NoticeBorder" Background="{DynamicResource ButtonFill}" CornerRadius="8" Margin="4,0,4,6" Padding="3" Visibility="Collapsed">
      <Grid>
       <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="24"/></Grid.ColumnDefinitions>

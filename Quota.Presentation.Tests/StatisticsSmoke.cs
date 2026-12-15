@@ -91,6 +91,9 @@ internal static class StatisticsSmoke
         Check(window.BudgetPanel.IsVisible && window.BudgetPanel.DataContext is QuotaBudgetView
             { Coverage: "3/4 counted", Pace: "46%", Action: "Slow down" } budget && budget.Explanation.Contains("keep at least"),
             "live budget includes a reserve until the next reset and is independent of historical range");
+        Check(window.BudgetWindows.Items.OfType<QuotaBudgetView.WindowComparison>().ToArray() is
+            [{ Label: "5-hour", QuotaText: "78%", TimeText: "50%" }, { Label: "Weekly", QuotaText: "53%", TimeText: "50%" }],
+            "the suggested account compares both balances to the time left, independently of the trend picker");
         Check(window.AccountRows.Items.Count == 4 && window.ResetLedger.Items.Count >= 2 && window.AccountTrendTitle.Text.Contains("Weekly"),
             "account tab shows all demo subscriptions, weekly readings and original schedules");
         Check(window.AccountTrend.ToolTip == null && window.ResetLedger.Items.Cast<object>().Any(r => r.ToString()!.Contains("◆")), "early reset time appears next to its original deadline");
@@ -136,7 +139,13 @@ internal static class StatisticsSmoke
         L.Apply("en"); ThemeService.Apply("dark"); window.Week.IsChecked = true; window.ByModel.IsChecked = true;
         await Settle(host);
         Check(window.ConsumptionTab.Content as string == "Usage breakdown" && window.ConsumptionHint.Text.Contains("percentage points"), "breakdown localizes units and attribution");
-        if (output != null) ProductScreenshotSmoke.Capture(host, output, "statistics-consumption-en.png");
+        if (output != null)
+        {
+            ProductScreenshotSmoke.Capture(host, output, "statistics-consumption-en.png");
+            window.AccountsTab.IsChecked = true;
+            host.Width = host.MinWidth; await Settle(host);
+            ProductScreenshotSmoke.Capture(window.BudgetPanel, output, "budget-narrow.png");
+        }
         host.Close();
         Check(!File.Exists(Path.Combine(store.Root, "usage-hours.json")), "demo records never reach the real sampler");
 

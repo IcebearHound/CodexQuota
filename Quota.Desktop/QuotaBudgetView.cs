@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Quota.Core;
 
 namespace Quota.Desktop;
@@ -34,8 +35,11 @@ internal sealed class QuotaBudgetView(QuotaBudget budget, DateTimeOffset now)
         null => "—", > 0 and < 1 => "<1%", > 999 => ">999%", _ => $"{value:0}%"
     };
     private static string Window(int minutes) => minutes == 300 ? L.F("5 小时", "5-hour") : L.F("周", "weekly");
-    public string TotalLabel => L.F("实际剩余", "Left");
+    public string Balance => L.F("剩余 {0}", "{0} left", Remaining);
     public string PaceLabel => L.F("总额度节奏", "Quota pace");
+    public string Benchmark => L.F("均速 100%", "100% · Even pace");
+    public bool HasPace => budget.Pace.HasValue;
+    public double PaceValue => budget.Pace ?? 0;
     public string Remaining => Percent(budget.Remaining);
     public string Pace => Percent(budget.Pace);
     public string Coverage => budget.Included == budget.Total ? "" :
@@ -58,8 +62,24 @@ internal sealed class QuotaBudgetView(QuotaBudget budget, DateTimeOffset now)
     public string Priority => budget.FirstChoice is { } first ? L.F("先用「{0}」", "Use {0} first", first.Name)
         : budget.Included == 0 ? L.F("请刷新额度", "Refresh quota") : L.F("可用额度已耗尽", "No quota left");
     public string Countdown => budget.NextReset is { } next
-        ? L.F("距下次重置 {0}", "Next reset in {0}", WindowViewModel.CompactCountdown(next.At - now))
-        : L.F("重置时间未定", "Reset time unknown");
+        ? L.F("{0} 后重置", "Reset in {0}", WindowViewModel.CompactCountdown(next.At - now))
+        : L.F("重置时间未定", "Reset unknown");
+    public bool HasChoice => budget.FirstChoice is not null;
+    public string? ChoiceName => budget.FirstChoice is { } first ? L.F("推荐账号 · {0}", "Suggested · {0}", first.Name) : null;
+    public string QuotaLegend => L.F("剩余额度", "Quota left");
+    public string TimeLegend => L.F("剩余时间", "Time left");
+    public IEnumerable<WindowComparison> Comparisons => budget.FirstChoice?.Windows.OrderBy(w => w.Minutes)
+        .Select(w => new WindowComparison(w)) ?? [];
+
+    internal sealed class WindowComparison(WindowBudget window)
+    {
+        public string Label => window.Minutes == 300 ? L.F("5 小时", "5-hour") : L.F("每周", "Weekly");
+        public double Remaining => window.Remaining;
+        public double Time => 100 * window.TimeLeft.TotalMinutes / window.Minutes;
+        public bool Behind => Remaining < Time;
+        public string QuotaText => Percent(Remaining);
+        public string TimeText => Percent(Time);
+    }
     public string Guidance
     {
         get
@@ -81,12 +101,12 @@ internal sealed class QuotaBudgetView(QuotaBudget budget, DateTimeOffset now)
                     }
                 }
             }
-            lines.Add(L.F("节奏 = 剩余额度比例 ÷ 剩余时间比例。100% 表示按周期均匀使用。",
-                "Pace = quota left ÷ time left, both as percentages. 100% means an even pace."));
             return string.Join(Environment.NewLine, lines);
         }
     }
-    public string Explanation => Guidance + Environment.NewLine +
+    public string Explanation => (Guidance is { Length: > 0 } hint ? hint + Environment.NewLine : "") +
+        L.F("节奏 = 剩余额度比例 ÷ 剩余时间比例。中线为均速 100%，最右端为 200% 或更高。",
+            "Pace = quota left ÷ time left, both as percentages. The center marks 100% (even pace), the right end 200% or more.") + Environment.NewLine +
         L.F("每个账号的剩余和节奏各取 5 小时与周额度中的较低值，再按账号等权平均。",
             "Take the lower balance and the lower pace across each account’s limits, then average accounts equally.") +
         (budget.Included == budget.Total ? "" : Environment.NewLine +

@@ -29,9 +29,11 @@ Screenshots use demo data.
 
 ## Plan until the next reset
 
-On the main panel, **Quota pace** uses 100% as the benchmark for spending evenly over a cycle. With 30% left and 2.5 hours to go in a 5-hour window, the pace is 60%: slow down. With the same balance and only 1.5 hours to go, the pace rises to 100% while **Left** stays at 30%.
+On the main panel, the **Quota pace** dot tracks your budget against the center tick (100%, an even pace). Left means a tighter budget; right means more room. The right edge represents 200% or more. With 30% left and 2.5 hours to go in a 5-hour window, the pace is 60%. After an hour without spending, the dot moves to the center while the balance stays at 30%.
 
-Start with the suggested account. Among accounts at or above 100%, the panel favors the earliest reset. If all are behind, it suggests the highest pace. Hover or open **Usage statistics → Account quotas** to see which window resets next and how much to keep in windows that reset later. Suggestions do not switch accounts.
+In **Usage statistics → Account quotas**, compare the suggested account’s **quota left (bar) against time left (tick)** for each window. A bar that falls short of the tick indicates a tight budget. Below the chart, see which window resets next and how much to keep in windows that reset later.
+
+Among accounts at or above 100%, the panel favors the earliest reset. If all are behind, it suggests the highest pace. Suggestions do not switch accounts.
 
 Each window’s pace is the percentage of quota left divided by the percentage of time left. For each account, the panel takes the lower pace and lower balance across the 5-hour and weekly windows, then averages accounts equally, regardless of plan price. Duplicate sign-ins for the same workspace count once. Exhausted accounts count as zero. API credits, cached or failed readings and expired windows awaiting refresh are excluded. Partial coverage appears as a count, such as “3/4 counted”.
 

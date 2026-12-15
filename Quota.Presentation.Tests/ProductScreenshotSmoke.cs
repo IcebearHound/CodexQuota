@@ -56,7 +56,11 @@ internal static class ProductScreenshotSmoke
         Method("SetSimplifiedMode").Invoke(main, [false]);
         main.Width = 400; main.Height = 464;
         Method("ApplySettings").Invoke(main, null);
-        await Settle(main); Capture(main, output, "main" + suffix + ".png");
+        await Settle(main);
+        Check(main.CompactPanel.ScrollableHeight == 0 && Descendants<QuotaMeter>(main.BudgetSummary).Single()
+            is { IsVisible: true, IsPace: true, Value: >= 46 and < 47, Reference: 100 },
+            "the pace meter and all four cards fit at the default size");
+        Capture(main, output, "main" + suffix + ".png");
         Method("SetSimplifiedLayout").Invoke(main, ["ring"]);
         ((Button)main.FindName("SimplifiedModeButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         await Settle(main); Capture(main, output, "compact-ring" + suffix + ".png");
