@@ -61,10 +61,12 @@ internal static class ProductScreenshotSmoke
             is { IsVisible: true, IsPace: true, Value: >= 46 and < 47, Reference: 100 },
             "the pace meter and all four cards fit at the default size");
         var summary = (QuotaBudgetView)main.BudgetSummary.Content;
-        Check(Descendants<TextBlock>(main.BudgetSummary).Where(t => t.IsVisible).Select(t => t.Text)
-            .ToHashSet().SetEquals([summary.Action, summary.PaceCaption, summary.Countdown]) &&
+        Check(Descendants<Border>(main.BudgetSummary).Single(b => b.Name == "BudgetCard").CornerRadius.TopLeft == 12 &&
+            summary.PriorityName == (L.IsEnglish ? "Daily work" : "日常工作") &&
+            Descendants<TextBlock>(main.BudgetSummary).Where(t => t.IsVisible).Select(t => t.Text)
+            .ToHashSet().SetEquals([summary.PriorityLabel, summary.PriorityName, summary.Action, summary.PaceCaption, summary.Countdown]) &&
             main.BudgetSummary.ToolTip is string hint && hint.Contains(summary.Balance) && hint.Contains(summary.Priority),
-            "the panel shows one pace reading with its action and deadline, keeping details on hover");
+            "the summary card names the first choice alongside the action, pace and deadline, with balance on hover");
         Capture(main, output, "main" + suffix + ".png");
         Method("SetSimplifiedLayout").Invoke(main, ["ring"]);
         ((Button)main.FindName("SimplifiedModeButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

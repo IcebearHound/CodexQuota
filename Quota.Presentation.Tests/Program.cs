@@ -492,10 +492,15 @@ var cases = new (string Name, Action Verify)[]
         {
             var budget = QuotaBudgetView.Create(groups, now, 5);
             Check(budget is { Coverage: "计入 2/3", Remaining: "30%", Pace: "75%", Action: "放慢使用" });
-            Check(budget.Priority.Contains("工作区 1") && !budget.Explanation.Contains("private@"));
-            Check(QuotaBudgetView.Create(groups, now.AddMinutes(20), 5) is { Pace: "—", Remaining: "—" });
+            Check(budget.HasChoice && budget.PriorityName.Contains("工作区 1") && budget.AccessibleName.Contains(budget.PriorityName)
+                && !budget.Explanation.Contains("private@"));
+            Check(QuotaBudgetView.Create(groups, now.AddMinutes(20), 5) is { Pace: "—", Remaining: "—", HasChoice: false, PriorityName: "请刷新额度" });
             L.Apply("en");
             Check(QuotaBudgetView.Create(groups, now.AddMinutes(20), 30) is { Action: "On track", Pace: "90%" });
+            primary.Snapshot!.Buckets[0].Windows[0].UsedPercent = 100;
+            Check(QuotaBudgetView.Create(groups, now, 5).PriorityName.Contains("workspace 2"));
+            second.Snapshot!.Buckets[0].Windows[0].UsedPercent = 100;
+            Check(QuotaBudgetView.Create(groups, now, 5) is { HasChoice: false, PriorityName: "No quota left", Action: "Wait for reset" });
         }
         finally { foreach (var group in groups) group.Dispose(); L.Apply("zh-CN"); }
     }),

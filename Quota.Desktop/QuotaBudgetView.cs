@@ -41,7 +41,7 @@ internal sealed class QuotaBudgetView(QuotaBudget budget, DateTimeOffset now)
         ? Priority + Environment.NewLine + Balance + Environment.NewLine +
           L.F("中线为均速 100%。点击查看账号额度。", "The center marks an even pace (100%). Click for account quotas.")
         : L.F("暂无有效读数，请刷新额度。", "No live readings. Refresh quota to try again.");
-    public string AccessibleName => L.F("查看账号额度：{0}，{1}，{2}", "View account quotas: {0}, {1}, {2}", Action, PaceCaption, Countdown);
+    public string AccessibleName => L.F("查看账号额度：{0}，{1}，{2}，{3}", "View account quotas: {0}, {1}, {2}, {3}", Priority, Action, PaceCaption, Countdown);
     public bool HasPace => budget.Pace.HasValue;
     public double PaceValue => budget.Pace ?? 0;
     public string Remaining => Percent(budget.Remaining);
@@ -65,6 +65,8 @@ internal sealed class QuotaBudgetView(QuotaBudget budget, DateTimeOffset now)
     };
     public string Priority => budget.FirstChoice is { } first ? L.F("先用「{0}」", "Use {0} first", first.Name)
         : budget.Included == 0 ? L.F("请刷新额度", "Refresh quota") : L.F("可用额度已耗尽", "No quota left");
+    public string PriorityLabel => L.F("优先使用", "Use first");
+    public string PriorityName => budget.FirstChoice?.Name ?? Priority;
     public string Countdown => budget.NextReset is { } next
         ? L.F("{0} 后重置", "Reset in {0}", WindowViewModel.CompactCountdown(next.At - now))
         : HasPace ? L.F("重置时间未定", "Reset unknown") : "";
