@@ -43,6 +43,8 @@ public partial class MainWindow : Window
     public MainWindow(bool demo, bool background = false)
     {
         InitializeComponent(); this.demo = demo;
+        MainTitleButton.ContextMenu = new HeartMenu(this);
+        CompactTitleButton.ContextMenu = new HeartMenu(this);
         SourceInitialized += (_, _) =>
         {
             var source = HwndSource.FromHwnd(new WindowInteropHelper(this).Handle);
@@ -159,7 +161,7 @@ public partial class MainWindow : Window
     private void ApplySettings()
     {
         WindowViewModel.AlertThreshold = settings.LowQuotaThreshold;
-        ThemeService.ApplyAppearance(settings.Theme, settings.Palette, settings.Material);
+        ThemeService.ApplyAppearance(settings.Theme, ActivePalette, settings.Material);
         foreach (var a in accounts) { a.Privacy = settings.Privacy; a.Compact = settings.Compact; }
         statisticsDashboard?.RefreshAccountPage();
         foreach (var group in visibleAccounts) group.ShowUsed = settings.ShowUsed;

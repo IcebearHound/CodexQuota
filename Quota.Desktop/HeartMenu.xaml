@@ -1,0 +1,43 @@
+<ContextMenu x:Class="Quota.Desktop.HeartMenu"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="clr-namespace:Quota.Desktop"
+    Style="{StaticResource {x:Type ContextMenu}}" AutomationProperties.Name="{local:Loc 爱心菜单}" Opened="MenuOpened">
+ <MenuItem Padding="0" IsHitTestVisible="False" Focusable="False" Cursor="Arrow">
+  <MenuItem.Header>
+   <Border Padding="14,13" CornerRadius="6" Margin="1,1,1,4" Background="#1BF94B88">
+    <DockPanel>
+     <Image x:Name="Mark" Source="{StaticResource HeartMark}" Width="36" Height="36" Margin="0,0,12,0" RenderTransformOrigin="0.5,0.5">
+      <Image.RenderTransform><ScaleTransform/></Image.RenderTransform>
+     </Image>
+     <StackPanel VerticalAlignment="Center">
+      <TextBlock Text="{local:Loc 送你一颗心}" FontSize="14" FontWeight="SemiBold"/>
+      <TextBlock x:Name="Wish" Margin="0,4,0,0" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource Muted}"
+                 AutomationProperties.LiveSetting="Polite"/>
+     </StackPanel>
+    </DockPanel>
+   </Border>
+  </MenuItem.Header>
+ </MenuItem>
+ <MenuItem x:Name="ThemeChoice" Click="ToggleTheme" AutomationProperties.Name="{Binding Text,ElementName=ThemeLabel}">
+  <MenuItem.Header>
+   <DockPanel>
+    <local:AppIcon Kind="palette" Width="16" Height="16" Margin="0,0,10,0"/>
+    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="24,0,0,0">
+     <Ellipse Width="10" Height="10" Fill="#FFB2C8"/>
+     <Ellipse Width="10" Height="10" Fill="#DD346E" Margin="3,0"/>
+     <Ellipse Width="10" Height="10" Fill="#6E2947"/>
+    </StackPanel>
+    <TextBlock x:Name="ThemeLabel"/>
+   </DockPanel>
+  </MenuItem.Header>
+ </MenuItem>
+ <MenuItem x:Name="NextWish" Click="DrawWish" StaysOpenOnClick="True" AutomationProperties.Name="{local:Loc 再抽一句}">
+  <MenuItem.Header>
+   <StackPanel Orientation="Horizontal">
+    <local:AppIcon Kind="refresh-cw" Width="16" Height="16" Margin="0,0,10,0"/>
+    <TextBlock Text="{local:Loc 再抽一句}"/>
+   </StackPanel>
+  </MenuItem.Header>
+ </MenuItem>
+</ContextMenu>

@@ -35,6 +35,7 @@ public partial class TaskbarFlyout : Window
         this.strip = strip;
         this.main = main;
         InitializeComponent();
+        FlyoutTitleButton.ContextMenu = new HeartMenu(main);
         Left = -10000;
         Top = -10000;
         displayedAccounts = new(accounts) { Filter = item => item is AccountGroupViewModel group && (!group.IsApi || main.ShowApiInFlyout) };

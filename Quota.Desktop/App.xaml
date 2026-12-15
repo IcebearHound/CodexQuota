@@ -2,6 +2,22 @@
  <Application.Resources>
   <FontFamily x:Key="MenuFont">Microsoft YaHei UI, Segoe UI</FontFamily>
   <FontFamily x:Key="PanelFont">Segoe UI, Microsoft YaHei UI</FontFamily>
+  <DrawingImage x:Key="HeartMark">
+   <DrawingImage.Drawing>
+    <DrawingGroup>
+     <GeometryDrawing Geometry="M16,29 C13,26 1,19 1,10 A8.3,8.3 0 0 1 16,5.5 A8.3,8.3 0 0 1 31,10 C31,19 19,26 16,29 Z">
+      <GeometryDrawing.Brush>
+       <LinearGradientBrush StartPoint="0.25,0" EndPoint="0.7,1">
+        <GradientStop Color="#FF789B" Offset="0"/><GradientStop Color="#DE2067" Offset="1"/>
+       </LinearGradientBrush>
+      </GeometryDrawing.Brush>
+     </GeometryDrawing>
+     <GeometryDrawing Geometry="M5,14 H11 L14,9 L17,19 L20,14 H27">
+      <GeometryDrawing.Pen><Pen Brush="White" Thickness="2.1" StartLineCap="Round" EndLineCap="Round" LineJoin="Round"/></GeometryDrawing.Pen>
+     </GeometryDrawing>
+    </DrawingGroup>
+   </DrawingImage.Drawing>
+  </DrawingImage>
   <SolidColorBrush x:Key="MenuSurface" Color="#192329"/><SolidColorBrush x:Key="HoverFill" Color="#29483D"/>
   <SolidColorBrush x:Key="Background" Color="#10171C"/><SolidColorBrush x:Key="Surface" Color="#192329"/><SolidColorBrush x:Key="BorderBrush" Color="#2B383F"/>
   <SolidColorBrush x:Key="Text" Color="#F0F5F4"/><SolidColorBrush x:Key="Muted" Color="#93A6AD"/><SolidColorBrush x:Key="Accent" Color="#84E1BF"/>

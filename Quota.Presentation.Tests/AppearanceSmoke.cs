@@ -17,6 +17,61 @@ using Quota.Desktop;
 internal static class AppearanceSmoke
 {
     private const int MinGlassColorChange = 40;
+    internal static async Task CheckHeart(MainWindow main, AccountStore store, string[] args)
+    {
+        var settings = main.GuideSettings;
+        var preview = Array.IndexOf(args, "--preview-dir");
+        var output = preview >= 0 ? args[preview + 1] : null;
+        if (output != null) Directory.CreateDirectory(output);
+        Check(!settings.HeartTheme && ThemeService.Palettes.Length == 5, "heart theme starts hidden");
+        settings.Palette = "ocean";
+        foreach (var (theme, language) in new[] { ("light", "zh-CN"), ("dark", "en") })
+        {
+            settings.Theme = theme;
+            main.SetGuideLanguage(language);
+            var accounts = (ObservableCollection<AccountViewModel>)Field("accounts").GetValue(main)!;
+            var names = L.IsEnglish ? new[] { "Daily work", "Personal", "Backup", "Research" } : new[] { "日常工作", "个人项目", "备用账号", "研究任务" };
+            for (var i = 0; i < accounts.Count; i++) accounts[i].Rename(names[i]);
+            await Settle();
+            var oldAccent = ThemeService.AccentColor;
+            var menu = (HeartMenu)main.MainTitleButton.ContextMenu;
+            menu.PlacementTarget = main.MainTitleButton;
+            menu.IsOpen = true; await Settle();
+            var first = menu.Wish.Text;
+            menu.NextWish.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent)); await Settle();
+            Check(first != menu.Wish.Text && menu.IsOpen && !settings.HeartTheme, "another wish leaves the palette untouched");
+            if (output != null) ProductScreenshotSmoke.Capture(menu, output, $"heart-menu-{theme}.png");
+            menu.ThemeChoice.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent)); menu.IsOpen = false; await Settle();
+            var saved = store.LoadSettings();
+            Check(saved.HeartTheme && saved.Palette == "ocean" && saved.Theme == theme && ThemeService.AccentColor != oldAccent &&
+                Descendants<BrandIcon>(main.MainTitleButton).Single().Source is DrawingImage, "heart theme changes the mark and preserves previous settings");
+            var surface = ((SolidColorBrush)main.FindResource("Surface")).Color;
+            foreach (var resource in new[] { "Text", "Muted", "Accent" })
+                Check(ContrastColors.Contrast(Rgb(surface), Rgb(((SolidColorBrush)main.FindResource(resource)).Color)) >= 4.5, $"readable heart {resource}");
+            if (output != null) ProductScreenshotSmoke.Capture(main, output, $"heart-{theme}.png");
+            main.SetSimplifiedMode(true); await Settle();
+            var compact = (HeartMenu)main.CompactTitleButton.ContextMenu;
+            compact.PlacementTarget = main.CompactTitleButton;
+            compact.IsOpen = true; await Settle();
+            compact.ThemeChoice.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent)); compact.IsOpen = false;
+            main.SetSimplifiedMode(false); await Settle();
+            Check(!store.LoadSettings().HeartTheme && ThemeService.AccentColor == oldAccent &&
+                Descendants<BrandIcon>(main.MainTitleButton).Single().Source == BrandIcon.Mark, "compact title restores original palette and logo");
+        }
+        main.HeartTheme = true;
+        Method("SettingsClick").Invoke(main, [main, new RoutedEventArgs()]);
+        await Settle();
+        var dialog = (Window)Field("settingsWindow").GetValue(main)!;
+        var choices = Descendants<RadioButton>(dialog).Where(button => button.GroupName == "palette-presets").ToArray();
+        Check(choices.Single(choice => choice.IsChecked == true).Tag is "heart", "appearance reflects the secret theme");
+        choices.Single(choice => choice.Tag is "mint").IsChecked = true;
+        await Settle();
+        Check(store.LoadSettings() is { HeartTheme: false, Palette: "mint" } &&
+            Descendants<RadioButton>(dialog).Count(button => button.GroupName == "palette-presets") == 5, "regular palettes hide the secret again");
+        dialog.Close();
+        Console.WriteLine("PASS hidden bilingual heart menu, wishes, light and dark themes, persistence and restoration");
+    }
+
     public static async Task Run(MainWindow main, string[] args)
     {
         var settings = (WidgetSettings)Field("settings").GetValue(main)!;

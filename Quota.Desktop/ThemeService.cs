@@ -9,6 +9,8 @@ internal static class ThemeService
 {
     internal sealed record PalettePreset(string Key, string Name, string LightAccent, string DarkAccent,
         string LightBackground, string DarkBackground, string DarkSurface, string LightText, string LightMuted, string DarkMuted);
+    internal static readonly PalettePreset Heart = new("heart", "心动", "#BC2462", "#FF94BC",
+        "#FFF0F4", "#23131D", "#3B202F", "#42162A", "#805369", "#E2B6CA");
     internal static readonly PalettePreset[] Palettes =
     [
         new("monochrome", "黑白", "#24262B", "#F0F1F3", "#F3F4F6", "#141518", "#202126", "#191B1F", "#555A64", "#B8BDC7"),
@@ -34,7 +36,7 @@ internal static class ThemeService
     public static void ApplyAppearance(string preference, string palette, string material)
     {
         var light = preference == "light" || preference == "system" && SystemIsLight();
-        var preset = Array.Find(Palettes, candidate => candidate.Key == palette) ?? Palettes[0];
+        var preset = palette == Heart.Key ? Heart : Array.Find(Palettes, candidate => candidate.Key == palette) ?? Palettes[0];
         var glass = material == "glass" && !SystemParameters.HighContrast && OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22621);
         var key = $"{light}/{preset.Key}/{glass}";
         if (key == applied) return;
@@ -70,6 +72,7 @@ internal static class ThemeService
             ["SidebarFill"] = Mix(background, surface, light ? 0.62 : 0.31)
         };
         var resources = System.Windows.Application.Current.Resources;
+        resources["WordmarkSource"] = preset == Heart ? resources["HeartMark"] : BrandIcon.Mark;
         foreach (var pair in colors) resources[pair.Key] = Brush(pair.Value);
         resources["MenuSurface"] = OpaqueSurface;
         resources["FlyoutCardSurface"] = OpaqueSurface;

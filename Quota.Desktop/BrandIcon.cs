@@ -8,7 +8,7 @@ namespace Quota.Desktop;
 
 public sealed class BrandIcon : Image
 {
-    private static readonly BitmapSource Mark = LoadMark();
+    internal static readonly BitmapSource Mark = LoadMark();
 
     public BrandIcon()
     {
@@ -17,7 +17,7 @@ public sealed class BrandIcon : Image
         IsHitTestVisible = false;
         VerticalAlignment = VerticalAlignment.Center;
         Stretch = Stretch.Uniform;
-        Source = Mark;
+        SetResourceReference(SourceProperty, "WordmarkSource");
         RenderOptions.SetBitmapScalingMode(this, BitmapScalingMode.Fant);
     }
 

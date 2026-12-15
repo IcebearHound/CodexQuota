@@ -120,6 +120,7 @@ public sealed class WidgetSettings
     public int LayoutVersion { get; set; }
     public string Theme { get; set; } = "system";
     public string Palette { get; set; } = "monochrome";
+    public bool HeartTheme { get; set; }
     public string Material { get; set; } = "solid";
     public bool AutoCheckUpdates { get; set; } = true;
     public DateTimeOffset? LastUpdateCheckUtc { get; set; }
