@@ -13,32 +13,11 @@
   <Style x:Key="PanelCaption" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
    <Setter Property="FontSize" Value="11"/><Setter Property="Foreground" Value="{DynamicResource Muted}"/>
   </Style>
-  <DataTemplate x:Key="QuotaBudgetSummary">
-   <StackPanel Background="Transparent" ToolTipService.ShowDuration="30000">
-    <StackPanel.ToolTip>
-     <ToolTip><TextBlock Text="{Binding Explanation}" TextWrapping="Wrap" MaxWidth="300" FontSize="12"/></ToolTip>
-    </StackPanel.ToolTip>
-    <Grid>
-     <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
-     <WrapPanel VerticalAlignment="Center">
-      <TextBlock Text="{Binding PaceLabel}" VerticalAlignment="Center" FontSize="12"/>
-      <TextBlock Text="{Binding Pace}" Margin="5,0,0,0" FontSize="15" FontWeight="SemiBold" Foreground="{Binding Color}"/>
-     </WrapPanel>
-     <TextBlock Grid.Column="1" Text="{Binding Benchmark}" Style="{StaticResource PanelCaption}" Margin="3,0" VerticalAlignment="Center"
-                Visibility="{Binding HasPace,Converter={StaticResource Visible}}"/>
-     <TextBlock Grid.Column="2" Text="{Binding Action}" FontWeight="SemiBold" FontSize="12" TextAlignment="Right" TextWrapping="Wrap" VerticalAlignment="Center" Foreground="{Binding Color}"/>
-    </Grid>
-    <local:QuotaMeter Height="12" IsPace="True" Value="{Binding PaceValue}" Foreground="{Binding Color}"
-                      Background="{DynamicResource Track}" BorderBrush="{DynamicResource Muted}" Focusable="False"
-                      Visibility="{Binding HasPace,Converter={StaticResource Visible}}" AutomationProperties.Name="{Binding Explanation}"/>
-    <DockPanel Margin="0,1,0,0">
-     <TextBlock DockPanel.Dock="Right" Style="{StaticResource PanelCaption}" Text="{Binding Countdown}"/>
-     <TextBlock DockPanel.Dock="Right" Style="{StaticResource PanelCaption}" Text="{Binding Coverage}" Margin="0,0,10,0"/>
-     <TextBlock Text="{Binding Balance}" FontSize="11" FontWeight="SemiBold"/>
-     <Border Width="1" Background="{DynamicResource BorderBrush}" Margin="8,2"/>
-     <TextBlock Style="{StaticResource PanelCaption}" Text="{Binding Priority}" TextTrimming="CharacterEllipsis" Margin="0,0,5,0"/>
-    </DockPanel>
-   </StackPanel>
+  <DataTemplate x:Key="QuotaPaceHeading">
+   <WrapPanel VerticalAlignment="Center">
+    <TextBlock Text="{Binding Action}" FontWeight="SemiBold" FontSize="13" Foreground="{Binding Color}" Margin="0,0,10,0"/>
+    <TextBlock Text="{Binding PaceCaption}" FontSize="12" VerticalAlignment="Center"/>
+   </WrapPanel>
   </DataTemplate>
   <Style x:Key="HeaderRateBadge" TargetType="Border">
    <Setter Property="Margin" Value="4,0,0,0"/><Setter Property="Padding" Value="5,2"/><Setter Property="CornerRadius" Value="5"/>

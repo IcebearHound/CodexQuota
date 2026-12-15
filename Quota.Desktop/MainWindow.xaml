@@ -78,7 +78,22 @@
     </StackPanel>
    </Grid>
    <StackPanel Grid.Row="2">
-    <ContentPresenter x:Name="BudgetSummary" ContentTemplate="{StaticResource QuotaBudgetSummary}" Margin="6,0,6,4"/>
+    <Button x:Name="BudgetSummary" Click="BudgetClick" Style="{StaticResource NotificationOpenButton}" Padding="5,4" Margin="0,2,0,3"
+            ToolTip="{Binding Content.Hint,RelativeSource={RelativeSource Self}}" AutomationProperties.Name="{Binding Content.AccessibleName,RelativeSource={RelativeSource Self}}">
+     <Button.ContentTemplate>
+      <DataTemplate>
+       <StackPanel>
+        <DockPanel>
+         <TextBlock DockPanel.Dock="Right" Style="{StaticResource PanelCaption}" Text="{Binding Countdown}" VerticalAlignment="Center"/>
+         <ContentPresenter Content="{Binding}" ContentTemplate="{StaticResource QuotaPaceHeading}"/>
+        </DockPanel>
+        <local:QuotaMeter Height="12" Margin="0,3,0,0" IsPace="True" Value="{Binding PaceValue}" Foreground="{Binding Color}"
+                          Background="{DynamicResource Track}" BorderBrush="{DynamicResource Muted}" Focusable="False"
+                          Visibility="{Binding HasPace,Converter={StaticResource Visible}}"/>
+       </StackPanel>
+      </DataTemplate>
+     </Button.ContentTemplate>
+    </Button>
     <Border x:Name="NoticeBorder" Background="{DynamicResource ButtonFill}" CornerRadius="8" Margin="4,0,4,6" Padding="3" Visibility="Collapsed">
      <Grid>
       <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="24"/></Grid.ColumnDefinitions>

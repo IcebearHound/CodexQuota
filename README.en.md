@@ -29,9 +29,9 @@ Screenshots use demo data.
 
 ## Plan until the next reset
 
-On the main panel, the **Quota pace** dot tracks your budget against the center tick (100%, an even pace). Left means a tighter budget; right means more room. The right edge represents 200% or more. With 30% left and 2.5 hours to go in a 5-hour window, the pace is 60%. After an hour without spending, the dot moves to the center while the balance stays at 30%.
+Start with the recommendation and reset countdown on the main panel. On the **Quota pace** bar, the center tick marks an even pace (100%). A dot to the left means a tighter budget; to the right, more room. The right edge represents 200% or more.
 
-In **Usage statistics → Account quotas**, compare the suggested account’s **quota left (bar) against time left (tick)** for each window. A bar that falls short of the tick indicates a tight budget. Below the chart, see which window resets next and how much to keep in windows that reset later.
+**Hover** for the suggested account and remaining balance. **Click the bar** to open **Usage statistics → Account quotas**. For each window, compare quota left (bar) against time left (tick). A bar that falls short of the tick indicates a tight budget. Below the chart, see which window resets next and how much to keep in windows that reset later.
 
 Among accounts at or above 100%, the panel favors the earliest reset. If all are behind, it suggests the highest pace. Suggestions do not switch accounts.
 

@@ -86,7 +86,11 @@ internal static class StatisticsSmoke
         if (output != null) ProductScreenshotSmoke.Capture(host, output, "statistics-en.png");
         window.Today.IsChecked = true; cards[3].IsChecked = true;
         Check(window.HeatGrid.RowDefinitions.Count == 2 && window.TrendTitle.Text == "Weekly quota loss by hour", "today uses hourly trend and relevant heat row");
-        window.AccountsTab.IsChecked = true; window.Week.IsChecked = true; window.LongWindow.IsChecked = true;
+        main.BudgetSummary.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Settle(host);
+        Check(window.AccountsTab.IsChecked == true && window.BudgetPanel.IsVisible && window.Today.IsChecked == true,
+            "clicking the pace strip opens live account details and preserves the selected range");
+        window.Week.IsChecked = true; window.LongWindow.IsChecked = true;
         await Settle(host);
         Check(window.BudgetPanel.IsVisible && window.BudgetPanel.DataContext is QuotaBudgetView
             { Coverage: "3/4 counted", Pace: "46%", Action: "Slow down" } budget && budget.Explanation.Contains("keep at least"),

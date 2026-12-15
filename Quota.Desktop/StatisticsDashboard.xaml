@@ -86,12 +86,18 @@
   <StackPanel x:Name="AccountsPage" Visibility="Collapsed">
    <Border x:Name="BudgetPanel" Style="{StaticResource StatSurface}" Padding="16,10" Margin="0,0,0,10">
     <StackPanel>
-     <ContentPresenter Content="{Binding}" ContentTemplate="{StaticResource QuotaBudgetSummary}"/>
+     <DockPanel Background="Transparent">
+      <DockPanel.ToolTip>
+       <ToolTip><TextBlock Text="{Binding Explanation}" TextWrapping="Wrap" MaxWidth="300" FontSize="12"/></ToolTip>
+      </DockPanel.ToolTip>
+      <ContentPresenter DockPanel.Dock="Left" Content="{Binding}" ContentTemplate="{StaticResource QuotaPaceHeading}" VerticalAlignment="Center"/>
+      <TextBlock Text="{Binding Balance}" Style="{StaticResource PanelCaption}" TextAlignment="Right" TextWrapping="Wrap" Margin="8,0,0,0" VerticalAlignment="Center"/>
+     </DockPanel>
      <StackPanel Visibility="{Binding HasChoice,Converter={StaticResource Visible}}">
       <Border Height="1" Background="{DynamicResource BorderBrush}" Margin="0,9,0,6"/>
       <Grid Margin="0,0,0,3">
        <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="70"/><ColumnDefinition Width="66"/></Grid.ColumnDefinitions>
-       <TextBlock Text="{Binding ChoiceName}" FontSize="12" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding ChoiceName}"/>
+       <TextBlock Text="{Binding Priority}" FontSize="12" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Priority}"/>
        <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right">
         <Border Width="12" Height="5" Background="{DynamicResource DataTeal}" CornerRadius="3" Margin="0,0,5,0"/>
         <TextBlock Text="{Binding QuotaLegend}" Style="{StaticResource PanelCaption}"/>

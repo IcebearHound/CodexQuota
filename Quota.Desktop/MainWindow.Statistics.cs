@@ -18,6 +18,14 @@ public partial class MainWindow
     private bool statisticsSaveFailed;
 
     private void StatisticsClick(object sender, RoutedEventArgs e) => ShowStatistics();
+    private void BudgetClick(object sender, RoutedEventArgs e)
+    {
+        if (exiting) return;
+        ShowStatistics();
+        GetStatisticsDashboard().AccountsTab.IsChecked = true;
+        settingsScroll?.ScrollToTop();
+    }
+
     private void ShowStatistics()
     {
         if (!exiting) ShowSettingsPage(StatisticsPage);
