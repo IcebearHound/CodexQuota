@@ -76,6 +76,8 @@ Open the issue list from the main window, a status light or the taskbar menu. Re
 
 After connecting a backup account, enable **Switch accounts when quota runs out** under **Connect accounts** in the first-run guide or under **Settings → Accounts**. It is off by default. When a refresh confirms the active account's Codex quota is exhausted, Codex Quota rechecks the backup before switching. It leaves the account unchanged if no backup has quota, the desktop app cannot close normally, or Codex is running only in the CLI.
 
+If Codex keeps running after you close its window, quit it from the menu or system tray. The widget retries on later refreshes and warns only once for consecutive failures with the same cause on the same account. The warning clears when the switch succeeds or quota recovers.
+
 When Codex Quota restarts the desktop app, it reopens the most recently running chat. Standard automatic switching also looks for a recent chat interrupted by a quota error so you can continue manually.
 
 ### Start the weekly window after quota recovers
@@ -128,7 +130,8 @@ Choose **Restart now** to apply the groups before the destination opens. If you 
 Enable **Monitor API promotional credits** in the guide’s **API credits** chapter or under **Settings → Quota monitoring**. It is off by default. Choose **Connect API account** and sign in to OpenAI Platform. The app reads billing for the selected organization and returns to the quota panel automatically. Each organization appears once as `API · account name` and is never used for Codex account switching. No API key or payment details are needed. Sign-ins stay in local Microsoft Edge WebView2 profiles.
 
 - Read the promotional USD balance and next expiry date from [OpenAI Platform Billing overview](https://platform.openai.com/settings/organization/billing/overview). If the page shows only a date, the app doesn’t infer a time. If it doesn’t show a separate promotional balance, a mixed or wallet balance is not counted.
-- The verified balance appears as soon as the billing overview confirms the organization, without waiting for grant details. If billing sync fails, the status light turns red and the balance, allowance and expiry show a dash. Fresh readings return automatically when sync recovers.
+- The verified balance appears as soon as the billing overview confirms the organization, without waiting for grant details. On a timeout or temporary page load failure, the last verified balance for that organization stays visible with a “Cached” label and timestamp. The app retries once after about a minute, or sooner if the network or proxy changes.
+- The status light turns red on a sync failure. Cached readings never trigger quota alerts. A dash appears if there is no previous reading, sign-in is required or the organization does not match. The next successful sync restores the latest balance and expiry.
 - If you see **Cloudflare verification required**, open that API account’s **⋯ → Reconnect API sign-in** and complete verification in the window that opens. The app then checks the organization and reads the balance automatically.
 - Open the API account’s **⋯ → Full-cycle API allowance** to set the 100% mark (for example, US$100 for Pro100). The displayed balance still comes from billing, and a prorated first grant is not counted as spending.
 - Low-balance, exhaustion and new-grant alerts use the quota settings. Disable API expiry alerts separately under **Settings → Notifications**. A low-balance percentage requires a confirmed original grant amount. Disabling monitoring stops checks and alerts but keeps your connections.

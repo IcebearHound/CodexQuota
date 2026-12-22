@@ -14,7 +14,8 @@ public partial class MainWindow
 {
     private bool switching;
     private DateTimeOffset nextAutomaticRestart;
-    private string? automaticSwitchNotice;
+    private enum SwitchReason { Exhaustion, IdleWeek, Frenzy, AfterSwitch }
+    private (SwitchReason Reason, string? AccountId, string Detail)? automaticSwitchNotice;
     private Func<Func<CancellationToken, Task<string?>>?, Func<CancellationToken, Task>?, bool, CancellationToken, Task<CodexRestartOutcome>>
         restartCodex = CodexDesktopRestart.RestartWithSessionAsync;
     private Func<string, string, string, bool, CancellationToken, Task<SidebarGroupSyncResult>>
@@ -29,7 +30,7 @@ public partial class MainWindow
             settings.AutoSwitchOnExhaustion, enabled =>
             {
                 settings.AutoSwitchOnExhaustion = enabled;
-                nextAutomaticRestart = default;
+                ClearAutomaticSwitchNotice(SwitchReason.Exhaustion);
                 SaveSettings();
                 if (inGuide && settingsPage == "账号") QueueSettingsRender();
                 if (!inGuide) guideWindow?.RefreshAccountSwitchingOptions();
@@ -105,16 +106,13 @@ public partial class MainWindow
                         await SyncSidebarAfterCloseAsync(transfer, false, cancellationToken);
                 }, false, lifetime.Token);
 
-                if (outcome is CodexRestartOutcome.Unavailable or CodexRestartOutcome.StillRunning)
+                if (RestartBlockedMessage(outcome) is { } blocked)
                 {
-                    ReportAutomaticSwitchFailure(L.F("当前账号未更改。请关闭仅在命令行运行的 Codex，或从桌面端手动重启后再试。",
-                        "The account is unchanged. Close any CLI-only Codex session, or restart the desktop app and try again."));
+                    if (settings.AutoSwitchOnExhaustion) ReportAutomaticSwitchFailure(SwitchReason.Exhaustion, blocked);
                 }
                 else if (committed)
                 {
                     await RefreshAccountTrackedAsync(cli, current);
-                    if (automaticSwitchNotice is not null && Notice.Text == automaticSwitchNotice) NoticeBorder.Visibility = Visibility.Collapsed;
-                    automaticSwitchNotice = null;
                     var detail = outcome switch
                     {
                         CodexRestartOutcome.SwitchedWhileOffline => L.F("下次打开 Codex 时将使用新账号。", "The new account will be used the next time Codex opens."),
@@ -134,7 +132,7 @@ public partial class MainWindow
         catch (Exception error) when (error is CodexException or IOException or UnauthorizedAccessException or System.Text.Json.JsonException
             or System.ComponentModel.Win32Exception or System.Runtime.InteropServices.COMException or InvalidOperationException)
         {
-            ReportAutomaticSwitchFailure(committed
+            ReportAutomaticSwitchFailure(committed ? SwitchReason.AfterSwitch : SwitchReason.Exhaustion, committed
                 ? L.F("新账号已保存，但 Codex 未能重启。请从开始菜单启动 Codex，再打开原会话。", "The new account is saved, but Codex could not restart. Start Codex and reopen the previous chat.")
                 : L.F("当前账号未更改。请刷新额度或手动切换账号。", "The account is unchanged. Refresh quota or switch accounts manually."));
         }
@@ -144,11 +142,34 @@ public partial class MainWindow
     private static UsageSnapshot? FreshSnapshot(AccountViewModel? source)
         => source is { IsCached: false, HasError: false, IsRefreshing: false } ? source.Snapshot : null;
 
-    private void ReportAutomaticSwitchFailure(string detail)
+    private static string? RestartBlockedMessage(CodexRestartOutcome outcome) => outcome switch
+    {
+        CodexRestartOutcome.StillRunning => L.F("自动切换已暂缓。请从菜单或托盘退出 Codex，稍后会自动重试。",
+            "Switch deferred. Quit Codex from its menu or system tray. The app will retry automatically."),
+        CodexRestartOutcome.OtherSessionDetected => L.F("自动切换已暂缓。请检查是否还有命令行或后台 Codex 会话在运行。",
+            "Switch deferred. Check for a Codex session running in a terminal or in the background."),
+        CodexRestartOutcome.Unavailable => L.F("未找到 Codex 桌面端的启动入口，未切换账号。请检查开始菜单中的 Codex。",
+            "Account unchanged. The Codex desktop launch entry is missing. Check Codex in the Start menu."),
+        _ => null
+    };
+
+    private void ClearAutomaticSwitchNotice(SwitchReason? reason = null)
+    {
+        if (automaticSwitchNotice is not { } notice || reason is not null && notice.Reason != reason) return;
+        if (Notice.Text == notice.Detail) NoticeBorder.Visibility = Visibility.Collapsed;
+        if (attentionNotification is { IsVisible: true, NotificationKey: "quota/auto-switch-failed" } popup) popup.Dismiss();
+        automaticSwitchNotice = null;
+        nextAutomaticRestart = default;
+    }
+
+    private void ReportAutomaticSwitchFailure(SwitchReason reason, string detail)
     {
         nextAutomaticRestart = DateTimeOffset.UtcNow.AddMinutes(5);
-        if (exiting) return;
-        ShowNotice(automaticSwitchNotice = detail, includeInHistory: false, destination: NotificationDestination.Accounts);
+        var id = accounts.FirstOrDefault(source => source.Record.IsCurrent)?.Snapshot?.AccountId;
+        // Keep retrying, but don't reopen a dismissed warning or add another history entry.
+        if (exiting || automaticSwitchNotice == (reason, id, detail)) return;
+        automaticSwitchNotice = (reason, id, detail);
+        ShowNotice(detail, includeInHistory: false, destination: NotificationDestination.Accounts);
         ShowAttentionNotification("quota/auto-switch-failed", L.F("未完成自动切换", "Automatic switch incomplete"),
             detail, "arrow-right-left", CodexStatusViewModel.WarningColor, NotificationDestination.Accounts);
     }
@@ -193,6 +214,7 @@ public partial class MainWindow
                     var previousAccount = local?.Snapshot?.AccountId;
                     var verified = await new AccountSwitcher(store, service).SwitchAsync(cli!, target.Record, lifetime.Token);
                     accountChanged = true;
+                    ClearAutomaticSwitchNotice();
                     newIdentity = verified?.AccountId;
                     if (originalWatch is { } watch && SameWatch(watch) && newIdentity is not null
                         && frenzyProfiles.ContainsValue(newIdentity) && !watch.HasLanded(newIdentity))
@@ -274,6 +296,12 @@ public partial class MainWindow
                         if (outcome == CodexRestartOutcome.Unavailable)
                         {
                             message.Text = L.T("未找到可用的 Codex 注册启动入口，请从开始菜单启动 Codex。");
+                            return;
+                        }
+                        if (outcome == CodexRestartOutcome.OtherSessionDetected)
+                        {
+                            message.Text = L.F("新账号已保存。请退出后台或命令行中的 Codex，再启动桌面端。",
+                                "New account saved. Exit background or terminal Codex sessions, then start the desktop app.");
                             return;
                         }
                         if (outcome == CodexRestartOutcome.StillRunning)

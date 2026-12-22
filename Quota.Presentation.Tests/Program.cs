@@ -86,6 +86,28 @@ var cases = new (string Name, Action Verify)[]
         vm.SetSnapshot(Snapshot(DateTimeOffset.Now)); Check(!vm.HasError && vm.Status == "已同步");
         vm.ClearSnapshot(); vm.SetError("读取超时。保留上次额度，稍后可重试。", timedOut: true); Check(vm.Status == "同步超时");
     }),
+    ("API fallback shows only the matching organization's verified balance on transient failures", () =>
+    {
+        var source = new AccountViewModel(new() { ApiOrganizationId = "org-expected" });
+        using var group = new AccountGroupViewModel("api/org-expected", [source]);
+        source.SetError("timeout", timedOut: true);
+        Check(source.NoSnapshot && group.NoSnapshot && group.Status == "同步超时");
+        var grant = new ApiCreditReading(1, 100, null, null);
+        source.SetSnapshot(grant.ToSnapshot("org-other"), fromCache: true);
+        source.SetError("timeout", timedOut: true);
+        Check(group.NoSnapshot && source.NoSnapshot && source.ApiCacheLabel is null);
+        var verified = grant.ToSnapshot("org-expected");
+        source.SetSnapshot(verified, fromCache: true);
+        source.SetError("network", transient: true);
+        Check(group.FocusWindow?.Percent == "$1.00" && !group.HasLowQuota && group.Status.StartsWith("缓存 "));
+        Check(group.ApiStripCaption == group.Status && group.LabeledWidgetResetText == group.Status && source.HasTransientApiError);
+        source.SetError("wrong organization");
+        Check(group.NoSnapshot && !source.HasTransientApiError && group.Status == "需处理");
+        source.SetError("timeout", timedOut: true);
+        Check(group.NoSnapshot && source.Error == "wrong organization");
+        source.SetSnapshot(verified);
+        Check(group.HasLowQuota && !group.HasError && group.Status == "已同步");
+    }),
     ("current-account cache is unverified without claiming a sync failure", () =>
     {
         var vm = new AccountViewModel(new() { Id = "current", Name = "current" }); vm.SetSnapshot(Snapshot(DateTimeOffset.Now), fromCache: true);

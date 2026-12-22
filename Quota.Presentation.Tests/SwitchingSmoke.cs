@@ -634,7 +634,7 @@ internal static class SwitchingSmoke
             return target;
         }).ToArray();
         var attempts = 0;
-        var refusesToClose = true;
+        CodexRestartOutcome? blocked = CodexRestartOutcome.StillRunning;
         var differentLogin = false;
         Func<Func<CancellationToken, Task<string?>>?, Func<CancellationToken, Task>?, bool, CancellationToken, Task<CodexRestartOutcome>> restart =
             async (capture, commit, force, token) =>
@@ -642,7 +642,7 @@ internal static class SwitchingSmoke
                 Check(capture is not null && commit is not null && !force, "automatic restart captures a chat and does not force-quit Codex");
                 Check(ReadAccount(home) == "old-current", "credentials remain unchanged until the old desktop stops");
                 attempts++;
-                if (refusesToClose) return CodexRestartOutcome.StillRunning;
+                if (blocked is { } reason) return reason;
                 if (differentLogin) WriteAuthentication(home, "external-change");
                 await commit!(token);
                 Check(ReadAccount(home) == "healthy", "the best still-usable different account is committed before relaunch");
@@ -667,23 +667,44 @@ internal static class SwitchingSmoke
             Usage(store.ProfilePath(targets[1].Record.Id), 36);
             await Refresh();
             Check(attempts == 1 && ReadAccount(home) == "old-current", "a desktop that did not close leaves credentials intact");
+            var banner = (Border)main.FindName("NoticeBorder");
+            var notice = (TextBlock)main.FindName("Notice");
+            Check(banner.IsVisible && notice.Text.Contains("system tray") && !notice.Text.Contains("terminal"), "A desktop timeout is not blamed on a CLI");
+            var count = main.Inbox.Entries.Count;
+            typeof(MainWindow).GetMethod("DismissNotice", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(main, [main, new RoutedEventArgs()]);
             await Refresh();
             Check(attempts == 1, "a failed restart is not retried immediately");
             Field("nextAutomaticRestart").SetValue(main, default(DateTimeOffset));
-            refusesToClose = false;
+            await Refresh();
+            Check(attempts == 2 && !banner.IsVisible && main.Inbox.Entries.Count == count,
+                "a retry of the same failure does not resurrect a dismissed warning or duplicate its history");
+            Field("nextAutomaticRestart").SetValue(main, default(DateTimeOffset));
+            blocked = CodexRestartOutcome.OtherSessionDetected;
+            await Refresh();
+            Check(banner.IsVisible && notice.Text.Contains("terminal") && ReadAccount(home) == "old-current", "An independent session has a separate action");
+            Usage(home, 80);
+            await Refresh();
+            Check(!banner.IsVisible && Field("automaticSwitchNotice").GetValue(main) is null, "Live quota recovery clears a failed switch during cooldown");
+            Usage(home, 100);
+            blocked = CodexRestartOutcome.Unavailable;
+            await Refresh();
+            Check(banner.IsVisible && notice.Text.Contains("Start menu") && !notice.Text.Contains("terminal"), "Missing launch registration has its own action");
+            Field("nextAutomaticRestart").SetValue(main, default(DateTimeOffset));
+            blocked = null;
             differentLogin = true;
             await Refresh();
-            Check(attempts == 2 && ReadAccount(home) == "external-change", "do not overwrite a current account changed outside the widget");
+            Check(attempts == 5 && ReadAccount(home) == "external-change", "do not overwrite a current account changed outside the widget");
             Field("nextAutomaticRestart").SetValue(main, default(DateTimeOffset));
             differentLogin = false;
             WriteAuthentication(home, "old-current");
             File.WriteAllText(Path.Combine(store.ProfilePath(targets[0].Record.Id), ".quota-test-used-once"), "5");
             await Refresh();
-            Check(attempts == 3 && current.Snapshot?.AccountId == "healthy" && store.LoadCache("current")?.AccountId == "healthy",
+            Check(attempts == 6 && current.Snapshot?.AccountId == "healthy" && store.LoadCache("current")?.AccountId == "healthy",
                 "revalidation skips a backup that ran out and publishes the verified replacement");
             Check(syncCalls == 1, "only the committed automatic switch attempts sidebar sync; a sync failure does not block relaunch");
             await Refresh();
-            Check(attempts == 3, "no second switch after quota is available");
+            Check(attempts == 6 && Field("automaticSwitchNotice").GetValue(main) is null && banner.IsVisible && notice.Text.Contains("Project groups"),
+                "successful switching clears only its own warning and does not retrigger");
             Console.WriteLine("PASS opt-in failover rechecks quota, preserves changed auth, and serializes restart and commit");
         }
         finally

@@ -109,24 +109,39 @@ internal static class ApiCreditsSmoke
             Check(main.CodexStatus.Signal == CodexSignal.Error && main.CodexStatus.Color == "#F04438"
                 && main.CodexStatus.Tooltip.Contains("API billing sync failed") && main.CodexStatus.Tooltip.Contains(apiSource.Name),
                 "An API timeout turns the shared lamp red and identifies the failed organization");
-            Check(apiSource.Snapshot is not null && api.FocusWindow is null && apiSource.FocusWindow is null
-                && api.StatusColor == ThemeService.DangerColor && !api.MetricTooltip.Contains("$59"),
-                "Failed API readings are hidden without discarding the saved snapshot");
-            Check(((TextBlock)strip.FindName("StripApiAmount")).Text == "—" && ((TextBlock)strip.FindName("StripApiExpiry")).Text == "—"
-                && ShowsUnknown(main) && ShowsUnknown(flyout), "Failed API billing shows a dash in the main panel, taskbar strip, and flyout");
-            Capture(flyout, preview, "api-sync-failed.png");
+            Check(ReferenceEquals(apiSource.Snapshot, positive) && api.FocusWindow?.Percent == "$59.00"
+                && api.Status.StartsWith("Cached ") && api.StatusColor == ThemeService.DangerColor
+                && api.MetricTooltip.Contains(apiSource.UpdatedTooltip), "A timeout keeps the last verified balance and its original timestamp");
+            Check(((TextBlock)strip.FindName("StripApiAmount")).Text == "$59" && ((TextBlock)strip.FindName("StripApiExpiry")).Text == api.Status
+                && ShowsCache(main) && ShowsCache(flyout), "All views identify the retained API balance as cached");
+            ((ScrollViewer)flyout.FindName("AccountsScroll")).ScrollToBottom();
+            await Settle(flyout);
+            Capture(flyout, preview, "api-sync-timeout.png");
+            Capture(main, preview, "api-main-timeout.png");
+            Capture(strip, preview, "api-taskbar-timeout.png");
             typeof(MainWindow).GetMethod("SetSimplifiedMode", Instance)!.Invoke(main, [true]);
             await Settle(main);
-            Check(ShowsUnknown(main), "The compact dashboard also hides the failed API balance");
+            Check(ShowsCache(main), "Simplified mode marks the last balance as cached");
+            Capture(main, preview, "api-simple-timeout.png");
             typeof(MainWindow).GetMethod("SetSimplifiedMode", Instance)!.Invoke(main, [false]);
             apiSource.IsRefreshing = true;
             updateStatus.Invoke(main, null);
-            Check(api.FocusWindow is null && main.CodexStatus.Signal == CodexSignal.Error, "A retry keeps the error and unknown balance until it succeeds");
+            Check(api.FocusWindow?.Percent == "$59.00" && api.Status.StartsWith("Cached ") && main.CodexStatus.Signal == CodexSignal.Error,
+                "Retry keeps the old reading marked as cached until a new one arrives");
+            apiSource.IsRefreshing = false;
+            apiSource.SetError("Reconnect API sign-in");
+            await Settle(strip); await Settle(flyout); await Settle(main);
+            Check(api.FocusWindow is null && !apiSource.HasTransientApiError && !api.MetricTooltip.Contains("$59") &&
+                ((TextBlock)strip.FindName("StripApiAmount")).Text == "—" && ((TextBlock)strip.FindName("StripApiExpiry")).Text == "—"
+                && ShowsUnknown(main) && ShowsUnknown(flyout), "An explicit sign-in error hides readings on all panels");
+            Capture(flyout, preview, "api-sync-failed.png");
+            apiSource.IsRefreshing = true;
             apiSource.SetSnapshot((reading with { GrantedUsd = null }).ToSnapshot(apiSource.Record.ApiOrganizationId!));
             apiSource.IsRefreshing = false;
             updateStatus.Invoke(main, null);
             await Settle(strip);
-            Check(main.CodexStatus.Signal != CodexSignal.Error && ((TextBlock)strip.FindName("StripApiAmount")).Text == "$59",
+            Check(main.CodexStatus.Signal != CodexSignal.Error && !api.Status.StartsWith("Cached") && ((TextBlock)strip.FindName("StripApiAmount")).Text == "$59"
+                && ((TextBlock)strip.FindName("StripApiExpiry")).Text.StartsWith("Expires "),
                 "Successful billing restores the balance and clears the API error lamp");
             strip.SelectDisplayedApiAccount(api);
             Check(ReferenceEquals(strip.DataContext, primary) && ReferenceEquals(apiPanel.DataContext, api) &&
@@ -170,11 +185,61 @@ internal static class ApiCreditsSmoke
             Check(groups.Count(group => group.IsApi) == 1, "Re-enabling restores just one row per organization");
         }
         finally { settings.TaskbarPlacement = oldPlacement; flyout.Close(); strip.Close(); }
-        Console.WriteLine("PASS API opt-in, side-by-side native taskbar, independent selection, USD and expiry, and all four visibility controls");
+        await CheckRetries(main, apiSource);
+        Console.WriteLine("PASS API opt-in, side-by-side native taskbar, independent selection, cached USD on timeout, expiry and all four visibility controls");
 
+        bool ShowsCache(Window window) => Descendants<TextBlock>(window).Any(block => block.IsVisible && ReferenceEquals(block.DataContext, api) && block.Text == api.Status)
+            && Descendants<TextBlock>(window).Any(block => block.IsVisible && ReferenceEquals(block.DataContext, api) && block.Text.StartsWith("$59"));
         bool ShowsUnknown(Window window) => Descendants<TextBlock>(window).Any(block => block.IsVisible && ReferenceEquals(block.DataContext, api) && block.Text == "—")
             && !Descendants<TextBlock>(window).Any(block => block.IsVisible && ReferenceEquals(block.DataContext, api) && block.Text.StartsWith("$59"));
         bool HasDeficit(Window window) => Descendants<TextBlock>(window).Any(block => block.IsVisible && ReferenceEquals(block.DataContext, api) && block.Text == "-$2.35");
+    }
+
+    private static async Task CheckRetries(MainWindow main, AccountViewModel healthy)
+    {
+        FieldInfo Field(string name) => typeof(MainWindow).GetField(name, Instance)!;
+        var accounts = (ObservableCollection<AccountViewModel>)Field("accounts").GetValue(main)!;
+        var slow = new AccountViewModel(new() { ApiOrganizationId = "org-slow" });
+        var signedOut = new AccountViewModel(new() { ApiOrganizationId = "org-logged-out" });
+        accounts.Add(slow); accounts.Add(signedOut);
+        var factory = Field("createBillingController");
+        var original = factory.GetValue(main);
+        var calls = new List<string>();
+        var scheduled = Field("nextApiRefresh").GetValue(main);
+        Task Refresh(AccountViewModel account) => (Task)typeof(MainWindow).GetMethod("RefreshApiAccountAsync", Instance)!.Invoke(main, [account, false])!;
+        Task Retry(DateTimeOffset through) => (Task)typeof(MainWindow).GetMethod("RefreshApiAccountsAsync", Instance)!.Invoke(main, [through])!;
+        try
+        {
+            factory.SetValue(main, (Func<AccountStore, string, nint, CancellationToken, Task<CoreWebView2Controller>>)((_, id, _, _) =>
+            {
+                calls.Add(id);
+                throw id == signedOut.Record.Id ? new ApiBillingException("sign in") : new OperationCanceledException();
+            }));
+            Field("demo").SetValue(main, false);
+            await Refresh(slow);
+            await Refresh(signedOut);
+            Check(!slow.IsRefreshing && slow.ApiRetryAt > DateTimeOffset.UtcNow && signedOut.ApiRetryAt is null,
+                "A background timeout releases its controller slot and schedules recovery, unlike a sign-in failure");
+            calls.Clear();
+            await Retry(DateTimeOffset.UtcNow);
+            Check(calls.Count == 0, "Do not poll early");
+            await Retry(DateTimeOffset.UtcNow.AddMinutes(2));
+            await Retry(DateTimeOffset.MaxValue);
+            Check(calls.SequenceEqual([slow.Record.Id]) && slow.ApiRetryAt is null && !healthy.HasError
+                && Equals(scheduled, Field("nextApiRefresh").GetValue(main)), "One extra retry only for the failed organization, without moving regular polling");
+            await Refresh(slow);
+            slow.SetSnapshot(new ApiCreditReading(12, 20, null, null).ToSnapshot("org-slow"));
+            calls.Clear();
+            await Retry(DateTimeOffset.MaxValue);
+            Check(calls.Count == 0 && !slow.HasError && slow.ApiRetryAt is null, "A successful manual read retires its pending retry");
+        }
+        finally
+        {
+            Field("demo").SetValue(main, true);
+            factory.SetValue(main, original);
+            accounts.Remove(slow); accounts.Remove(signedOut);
+        }
+        Console.WriteLine("PASS per-organization API retry, cooldown, sign-in exclusion and recovery");
     }
 
     private static async Task CheckCycleAllowanceEditor(MainWindow main, AccountViewModel apiSource)
@@ -198,8 +263,9 @@ internal static class ApiCreditsSmoke
     {
         const string org = "org-billing-fixture";
         // Real WebView2 navigation with local in-memory billing documents, no login or external requests.
-        var environment = await ApiBillingBrowser.OpenProfileAsync(store, Guid.NewGuid().ToString("N"));
-        var controller = await environment.CreateCoreWebView2ControllerAsync(new WindowInteropHelper(main).EnsureHandle());
+        using var startup = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var controller = await ApiBillingBrowser.CreateControllerAsync(store, Guid.NewGuid().ToString("N"), new WindowInteropHelper(main).EnsureHandle(), startup.Token);
+        var environment = controller.CoreWebView2.Environment;
         controller.IsVisible = false;
         controller.Bounds = new System.Drawing.Rectangle(0, 0, 1000, 760);
         var heldResponses = new List<CoreWebView2Deferral>();
@@ -218,16 +284,16 @@ internal static class ApiCreditsSmoke
             string? challengePath = null;
             var markChallenge = true;
             var challengedImage = false;
-            var overviewCompleted = false;
+            var overviewReady = false;
             ulong? overviewNavigation = null;
             var loginPage = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             browser.NavigationStarting += (_, args) =>
             {
                 if (args.Uri == ApiBillingBrowser.Overview) overviewNavigation = args.NavigationId;
             };
-            browser.NavigationCompleted += (_, args) =>
+            browser.DOMContentLoaded += (_, args) =>
             {
-                if (args.NavigationId == overviewNavigation) overviewCompleted = true;
+                if (args.NavigationId == overviewNavigation) overviewReady = true;
             };
             browser.WebResourceRequested += (_, eventArgs) =>
             {
@@ -239,7 +305,7 @@ internal static class ApiCreditsSmoke
                         "Content-Type: text/html\r\nCache-Control: no-store" + (markChallenge ? "\r\ncf-mitigated: challenge" : ""));
                     return;
                 }
-                if (path == "/held-image.png" || holdGrants && path == "/settings/organization/billing/credit-grants")
+                if (path == "/held-script.js" || holdGrants && path == "/settings/organization/billing/credit-grants")
                 {
                     eventArgs.Response = environment.CreateWebResourceResponse(null, 503, "Busy", "");
                     heldResponses.Add(eventArgs.GetDeferral());
@@ -258,13 +324,13 @@ internal static class ApiCreditsSmoke
                     "/settings/organization/billing/overview" when delayed =>
                         $"""<div id="trial"></div><a href="https://chatgpt.com/redeem?api_organization_id={org}">Redeem gift card</a><template id="ready">{balance}</template><script>setTimeout(() => document.querySelector('#trial').append(document.querySelector('#ready').content), 1600)</script>""",
                     "/settings/organization/billing/overview" when holdOverviewResource =>
-                        $"""{balance}<a href="https://chatgpt.com/redeem?api_organization_id={org}">Redeem gift card</a><img src="/held-image.png">""",
+                        $"""{balance}<a href="https://chatgpt.com/redeem?api_organization_id={org}">Redeem gift card</a><script defer src="/held-script.js"></script>""",
                     "/settings/organization/billing/overview" => challengedImage ? balance + """<img src="/unrelated-image.png">""" : balance,
                     "/settings/organization/general" => $"""<input aria-label="Organization ID" readonly value="{org}">""",
                     "/settings/organization/billing/credit-grants" => "<table><tr><td>Received</td><td>State</td><td>Balance</td><td>Expires</td></tr><tr><td>Nov 25, 2026</td><td>Available</td><td>US$59.00 / US$100.00</td><td>Dec 04, 2026</td></tr></table>",
                     _ => ""
                 };
-                var html = new MemoryStream(Encoding.UTF8.GetBytes($"<!doctype html><meta charset=utf-8><main>{sidebar}{body}</main>"));
+                var html = new MemoryStream(Encoding.UTF8.GetBytes($"<!doctype html><meta charset=utf-8><main>{(holdOverviewResource ? "" : sidebar)}{body}</main>"));
                 eventArgs.Response = environment.CreateWebResourceResponse(html, 200, "OK", "Content-Type: text/html; charset=utf-8");
             };
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
@@ -279,15 +345,18 @@ internal static class ApiCreditsSmoke
                 "The billing DOM accepts and retains the separate negative credit balance, not the wallet");
             deficit = false;
             try { await ApiBillingBrowser.ReadOverviewAsync(browser, "org-wrong-fixture", timeout.Token); throw new InvalidOperationException("A different organization's balance must be rejected"); }
-            catch (ApiBillingException) { }
+            catch (ApiBillingException error) { Check(!ApiBillingBrowser.IsTransientFailure(error), "A wrong organization is not a temporary failure"); }
 
             holdOverviewResource = true;
-            overviewCompleted = false;
+            overviewReady = false;
             using (var overviewDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(4)))
             {
-                (page, data) = await ApiBillingBrowser.ReadOverviewAsync(browser, org, overviewDeadline.Token);
-                Check(data is { RemainingUsd: 59 } && heldResponses.Count == 1 && !overviewCompleted,
-                    "Hidden refresh reads the verified balance before an unrelated image finishes loading");
+                var (early, amount) = await ApiBillingBrowser.ReadOverviewAsync(browser, org, overviewDeadline.Token);
+                Check(early.OrganizationId == org && early.OrganizationName is null && amount is { RemainingUsd: 59 }
+                    && heldResponses.Count == 1 && !overviewReady,
+                    "A verified organization ID is enough to read the balance while a deferred script blocks DOMContentLoaded and the sidebar");
+                Check(await ApiBillingBrowser.ReadGrantDetailsAsync(browser, early, amount!, overviewDeadline.Token) == amount,
+                    "Without a sidebar name, don't enrich from an unconfirmed grant table");
                 overviewDeadline.Cancel();
             }
             holdOverviewResource = false;
@@ -322,7 +391,7 @@ internal static class ApiCreditsSmoke
                 }
                 catch (ApiBillingException error)
                 {
-                    Check(error.Message.Contains("Cloudflare") && error.Message.Contains("Reconnect API sign-in"),
+                    Check(!error.Transient && error.Message.Contains("Cloudflare") && error.Message.Contains("Reconnect API sign-in"),
                         $"The challenged document must direct the user to reconnect, got '{error.Message}'");
                 }
             }
@@ -361,7 +430,7 @@ internal static class ApiCreditsSmoke
                 }
                 catch (ApiBillingException error)
                 {
-                    Check(error.Message.Contains("requires sign-in") && signInRedirectBlocked && browser.Source != "https://platform.openai.com/login",
+                    Check(!error.Transient && error.Message.Contains("requires sign-in") && signInRedirectBlocked && browser.Source != "https://platform.openai.com/login",
                         $"A blocked sign-in redirect must report reconnect without displaying login; got '{error.Message}'");
                 }
             }

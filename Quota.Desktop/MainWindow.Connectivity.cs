@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Net.NetworkInformation;
 using System.Threading;
 using System.Threading.Tasks;
@@ -48,6 +49,7 @@ public partial class MainWindow
         // Keep the change pending if a refresh or a credential switch is still using the old connection.
         if (!connectionRetryPending || exiting || switching || refreshing || accountRefreshes.Count > 0 || appUpdateState.Phase == "installing") return;
         connectionRetryPending = false;
+        if (accounts.Any(account => account.ApiRetryAt is not null)) _ = RefreshApiAccountsAsync(retryThrough: DateTimeOffset.MaxValue);
         await RefreshQuotasAsync(unsyncedOnly: true);
     }
 }

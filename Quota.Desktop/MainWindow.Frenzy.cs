@@ -379,11 +379,9 @@ public partial class MainWindow
                     frenzyQuotaBlocked = frenzySawExhaustion = frenzyParked.Count > 0;
                 }, quotaHandoff, scope.Token);
                 if (!SameWatch(watch)) return;
-                if (outcome is CodexRestartOutcome.Unavailable or CodexRestartOutcome.StillRunning)
+                if (RestartBlockedMessage(outcome) is { } blocked)
                 {
-                    ReportAutomaticSwitchFailure(outcome == CodexRestartOutcome.StillRunning
-                        ? L.F("Codex 桌面端仍在运行，未更改登录。狂暴模式稍后会重试。", "Codex is still running. The login is unchanged; Frenzy will retry later.")
-                        : L.F("找不到可重启的 Codex 桌面端，未更改登录。请从开始菜单打开 Codex。", "No restartable Codex desktop app was found. The login is unchanged. Open Codex from the Start menu."));
+                    ReportAutomaticSwitchFailure(SwitchReason.Frenzy, blocked);
                     return;
                 }
                 if (committed && delivery is not null && outcome != CodexRestartOutcome.SwitchedWhileOffline)
@@ -396,7 +394,7 @@ public partial class MainWindow
         catch (Exception error) when (error is CodexException or IOException or UnauthorizedAccessException or JsonException
             or System.ComponentModel.Win32Exception or System.Runtime.InteropServices.COMException or InvalidOperationException)
         {
-            ReportAutomaticSwitchFailure(committed
+            ReportAutomaticSwitchFailure(committed ? SwitchReason.AfterSwitch : SwitchReason.Frenzy, committed
                 ? L.F("已保存新账号，但未能完成会话交接。请在 Codex 中检查原会话。", "The new login was saved, but the handoff did not finish. Check the original chats in Codex.")
                 : L.F("未能完成账号切换。请在 Codex 中核对登录与原会话。", "Could not finish switching. Verify the login and original chats in Codex."));
         }
@@ -512,6 +510,7 @@ public partial class MainWindow
 
     private void StopFrenzy()
     {
+        ClearAutomaticSwitchNotice(SwitchReason.Frenzy);
         frenzyRestartScope?.Cancel();
         frenzyAwaiting.Clear(); frenzyParked = [];
         frenzyBlockedTurns.Clear();

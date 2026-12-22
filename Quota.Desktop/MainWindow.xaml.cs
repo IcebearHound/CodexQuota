@@ -121,7 +121,9 @@ public partial class MainWindow : Window
             if (demo) return;
             SaveStatistics();
             _ = ReadPromotionalResetAsync();
-            if (settings.MonitorApiCredits && DateTimeOffset.UtcNow >= nextApiRefresh) _ = RefreshApiAccountsAsync();
+            var now = DateTimeOffset.UtcNow;
+            if (settings.MonitorApiCredits && now >= nextApiRefresh) _ = RefreshApiAccountsAsync();
+            else if (accounts.Any(account => account.ApiRetryAt <= now)) _ = RefreshApiAccountsAsync(retryThrough: now);
             if (DateTimeOffset.UtcNow >= nextRefresh) await RefreshQuotasAsync(unsyncedOnly: false);
             else if (frenzy is not null && !frenzyAllLanded) await RefreshQuotasAsync(unsyncedOnly: false, frenzyOnly: true);
         };
@@ -273,6 +275,10 @@ public partial class MainWindow : Window
     }
     private void PublishQuotaSnapshot(AccountViewModel account, UsageSnapshot snapshot, bool fromCache = false)
     {
+        if (account.Record.IsCurrent && automaticSwitchNotice is { } notice
+            && (notice.AccountId != snapshot.AccountId || !fromCache && notice.Reason == SwitchReason.Exhaustion
+                && !QuotaFailover.IsExhausted(snapshot, DateTimeOffset.UtcNow, TimeSpan.FromMinutes(settings.RefreshMinutes + 1))))
+            ClearAutomaticSwitchNotice();
         if (!demo && !fromCache && !account.Record.IsApi) RecordAccountQuota(account, snapshot);
         if (!demo && !fromCache && account.Record.IsCurrent && !account.IsCached && !account.HasError)
             usageStatistics.ObserveQuota(account.Snapshot, snapshot);

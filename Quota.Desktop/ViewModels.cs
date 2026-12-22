@@ -27,7 +27,7 @@ public sealed class WindowViewModel(QuotaWindow window, QuotaPaceReading? pace =
     public bool ShowUsed
     {
         get => showUsed;
-        set { showUsed = value; Raise(nameof(Value)); Raise(nameof(Percent)); Raise(nameof(StripValue)); Raise(nameof(Caption)); Raise(nameof(RingCaption)); Raise(nameof(Color)); }
+        set { showUsed = value; Raise(nameof(Value)); Raise(nameof(Percent)); Raise(nameof(StripValue)); Raise(nameof(Caption)); Raise(nameof(RingCaption)); Raise(nameof(CompactRingCaption)); Raise(nameof(Color)); }
     }
     public bool IsApi => window.ApiCredit is not null;
     public bool HasProgress => !IsApi || ApiDisplayPercent is not null;
@@ -39,6 +39,8 @@ public sealed class WindowViewModel(QuotaWindow window, QuotaPaceReading? pace =
     public double Value => IsApi ? ApiDisplayPercent ?? 0 : DisplayUsed ? Math.Clamp(window.UsedPercent, 0, 100) : Remaining;
     public string Caption => DisplayUsed ? L.T("已用") : L.T("剩余");
     public string RingCaption => ApiDisplayPercent is { } progress ? $"{Caption} · {progress:0.#}%" : Caption;
+    public string CompactRingCaption => L.IsEnglish && ApiDisplayPercent is { } progress
+        ? $"{progress:0.#}% {(DisplayUsed ? "used" : "left")}" : RingCaption;
     private decimal? ApiAmount => window.ApiCredit is { } api ? DisplayUsed ? api.SpentUsd : api.RemainingUsd : null;
     public string? ApiRemainingText => window.ApiCredit is { } api ? FormatUsd(api.RemainingUsd, "US$") : null;
     public string Percent => ApiAmount is { } amount ? FormatUsd(amount) : $"{Value:0}%";
@@ -123,7 +125,20 @@ public sealed class AccountViewModel(AccountRecord record) : Observable
 {
     public AccountRecord Record { get; } = record;
     public UsageSnapshot? Snapshot { get; private set; }
-    internal UsageSnapshot? DisplaySnapshot => Record.IsApi && HasError ? null : Snapshot;
+    internal bool HasTransientApiError { get; private set; }
+    internal DateTimeOffset? ApiRetryAt { get; set; }
+    internal UsageSnapshot? DisplaySnapshot => Record.IsApi && (Snapshot?.AccountId != Record.ApiOrganizationId
+        || HasError && !HasTransientApiError) ? null : Snapshot;
+    internal string? ApiCacheLabel
+    {
+        get
+        {
+            if (!Record.IsApi || DisplaySnapshot is not { } snapshot || !(HasTransientApiError || IsCached)) return null;
+            var local = snapshot.FetchedAt.ToLocalTime();
+            var stamp = local.ToString(local.Date == DateTime.Today ? "HH:mm" : "MM-dd", CultureInfo.InvariantCulture);
+            return L.F("缓存 {0}", "Cached {0}", stamp);
+        }
+    }
     public string Name => privacy && Record.Name.Contains('@') ? MaskEmail(Record.Name) : Record.Name;
     public static string MaskEmail(string name)
     {
@@ -187,17 +202,18 @@ public sealed class AccountViewModel(AccountRecord record) : Observable
     }
     public bool IsRefreshing { get => refreshing; set { refreshing = value; Raise(); Raise(nameof(Status)); Raise(nameof(StatusColor)); } }
     public string StatusColor => IsRefreshing ? ThemeService.AccentColor : HasErrorAccent ? ThemeService.DangerColor : ThemeService.SecondaryColor;
-    public string Status => IsRefreshing ? L.T("更新中")
+    public string Status => ApiCacheLabel ?? (IsRefreshing ? L.T("更新中")
         : syncTimedOut ? L.T(Snapshot is null || Record.IsApi ? "同步超时" : "已过期")
         : HasError ? L.T("需处理")
         : Snapshot is null ? L.T("等待更新")
-        : loadedFromCache || (DateTimeOffset.UtcNow - Snapshot.FetchedAt).TotalMinutes > 15 ? L.T("缓存") : L.T("已同步");
+        : loadedFromCache || (DateTimeOffset.UtcNow - Snapshot.FetchedAt).TotalMinutes > 15 ? L.T("缓存") : L.T("已同步"));
     public bool HasError => error is not null;
     internal bool IsStale => syncTimedOut && Snapshot is not null;
     internal bool HasErrorAccent => HasError && (Record.IsCurrent || Record.IsApi || !syncTimedOut);
     internal string? ErrorDetail => error is null ? null : Record.IsApi ? error : L.Error(error);
     public string? Error => ErrorDetail is { } detail ? (Record.IsCurrent && Snapshot is not null ? L.T("当前登录未验证，以下为上次读取账号的额度。 ") : "") + detail : null;
-    public string ActionHint => error is null ? L.T("已同步") : Record.IsApi ? L.F("刷新账单或重新连接 API 登录", "Refresh billing or reconnect API sign-in") : error.Contains("Codex") && error.Contains("找到") ? L.T("打开设置选择 Codex") : error.Contains("登录") || error.Contains("认证") || error.Contains("目录已丢失") ? L.T("重新登录以恢复认证") : error.Contains("网络") || error.Contains("连接") || error.Contains("超时") ? L.T("检查网络后刷新") : L.T("刷新或重新登录");
+    public string ActionHint => ApiCacheLabel is not null ? UpdatedTooltip
+        : error is null ? L.T("已同步") : Record.IsApi ? L.F("刷新账单或重新连接 API 登录", "Refresh billing or reconnect API sign-in") : error.Contains("Codex") && error.Contains("找到") ? L.T("打开设置选择 Codex") : error.Contains("登录") || error.Contains("认证") || error.Contains("目录已丢失") ? L.T("重新登录以恢复认证") : error.Contains("网络") || error.Contains("连接") || error.Contains("超时") ? L.T("检查网络后刷新") : L.T("刷新或重新登录");
     public bool NoSnapshot => DisplaySnapshot is not { Buckets.Count: > 0 };
     public bool Blocked => Snapshot?.OrdinaryUsageAllowed == false;
     public ObservableCollection<BucketViewModel> Buckets { get; } = [];
@@ -221,13 +237,21 @@ public sealed class AccountViewModel(AccountRecord record) : Observable
         WeeklyTimerPending = weeklyTimerPending;
         Snapshot = snapshot;
         loadedFromCache = fromCache;
-        error = null; syncTimedOut = false;
+        error = null; syncTimedOut = HasTransientApiError = false; ApiRetryAt = null;
         if (!string.IsNullOrWhiteSpace(snapshot.Email)) Record.Email = snapshot.Email;
         RefreshDerived();
     }
     private void ClearQuotaPace() { quotaPaceHistory = null; quotaPace = null; }
-    public void SetError(string message, bool timedOut = false) { WeeklyTimerPending = false; error = message; syncTimedOut = timedOut; ClearQuotaPace(); RefreshDerived(); }
-    public void ClearSnapshot() { WeeklyTimerPending = false; Snapshot = null; loadedFromCache = false; error = null; syncTimedOut = false; ClearQuotaPace(); RefreshDerived(); }
+    public void SetError(string message, bool timedOut = false, bool transient = false)
+    {
+        // A timeout cannot establish that a sign-in, organization or billing issue was resolved.
+        if (Record.IsApi && HasError && !HasTransientApiError && (timedOut || transient)) return;
+        WeeklyTimerPending = false; error = message; syncTimedOut = timedOut;
+        HasTransientApiError = Record.IsApi && (timedOut || transient);
+        ApiRetryAt = null;
+        ClearQuotaPace(); RefreshDerived();
+    }
+    public void ClearSnapshot() { WeeklyTimerPending = false; Snapshot = null; loadedFromCache = false; error = null; syncTimedOut = HasTransientApiError = false; ApiRetryAt = null; ClearQuotaPace(); RefreshDerived(); }
     internal BucketViewModel BuildBucket(QuotaBucket bucket, string? displayName = null) => new(bucket, displayName, quotaPace, Record.ApiCycleAllowanceUsd);
     public void Rename(string name) { Record.Name = AccountStore.CleanName(name); Raise(nameof(Name)); Raise(nameof(Initial)); }
     public void RefreshDerived()

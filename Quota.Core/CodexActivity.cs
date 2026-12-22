@@ -81,6 +81,7 @@ public sealed class CodexSessionActivity(string? threadId = null)
             switch (type)
             {
                 case "task_started":
+                    if (terminal || turn is null || turn != data.Str("turn_id")) inputs.Clear();
                     IssueToken = null; IssueAt = null; quotaBlockedAt = null;
                     turn = data.Str("turn_id"); terminal = false; InterruptedAt = null; activity = CodexActivityKind.Working; LastStartedAt = observedAt; return;
                 case "task_complete":
@@ -91,6 +92,10 @@ public sealed class CodexSessionActivity(string? threadId = null)
                     if (failed) quotaBlockedAt = IsUsageLimitError(error) ? observedAt : null;
                     else if (activity != CodexActivityKind.Error || !string.IsNullOrWhiteSpace(data.Str("last_agent_message"))) quotaBlockedAt = null;
                     activity = failed || quotaBlockedAt is not null ? CodexActivityKind.Error : CodexActivityKind.Completed;
+                    // An async question can outlive an empty handoff, but not a final answer.
+                    // Synchronous prompts and approvals only exist while the turn is running.
+                    if (activity == CodexActivityKind.Error || !string.IsNullOrWhiteSpace(data.Str("last_agent_message"))) inputs.Clear();
+                    else ClearSynchronousInputs();
                     if (activity == CodexActivityKind.Error) SetIssue(record, observedAt, eventPosition);
                     return;
                 case "turn_aborted":
@@ -103,11 +108,12 @@ public sealed class CodexSessionActivity(string? threadId = null)
                 case "exec_approval_request":
                 case "apply_patch_approval_request":
                 case "request_user_input":
-                    inputs[data.Str("call_id") ?? data.Str("id") ?? type] = false; return;
+                    if (!terminal) inputs[data.Str("call_id") ?? data.Str("id") ?? type] = false;
+                    return;
                 case "exec_approval_response":
                 case "apply_patch_approval_response":
                     if ((data.Str("call_id") ?? data.Str("id")) is { } approved) inputs.Remove(approved);
-                    else foreach (var synchronous in inputs.Where(input => !input.Value).Select(input => input.Key).ToArray()) inputs.Remove(synchronous);
+                    else ClearSynchronousInputs();
                     if (!terminal) activity = CodexActivityKind.Working;
                     return;
                 case "item_completed":
@@ -136,7 +142,12 @@ public sealed class CodexSessionActivity(string? threadId = null)
                 break;
             case "message":
                 if (data.Str("role") == "user") AcceptInput(data);
-                else if (!terminal && data.Str("role") == "assistant") activity = data.Str("phase") is "final" or "final_answer" ? CodexActivityKind.Completed : CodexActivityKind.Working;
+                else if (!terminal && data.Str("role") == "assistant")
+                {
+                    var final = data.Str("phase") is "final" or "final_answer";
+                    if (final) inputs.Clear();
+                    activity = final ? CodexActivityKind.Completed : CodexActivityKind.Working;
+                }
                 break;
             case "reasoning": if (!terminal) activity = CodexActivityKind.Working; break;
         }
@@ -155,6 +166,12 @@ public sealed class CodexSessionActivity(string? threadId = null)
     {
         activity = CodexActivityKind.Paused; InterruptedAt = interruptedAt; terminal = true; quotaBlockedAt = null; inputs.Clear();
         IssueAt = interruptedAt; IssueToken = occurrence ?? $"interrupted/{interruptedAt?.UtcTicks}";
+    }
+
+    private void ClearSynchronousInputs()
+    {
+        if (inputs.Count == 0) return;
+        foreach (var input in inputs.Where(input => !input.Value).ToArray()) inputs.Remove(input.Key);
     }
 
     private void AcceptInput(JsonElement message)

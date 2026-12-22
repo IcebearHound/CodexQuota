@@ -56,7 +56,15 @@ public sealed class AccountGroupViewModel : Observable, IDisposable
         }
     }
     public bool HasMetric => FocusWindow is not null;
-    public string MetricTooltip => (WeeklyTimerPending ? PendingHint + Environment.NewLine : "") + Identity + Environment.NewLine + SourceSummary + Environment.NewLine + ResetInfoSummary + Environment.NewLine + string.Join(Environment.NewLine, Buckets.SelectMany(bucket => bucket.Windows.Select(window => $"{bucket.Name} · {window.Label} · {window.RingCaption} {window.Percent} · {window.ResetText}"))) + (FocusWindow?.ApiCycleTooltip is { } allowance ? Environment.NewLine + allowance : "") + (Error is { } error ? Environment.NewLine + error : "");
+    public string MetricTooltip => string.Join(Environment.NewLine, new[]
+    {
+        primary.ApiCacheLabel is not null ? primary.UpdatedTooltip : null,
+        WeeklyTimerPending ? PendingHint : null,
+        Identity, SourceSummary, ResetInfoSummary,
+        string.Join(Environment.NewLine, Buckets.SelectMany(bucket => bucket.Windows.Select(window =>
+            $"{bucket.Name} · {window.Label} · {window.RingCaption} {window.Percent} · {window.ResetText}"))),
+        FocusWindow?.ApiCycleTooltip, Error
+    }.Where(line => !string.IsNullOrEmpty(line)));
 
     public string Key { get; }
     public IReadOnlyList<AccountViewModel> Sources => sources;
@@ -67,7 +75,8 @@ public sealed class AccountGroupViewModel : Observable, IDisposable
     public bool ShowCodexSwitch => !IsApi;
     public string DisplayName => IsApi ? "API · " + Name : Name;
     public string? WidgetResetText => WeeklyTimerPending ? PendingLabel : FormatWidgetReset(FocusWindow, includeSource: false);
-    public string? LabeledWidgetResetText => WeeklyTimerPending ? PendingLabel : FormatWidgetReset(FocusWindow, includeSource: true);
+    public string? LabeledWidgetResetText => primary.ApiCacheLabel ?? (WeeklyTimerPending ? PendingLabel : FormatWidgetReset(FocusWindow, includeSource: true));
+    public string? ApiStripCaption => primary.ApiCacheLabel ?? FocusWindow?.StripApiExpiry;
     public bool WidgetShowsGlobalReset => !WeeklyTimerPending && EarlierGlobalReset(DateTimeOffset.UtcNow, FocusWindow) is not null;
 
     internal bool HasCurrentLogin => CurrentLogin is not null;
@@ -135,7 +144,7 @@ public sealed class AccountGroupViewModel : Observable, IDisposable
     public bool NoSnapshot => Buckets.Count == 0;
     public bool Blocked => selected.Any(source => source.Blocked);
     public string BlockMessage => selected.Length > 1 ? L.T("服务端提示：部分工作区包含用量暂不可用。") : L.T("服务端提示：当前包含用量暂不可用。");
-    public bool HasLowQuota => Buckets.SelectMany(bucket => bucket.Windows).Any(window => window.HasAlertMeasure && window.Remaining <= WindowViewModel.AlertThreshold);
+    public bool HasLowQuota => !(IsApi && (HasError || primary.IsCached)) && Buckets.SelectMany(bucket => bucket.Windows).Any(window => window.HasAlertMeasure && window.Remaining <= WindowViewModel.AlertThreshold);
     public string Updated => primary.Updated;
     public string UpdatedTooltip => string.Join(Environment.NewLine, selected.Select(source => $"{SourceName(source)} · {source.UpdatedTooltip}"));
     public string StatusColor => IsRefreshing ? ThemeService.AccentColor
@@ -144,6 +153,7 @@ public sealed class AccountGroupViewModel : Observable, IDisposable
     {
         get
         {
+            if (primary.ApiCacheLabel is { } label) return label;
             if (IsRefreshing) return L.T("更新中");
             if (HasError) return selected.Length > 1
                 ? L.T(selected.Any(source => source.HasError && !source.IsStale) ? "需处理" : "部分过期") : primary.Status;
@@ -193,6 +203,7 @@ public sealed class AccountGroupViewModel : Observable, IDisposable
     {
         Raise(nameof(WeeklyTimerPending)); Raise(nameof(PanelResetText)); Raise(nameof(ResetColor));
         Raise(nameof(CardResetText));
+        Raise(nameof(ApiStripCaption));
         Raise(nameof(WidgetResetText)); Raise(nameof(LabeledWidgetResetText)); Raise(nameof(WidgetShowsGlobalReset));
         Raise(nameof(TaskbarResetText)); Raise(nameof(LabeledTaskbarResetText)); Raise(nameof(TaskbarShowsGlobalReset));
     }

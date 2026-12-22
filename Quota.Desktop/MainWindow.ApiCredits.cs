@@ -19,6 +19,7 @@ public partial class MainWindow
 {
     private CancellationTokenSource? apiPollingScope;
     private DateTimeOffset nextApiRefresh;
+    private Func<AccountStore, string, nint, CancellationToken, Task<CoreWebView2Controller>> createBillingController = ApiBillingBrowser.CreateControllerAsync;
     private bool apiBatchRunning;
     private Window? apiLoginWindow;
     internal bool ShowApiInTaskbar => settings.ShowApiInTaskbar;
@@ -42,7 +43,7 @@ public partial class MainWindow
                 if (!inGuide) guideWindow?.RefreshApiCreditOptions();
             },
             inGuide ? L.F("只读账单；关闭监控后保留已连接的账号。", "Reads billing only. Turning monitoring off keeps your connections.") :
-                L.F("默认关闭。开启后，按自动刷新间隔查询账单（最短 5 分钟）。关闭后停止查询和提醒，保留连接。", "Off by default. Checks billing at your auto-refresh interval, at most once every 5 minutes. Turning it off stops checks and alerts but keeps connections."));
+                L.F("按自动刷新间隔查询账单（最短 5 分钟），临时失败后额外重试一次。关闭后停止查询和提醒，保留连接。", "Checks billing at your auto-refresh interval (minimum 5 minutes), with one retry after a temporary failure. Turning it off stops checks and alerts but keeps connections."));
         section.Children.Add(add);
         if (!inGuide)
         {
@@ -67,7 +68,11 @@ public partial class MainWindow
         apiPollingScope?.Dispose();
         apiPollingScope = null;
         nextApiRefresh = DateTimeOffset.MinValue;
-        if (!enabled) apiLoginWindow?.Close();
+        if (!enabled)
+        {
+            foreach (var account in accounts) account.ApiRetryAt = null;
+            apiLoginWindow?.Close();
+        }
         if (demo)
         {
             if (enabled && accounts.All(account => !account.Record.IsApi)) AddDemoApiAccount();
@@ -78,10 +83,10 @@ public partial class MainWindow
         QueueSettingsRender();
     }
 
-    private async Task RefreshApiAccountsAsync()
+    private async Task RefreshApiAccountsAsync(DateTimeOffset? retryThrough = null)
     {
         if (!settings.MonitorApiCredits || demo || exiting || apiBatchRunning || appUpdateState.Phase == "installing") return;
-        nextApiRefresh = DateTimeOffset.UtcNow.AddMinutes(Math.Max(5, settings.RefreshMinutes));
+        if (retryThrough is null) nextApiRefresh = DateTimeOffset.UtcNow.AddMinutes(Math.Max(5, settings.RefreshMinutes));
         var targets = accounts.Where(account => account.Record.IsApi).ToArray();
         if (targets.Length == 0) return;
         apiBatchRunning = true; UpdateRefreshStatus();
@@ -90,13 +95,14 @@ public partial class MainWindow
             foreach (var account in targets)
             {
                 if (!settings.MonitorApiCredits || exiting) break;
-                await RefreshApiAccountAsync(account);
+                if (retryThrough is { } cutoff && !(account.ApiRetryAt <= cutoff)) continue;
+                await RefreshApiAccountAsync(account, retry: retryThrough is not null);
             }
         }
         finally { apiBatchRunning = false; UpdateRefreshStatus(); }
     }
 
-    private async Task RefreshApiAccountAsync(AccountViewModel account)
+    private async Task RefreshApiAccountAsync(AccountViewModel account, bool retry = false)
     {
         if (!settings.MonitorApiCredits || demo || exiting || appUpdateState.Phase == "installing" || !IsLoaded || !accounts.Contains(account) ||
             account.IsRefreshing || account.Record.ApiOrganizationId is not { } org) return;
@@ -104,13 +110,12 @@ public partial class MainWindow
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(apiPollingScope.Token);
         var poll = apiPollingScope.Token;
         timeout.CancelAfter(TimeSpan.FromSeconds(50));
+        account.ApiRetryAt = null;
         account.IsRefreshing = true;
         CoreWebView2Controller? controller = null;
         try
         {
-            var environment = await ApiBillingBrowser.OpenProfileAsync(store, account.Record.Id);
-            timeout.Token.ThrowIfCancellationRequested();
-            controller = await environment.CreateCoreWebView2ControllerAsync(new WindowInteropHelper(this).EnsureHandle());
+            controller = await createBillingController(store, account.Record.Id, new WindowInteropHelper(this).EnsureHandle(), timeout.Token);
             timeout.Token.ThrowIfCancellationRequested();
             controller.IsVisible = false;
             controller.Bounds = new System.Drawing.Rectangle(0, 0, 1000, 760);
@@ -143,16 +148,20 @@ public partial class MainWindow
         catch (OperationCanceledException)
         {
             if (!poll.IsCancellationRequested)
-                account.SetError(L.F("API 账单读取超时，稍后可重试。", "API billing did not respond in time. Try again shortly."), timedOut: true);
+                account.SetError(L.F("API 账单读取超时，将自动重试。", "API billing timed out. Retrying automatically."), timedOut: true);
         }
         catch (Exception error) when (ApiBillingBrowser.IsExpectedFailure(error))
         {
-            if (!poll.IsCancellationRequested) account.SetError(ApiBillingBrowser.ErrorMessage(error));
+            if (!poll.IsCancellationRequested)
+                account.SetError(ApiBillingBrowser.ErrorMessage(error), transient: ApiBillingBrowser.IsTransientFailure(error));
         }
         finally
         {
-            controller?.Close();
+            try { controller?.Close(); }
+            catch (Exception error) when (ApiBillingBrowser.IsExpectedFailure(error)) { }
             account.IsRefreshing = false;
+            if (!retry && !poll.IsCancellationRequested && account.HasTransientApiError)
+                account.ApiRetryAt = DateTimeOffset.UtcNow.AddMinutes(1);
             if (!exiting) { UpdateSummary(); CheckNotifications(); }
         }
     }

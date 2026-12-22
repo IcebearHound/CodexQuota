@@ -53,6 +53,26 @@ internal static class ApiBillingBrowser
         CoreWebView2Environment.CreateAsync(userDataFolder: directory,
             options: new() { Language = "en-US", AllowSingleSignOnUsingOSPrimaryAccount = false });
 
+    internal static async Task<CoreWebView2Controller> CreateControllerAsync(AccountStore store, string id, nint parent, CancellationToken token)
+    {
+        var environment = await OpenProfileAsync(store, id).WaitAsync(token);
+        token.ThrowIfCancellationRequested();
+        var creating = environment.CreateCoreWebView2ControllerAsync(parent);
+        try { return await creating.WaitAsync(token); }
+        catch (OperationCanceledException)
+        {
+            // WebView2 creation itself cannot be cancelled. Close a late controller on the UI thread.
+            _ = CloseWhenReadyAsync(creating);
+            throw;
+        }
+    }
+
+    private static async Task CloseWhenReadyAsync(Task<CoreWebView2Controller> creating)
+    {
+        try { (await creating).Close(); }
+        catch (Exception error) when (error is OperationCanceledException || IsExpectedFailure(error)) { }
+    }
+
     internal static async Task<bool> ClearSavedDiskCacheAsync(AccountStore store, string id, nint parent, CancellationToken token)
     {
         var directory = Path.Combine(store.ProfilePath(id), "api-browser");
@@ -104,21 +124,25 @@ internal static class ApiBillingBrowser
         if (navigate) await NavigateAsync(browser, Overview, cancellationToken);
         // The organization switcher and wallet may appear before the trial balance finishes
         // loading. Only a parsed amount wins immediately; an incomplete page is not a zero balance.
-        var overview = await WaitForPageAsync(browser, Overview, page => page.OrganizationName is not null && ApiCredits.HasTrialBalance(page.Text),
-            cancellationToken, 44);
+        var overview = await WaitForPageAsync(browser, Overview, page =>
+            (page.OrganizationName is not null || expectedOrg is not null && ApiCredits.IsOrganizationId(page.OrganizationId))
+            && ApiCredits.HasTrialBalance(page.Text), cancellationToken, 44);
         if (overview is null && IsPage(browser.Source, Overview))
         {
             overview = await PeekAsync(browser, Overview, cancellationToken);
             if (overview?.Text?.Contains("Billing history", StringComparison.OrdinalIgnoreCase) != true &&
                 overview?.Text?.Contains("账单历史", StringComparison.Ordinal) != true)
-                throw new ApiBillingException(L.F("API 账单尚未加载完整，请稍后刷新。", "API billing has not loaded yet. Try refreshing shortly."));
+                throw new ApiBillingException(L.F("API 账单尚未加载完整，请稍后刷新。", "API billing has not loaded yet. Try refreshing shortly."), transient: true);
         }
-        if (overview is { } identifiedByName && !ApiCredits.IsOrganizationId(overview.OrganizationId))
+        if (overview is { OrganizationName: not null } identifiedByName && !ApiCredits.IsOrganizationId(overview.OrganizationId))
         {
             await NavigateAsync(browser, General, cancellationToken);
-            var general = await WaitForPageAsync(browser, General, page => ApiCredits.IsOrganizationId(page.OrganizationId), cancellationToken, 12);
+            var general = await WaitForPageAsync(browser, General, page => page.OrganizationName is not null
+                && ApiCredits.IsOrganizationId(page.OrganizationId), cancellationToken, 20);
+            if (general is null && IsPage(browser.Source, General))
+                throw new ApiBillingException(L.F("API 组织信息加载超时，请稍后刷新。", "API organization details timed out. Try refreshing shortly."), transient: true);
             if (general?.OrganizationName != identifiedByName.OrganizationName) overview = null;
-            else overview = identifiedByName with { OrganizationId = general?.OrganizationId };
+            else overview = identifiedByName with { OrganizationId = general.OrganizationId };
         }
         if (overview is null || !ApiCredits.IsOrganizationId(overview.OrganizationId))
             throw new ApiBillingException(L.F("请登录 OpenAI Platform，并以组织所有者身份打开账单概览。", "Sign in to OpenAI Platform and open Billing overview as an organization owner."));
@@ -132,7 +156,7 @@ internal static class ApiBillingBrowser
     internal static async Task<ApiCreditReading> ReadGrantDetailsAsync(CoreWebView2 browser, ApiBillingPage overview,
         ApiCreditReading reading, CancellationToken cancellationToken)
     {
-        if (reading.RemainingUsd < 0) return reading; // Nonnegative grant rows cannot reconcile a deficit.
+        if (reading.RemainingUsd < 0 || overview.OrganizationName is null) return reading;
         // The overview is authoritative for USD. The grant table is only used to enrich
         // the reading with a denominator or expiry details that can be reconciled.
         using var details = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -291,7 +315,7 @@ internal static class ApiBillingBrowser
         "OpenAI Platform requires sign-in. Reconnect from the API account menu."));
 
     private static ApiBillingException PageLoadFailed() => new(L.F("账单页面未能加载，请检查网络后刷新。",
-        "The billing page could not load. Check your connection and refresh."));
+        "The billing page could not load. Check your connection and refresh."), transient: true);
 
     private static async Task NavigateAsync(CoreWebView2 browser, string url, CancellationToken cancellationToken)
     {
@@ -305,11 +329,11 @@ internal static class ApiBillingBrowser
             if (IsSignInPage(args.Uri)) ready.TrySetException(SignInRequired());
             else if (args.Cancel) ready.TrySetException(PageLoadFailed());
         }
-        void DocumentReady(object? sender, CoreWebView2DOMContentLoadedEventArgs args)
+        void Loading(object? sender, CoreWebView2ContentLoadingEventArgs args)
         {
-            // Read rendered fields as soon as the document is ready. Full navigation can
-            // remain pending on unrelated resources long after the balance is available.
-            if (navigationId == args.NavigationId && IsPage(browser.Source, url)) ready.TrySetResult();
+            // A pending script can block DOMContentLoaded even after billing is visible.
+            // Begin polling the new document; only verified rendered fields complete the read.
+            if (navigationId == args.NavigationId && !args.IsErrorPage && IsPage(browser.Source, url)) ready.TrySetResult();
         }
         void Finished(object? sender, CoreWebView2NavigationCompletedEventArgs args)
         {
@@ -319,7 +343,7 @@ internal static class ApiBillingBrowser
             else ready.TrySetResult();
         }
         browser.NavigationStarting += Started;
-        browser.DOMContentLoaded += DocumentReady;
+        browser.ContentLoading += Loading;
         browser.NavigationCompleted += Finished;
         try
         {
@@ -329,7 +353,7 @@ internal static class ApiBillingBrowser
         finally
         {
             browser.NavigationStarting -= Started;
-            browser.DOMContentLoaded -= DocumentReady;
+            browser.ContentLoading -= Loading;
             browser.NavigationCompleted -= Finished;
         }
     }
@@ -357,6 +381,13 @@ internal static class ApiBillingBrowser
     internal static bool IsExpectedFailure(Exception exception) => exception is IOException or UnauthorizedAccessException
         or COMException or WebView2RuntimeNotFoundException or InvalidOperationException or JsonException;
 
+    internal static bool IsTransientFailure(Exception error) => error switch
+    {
+        ApiBillingException billing => billing.Transient,
+        COMException or IOException => true,
+        _ => false
+    };
+
     internal static string ErrorMessage(Exception exception) => exception switch
     {
         ApiBillingException => exception.Message,
@@ -365,4 +396,7 @@ internal static class ApiBillingBrowser
     };
 }
 
-internal sealed class ApiBillingException(string message) : IOException(message);
+internal sealed class ApiBillingException(string message, bool transient = false) : IOException(message)
+{
+    internal bool Transient { get; } = transient;
+}

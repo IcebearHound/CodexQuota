@@ -28,6 +28,7 @@ public partial class MainWindow
             "arrow-right-left", settings.AutoSwitchForIdleWeek, on =>
             {
                 settings.AutoSwitchForIdleWeek = on;
+                ClearAutomaticSwitchNotice(SwitchReason.IdleWeek);
                 idleWeekRevision++;
                 SaveSettings();
             }, L.F("周额度停在 6d23h 时，切到该账号，用临时会话发送一次「回我\"1\"」。换号会在空闲时重启 Codex 桌面端，保留新登录。",
@@ -90,9 +91,9 @@ public partial class MainWindow
                     if (SidebarTransfer(login.AccountId, verified.AccountId) is { } transfer)
                         await SyncSidebarAfterCloseAsync(transfer, false, token);
                 }, false, lifetime.Token);
-                if (outcome is CodexRestartOutcome.Unavailable or CodexRestartOutcome.StillRunning)
+                if (RestartBlockedMessage(outcome) is { } blocked)
                 {
-                    ReportAutomaticSwitchFailure(L.F("未能安全重启 Codex，已暂缓周计时。", "Could not safely restart Codex. Weekly start deferred."));
+                    if (Enabled()) ReportAutomaticSwitchFailure(SwitchReason.IdleWeek, blocked);
                     return;
                 }
                 if (!switched) return;
@@ -118,7 +119,7 @@ public partial class MainWindow
                 quotaRecovery.MarkIdleWeekAttempted(week, QuotaPrimerOutcome.Failed);
                 if (!exiting) RecordQuotaPrompt(target, name, false, false);
             }
-            else ReportAutomaticSwitchFailure(switched
+            else ReportAutomaticSwitchFailure(switched ? SwitchReason.AfterSwitch : SwitchReason.IdleWeek, switched
                 ? L.F("账号已更改，请检查 Codex 是否已重启。", "Account changed. Check that Codex restarted.")
                 : L.F("未能切换账号，周额度仍待计时。", "Could not switch accounts. The weekly timer is still pending."));
         }

@@ -7,7 +7,7 @@ using System.Xml.Linq;
 
 namespace Quota.Core;
 
-public enum CodexRestartOutcome { Unavailable, StillRunning, SwitchedWhileOffline, Restarted, SessionRequested, SessionUnavailable, Opened }
+public enum CodexRestartOutcome { Unavailable, StillRunning, SwitchedWhileOffline, Restarted, SessionRequested, SessionUnavailable, Opened, OtherSessionDetected }
 public enum CodexExitOutcome { Stopped, DesktopStillRunning, OtherSessionDetected }
 
 public static class CodexDesktopRestart
@@ -90,7 +90,8 @@ public static class CodexDesktopRestart
             if (executable is null)
             {
                 // The desktop does not manage interactive CLI sessions. Leave them and their authentication alone.
-                if (switchAuthentication is null || CodexProcessMonitor.Read().Found) return CodexRestartOutcome.Unavailable;
+                if (switchAuthentication is null) return CodexRestartOutcome.Unavailable;
+                if (CodexProcessMonitor.Read().Found) return CodexRestartOutcome.OtherSessionDetected;
                 await switchAuthentication(cancellationToken);
                 return CodexRestartOutcome.SwitchedWhileOffline;
             }

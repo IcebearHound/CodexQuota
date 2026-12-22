@@ -1084,6 +1084,36 @@ await Test("synchronous and asynchronous input requests remain waiting until ans
     Check(CodexSessionActivity.Aggregate([session]).AttentionToken != first);
     return Task.CompletedTask;
 });
+await Test("a final answer or a new turn retires stale prompts without masking live questions in another chat", () =>
+{
+    var other = new CodexSessionActivity();
+    other.Apply(Json("""{"type":"event_msg","payload":{"type":"exec_approval_request","call_id":"other"}}"""));
+    foreach (var end in new[]
+    {
+        """{"type":"response_item","payload":{"type":"message","role":"assistant","phase":"final_answer"}}""",
+        """{"type":"event_msg","payload":{"type":"task_complete","turn_id":"one","last_agent_message":"Done"}}""",
+        """{"type":"event_msg","payload":{"type":"task_complete","turn_id":"one","error":{"message":"Failed"}}}""",
+        """{"type":"event_msg","payload":{"type":"task_started","turn_id":"two"}}"""
+    })
+    {
+        var session = new CodexSessionActivity(Guid.NewGuid().ToString());
+        session.Apply(Json("""{"type":"event_msg","payload":{"type":"task_started","turn_id":"one"}}"""));
+        session.Apply(Json("""{"type":"response_item","payload":{"type":"function_call","name":"request_user_input_async","call_id":"async"}}"""));
+        session.Apply(Json("""{"type":"response_item","payload":{"type":"function_call_output","call_id":"async","output":"{\"accepted\":true}"}}"""));
+        session.Apply(Json("""{"type":"response_item","payload":{"type":"message","role":"assistant","phase":"commentary"}}"""));
+        session.Apply(Json("""{"type":"event_msg","payload":{"type":"task_complete","turn_id":"old","last_agent_message":"old"}}"""));
+        Check(CodexSessionActivity.Aggregate([session, other]).Waiting == 2);
+        session.Apply(Json(end));
+        var observed = CodexSessionActivity.Aggregate([session], DateTimeOffset.MinValue, null);
+        Check(observed.Waiting == 0 && observed.AttentionToken == "" && !observed.Turns.Single().WaitingForInput);
+        var remaining = CodexSessionActivity.Aggregate([session, other]);
+        Check(remaining.Waiting == 1 && remaining.AttentionToken == CodexSessionActivity.Aggregate([other]).AttentionToken);
+    }
+    other.Apply(Json("""{"type":"event_msg","payload":{"type":"task_complete"}}"""));
+    other.Apply(Json("""{"type":"event_msg","payload":{"type":"exec_approval_request","call_id":"late"}}"""));
+    Check(other.Kind == CodexActivityKind.Completed);
+    return Task.CompletedTask;
+});
 await Test("Codex input approvals and rejected prompts recover without phantom waiting", () =>
 {
     var session = new CodexSessionActivity();
