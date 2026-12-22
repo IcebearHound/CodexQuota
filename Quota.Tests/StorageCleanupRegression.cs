@@ -8,7 +8,7 @@ internal static class StorageCleanupRegression
         var profile = Path.Combine(root, "profile");
         var id = Guid.NewGuid().ToString("N");
         var staging = $"tun-engine/{SingBoxInstall.Version}/{Guid.NewGuid():N}";
-        var junk = new[] { "last-error.txt", "widget-provider.log", "taskbar-state.json", "widget-snapshot.json", "cache/current.json",
+        var junk = new[] { "last-error.txt", "widget-provider.log", "taskbar-state.json", "widget-snapshot.json", "cache/current.json", "cache/usage-rollouts.json",
             $"cache/{id}.json", $"cache/{id}.json.bak" };
         var keep = new[] { "accounts-v2.json", "accounts-v2.json.bak", "settings.json", "settings.json.bak",
             $"profiles/{id}/auth.json", $"profiles/{id}/api-browser/Default/Network/Cookies", "previous-codex-auth.json",

@@ -16,7 +16,7 @@
  <Border x:Name="Bar" Margin="0,4" ClipToBounds="True" CornerRadius="6" Cursor="Hand" MouseEnter="BarEnter" MouseLeave="LeaveArea" MouseLeftButtonUp="ToggleFlyout">
   <Border.Style><Style TargetType="Border"><Setter Property="Background" Value="#01000000"/><Style.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="#20808080"/></Trigger></Style.Triggers></Style></Border.Style>
   <Grid>
-   <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+   <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
    <Grid x:Name="CompactPanel" Width="40" MaxHeight="40" HorizontalAlignment="Center" VerticalAlignment="Stretch" ToolTip="{Binding TaskbarQuotaTooltip}">
     <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="16"/></Grid.RowDefinitions>
     <Viewbox MaxWidth="27" MaxHeight="27" Stretch="Uniform"><Grid Width="27" Height="27">
@@ -77,7 +77,22 @@
            Visibility="{Binding FrenzyStatus.Visible,RelativeSource={RelativeSource AncestorType=local:TaskbarWidget},Converter={StaticResource Visible},FallbackValue=Collapsed}">
     <local:NotificationGlyph Kind="flame" Compact="True" Width="9" Height="12"/>
    </Button>
-   <Border x:Name="StripApi" Grid.Column="1" Width="{x:Static core:TaskbarLayout.WidgetApiWidth}" Visibility="Collapsed"
+   <Border x:Name="StripBudget" Grid.Column="1" Width="{x:Static core:TaskbarLayout.WidgetBudgetWidth}" Visibility="Collapsed"
+           BorderBrush="{Binding Track,ElementName=ProgressRing}" BorderThickness="1,0,0,0" Padding="7,0,4,0" VerticalAlignment="Center"
+           AutomationProperties.Name="{Binding AccessibleName}">
+    <StackPanel>
+     <TextBlock x:Name="StripPriority" Text="{Binding StripPriority}" FontSize="11.5" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource TaskbarText}"/>
+     <TextBlock x:Name="StripAdvice" Text="{Binding StripAdvice}" FontSize="11" TextTrimming="CharacterEllipsis">
+      <TextBlock.Style>
+       <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+        <Setter Property="Foreground" Value="{DynamicResource TaskbarText}"/>
+        <Style.Triggers><DataTrigger Binding="{Binding Caution}" Value="True"><Setter Property="Foreground" Value="{DynamicResource Warning}"/></DataTrigger></Style.Triggers>
+       </Style>
+      </TextBlock.Style>
+     </TextBlock>
+    </StackPanel>
+   </Border>
+   <Border x:Name="StripApi" Grid.Column="2" Width="{x:Static core:TaskbarLayout.WidgetApiWidth}" Visibility="Collapsed"
            BorderBrush="{Binding Track,ElementName=ProgressRing}" BorderThickness="1,0,0,0" Padding="7,0,5,0" VerticalAlignment="Center"
            ToolTip="{Binding MetricTooltip}" MouseWheel="CycleApiAccount">
     <StackPanel>
@@ -91,7 +106,7 @@
                 FontSize="10" Foreground="{DynamicResource TaskbarText}" TextTrimming="CharacterEllipsis"/>
     </StackPanel>
    </Border>
-   <Border x:Name="StripMetrics" Grid.Column="2" Width="{x:Static core:TaskbarLayout.WidgetMetricsWidth}" Visibility="Collapsed"
+   <Border x:Name="StripMetrics" Grid.Column="3" Width="{x:Static core:TaskbarLayout.WidgetMetricsWidth}" Visibility="Collapsed"
            BorderBrush="{Binding Track,ElementName=ProgressRing}" BorderThickness="1,0,0,0" Padding="8,0,4,0" VerticalAlignment="Center">
     <StackPanel>
      <TextBlock x:Name="StripTps" FontSize="11" Foreground="{DynamicResource TaskbarText}" TextTrimming="CharacterEllipsis"

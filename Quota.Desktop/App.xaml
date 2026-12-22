@@ -64,6 +64,42 @@
    <Setter Property="Foreground" Value="{DynamicResource Text}"/><Setter Property="Background" Value="{DynamicResource ButtonFill}"/><Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/><Setter Property="BorderThickness" Value="1"/><Setter Property="Padding" Value="12,8"/><Setter Property="Cursor" Value="Hand"/><Setter Property="FontSize" Value="12"/>
    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button"><Border x:Name="bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="8"><ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border><ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="bd" Property="Background" Value="{DynamicResource HoverFill}"/></Trigger><Trigger Property="IsPressed" Value="True"><Setter TargetName="bd" Property="Background" Value="{DynamicResource SelectedFill}"/></Trigger><Trigger Property="IsEnabled" Value="False"><Setter TargetName="bd" Property="Opacity" Value="0.4"/></Trigger><Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter>
   </Style>
+  <Style x:Key="BudgetSummaryButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+   <Setter Property="Padding" Value="10,4"/>
+   <Setter Property="ToolTip" Value="{Binding Content.Hint,RelativeSource={RelativeSource Self}}"/>
+   <Setter Property="AutomationProperties.Name" Value="{Binding Content.AccessibleName,RelativeSource={RelativeSource Self}}"/>
+   <Setter Property="Template"><Setter.Value>
+    <ControlTemplate TargetType="Button">
+     <Border x:Name="BudgetCard" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource BorderBrush}"
+             BorderThickness="1" CornerRadius="12" Padding="{TemplateBinding Padding}">
+      <ContentPresenter/>
+     </Border>
+     <ControlTemplate.Triggers>
+      <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="BudgetCard" Property="Background" Value="{DynamicResource HoverFill}"/></Trigger>
+      <Trigger Property="IsPressed" Value="True"><Setter TargetName="BudgetCard" Property="Background" Value="{DynamicResource SelectedFill}"/></Trigger>
+      <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="BudgetCard" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
+     </ControlTemplate.Triggers>
+    </ControlTemplate>
+   </Setter.Value></Setter>
+   <Setter Property="ContentTemplate"><Setter.Value>
+    <DataTemplate>
+     <StackPanel>
+      <DockPanel>
+       <TextBlock DockPanel.Dock="Right" Text="{Binding Action}" FontWeight="SemiBold" FontSize="12" Foreground="{Binding Color}" VerticalAlignment="Center" Margin="8,0,0,0"/>
+       <TextBlock Text="{Binding PriorityLabel}" Foreground="{DynamicResource Muted}" FontSize="12" VerticalAlignment="Center" Margin="0,0,6,0"
+                  Visibility="{Binding HasChoice,Converter={StaticResource Visible}}"/>
+       <TextBlock x:Name="PriorityAccount" Text="{Binding PriorityName}" TextTrimming="CharacterEllipsis" FontSize="13" FontWeight="SemiBold"/>
+      </DockPanel>
+      <DockPanel Margin="0,3,0,0" Visibility="{Binding HasPace,Converter={StaticResource Visible}}">
+       <TextBlock Style="{StaticResource PanelCaption}" Text="{Binding PaceCaption}"/>
+       <TextBlock DockPanel.Dock="Right" Style="{StaticResource PanelCaption}" Text="{Binding Countdown}"/>
+       <local:QuotaMeter Height="12" Margin="6,0" IsPace="True" Value="{Binding PaceValue}" Foreground="{Binding Color}"
+                         Background="{DynamicResource Track}" BorderBrush="{DynamicResource Muted}" Focusable="False"/>
+      </DockPanel>
+     </StackPanel>
+    </DataTemplate>
+   </Setter.Value></Setter>
+  </Style>
   <Style x:Key="QuietButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}"><Setter Property="Background" Value="Transparent"/><Setter Property="BorderThickness" Value="0"/><Setter Property="Foreground" Value="{DynamicResource Muted}"/><Setter Property="Padding" Value="8,5"/></Style>
   <Style x:Key="NotificationOpenButton" TargetType="Button" BasedOn="{StaticResource QuietButton}">
    <Setter Property="Foreground" Value="{DynamicResource Text}"/>

@@ -4,6 +4,7 @@ public static class TaskbarLayout
 {
     public const double WidgetMetricsWidth = 88;
     public const double WidgetApiWidth = 80;
+    public const double WidgetBudgetWidth = 118;
 
     public static (PixelRect? Bounds, bool ShowsMetrics) FindWidgetSpace(PixelRect taskbar, double scale, bool startAlignedLeft, PixelRect? widgets, PixelRect? tray, IEnumerable<PixelRect> occupied, double baseWidth, bool includeMetrics, string placement)
     {
@@ -14,20 +15,31 @@ public static class TaskbarLayout
     public static (PixelRect? Bounds, bool ShowsMetrics, bool ShowsApi) FindWidgetSpace(PixelRect taskbar, double scale, bool startAlignedLeft,
         PixelRect? widgets, PixelRect? tray, IEnumerable<PixelRect> occupied, double baseWidth, bool includeMetrics, string placement, bool includeApi)
     {
+        var result = FindWidgetSpace(taskbar, scale, startAlignedLeft, widgets, tray, occupied, baseWidth, includeMetrics, placement, includeApi, includeBudget: false);
+        return (result.Bounds, result.ShowsMetrics, result.ShowsApi);
+    }
+
+    public static (PixelRect? Bounds, bool ShowsMetrics, bool ShowsApi, bool ShowsBudget) FindWidgetSpace(PixelRect taskbar, double scale,
+        bool startAlignedLeft, PixelRect? widgets, PixelRect? tray, IEnumerable<PixelRect> occupied, double baseWidth, bool includeMetrics,
+        string placement, bool includeApi, bool includeBudget)
+    {
         PixelRect? Fit(double width) => taskbar.Width >= Math.Round(width * scale)
             ? FindAutomaticSpace(taskbar, scale, startAlignedLeft, widgets, tray, occupied, width, fillHeight: true, placement: placement)
             : null;
         if (taskbar.Height >= 36 * scale)
         {
-            if (includeApi && includeMetrics && Fit(baseWidth + WidgetApiWidth + WidgetMetricsWidth) is { } complete)
-                return (complete, true, true);
-            // When space is tight, preserve the two distinct quotas before optional rates.
-            if (includeApi && Fit(baseWidth + WidgetApiWidth) is { } api)
-                return (api, false, true);
-            if (includeMetrics && Fit(baseWidth + WidgetMetricsWidth) is { } metrics)
-                return (metrics, true, false);
+            // Keep both quota readings before the recommendation, then optional rates.
+            var quotas = baseWidth + (includeApi ? WidgetApiWidth : 0);
+            if (includeBudget && includeMetrics && Fit(quotas + WidgetBudgetWidth + WidgetMetricsWidth) is { } all)
+                return (all, true, includeApi, true);
+            if (includeBudget && Fit(quotas + WidgetBudgetWidth) is { } advice)
+                return (advice, false, includeApi, true);
+            if (includeMetrics && Fit(quotas + WidgetMetricsWidth) is { } rates)
+                return (rates, true, includeApi, false);
+            if (includeApi && Fit(quotas) is { } api)
+                return (api, false, true, false);
         }
-        return (FindAutomaticSpace(taskbar, scale, startAlignedLeft, widgets, tray, occupied, baseWidth, fillHeight: true, placement: placement), false, false);
+        return (FindAutomaticSpace(taskbar, scale, startAlignedLeft, widgets, tray, occupied, baseWidth, fillHeight: true, placement: placement), false, false, false);
     }
 
     public static PixelRect? FindAutomaticSpace(PixelRect taskbar, double scale, bool startAlignedLeft, PixelRect? widgets, PixelRect? tray, IEnumerable<PixelRect> occupied, double desiredWidth = 44, bool fillHeight = false, string placement = "auto")

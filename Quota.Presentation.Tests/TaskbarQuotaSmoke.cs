@@ -47,6 +47,12 @@ internal static class TaskbarQuotaSmoke
                 strip.RefreshApiVisibility();
                 flyout.SetAccountLayout(bar);
                 await Settle(strip); await Settle(flyout);
+                var budget = QuotaBudgetView.Create(groups, now, 5);
+                main.BudgetSummary.Content = budget;
+                await Settle(flyout);
+                Check(ReferenceEquals(flyout.FlyoutBudget.Content, budget) && strip.StripPriority.Text == budget.StripPriority &&
+                    strip.StripAdvice.Text == budget.StripAdvice && flyout.FlyoutBudget.ToolTip as string == budget.Hint,
+                    "both taskbar surfaces follow a live change to the shared budget");
                 Check(Percent(bar) == "21%" && ReferenceEquals(strip.DataContext, loginGroup), "the strip reads the local workspace, not the same-email 0% workspace");
                 var resetLabel = (TextBlock)strip.FindName(bar ? "FullResetText" : "ResetText");
                 var layout = (Grid)strip.FindName(bar ? "FullPanel" : "CompactPanel");
@@ -80,6 +86,11 @@ internal static class TaskbarQuotaSmoke
                 Check(Percent(bar) == "0%", "genuinely exhausted current quota still shows zero");
                 current.SetSnapshot(currentQuota);
             }
+            flyout.FlyoutBudget.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Settle(main);
+            var dashboard = Application.Current.Windows.OfType<Window>().SelectMany(Descendants<StatisticsDashboard>).Single();
+            Check(dashboard.AccountsTab.IsChecked == true && dashboard.BudgetPanel.IsVisible, "the expanded budget opens account comparisons");
+            Window.GetWindow(dashboard).Close();
         }
         finally
         {

@@ -11,14 +11,15 @@ public partial class MainWindow
 {
     private readonly UsageStatistics usageStatistics;
     private readonly AccountQuotaHistory accountQuotaHistory;
-    private readonly CodexUsageRollouts usageRollouts = new();
+    private readonly CodexUsageRollouts usageRollouts;
     internal const string StatisticsPage = "使用统计";
     private StatisticsDashboard? statisticsDashboard;
     private DateTimeOffset nextStatisticsSave;
     private bool statisticsSaveFailed;
 
     private void StatisticsClick(object sender, RoutedEventArgs e) => ShowStatistics();
-    private void BudgetClick(object sender, RoutedEventArgs e)
+    private void BudgetClick(object sender, RoutedEventArgs e) => ShowBudget();
+    internal void ShowBudget()
     {
         if (exiting) return;
         ShowStatistics();
@@ -35,7 +36,7 @@ public partial class MainWindow
 
     private StatisticsDashboard GetStatisticsDashboard() =>
         statisticsDashboard ??= new(usageStatistics, demo, () => settings.ShowTokenRate, () => statisticsSaveFailed, accountQuotaHistory, StatisticsAccounts,
-            demo ? null : () => usageRollouts.ReadAsync(DateTimeOffset.Now, lifetime.Token), ReadQuotaBudget);
+            demo ? null : progress => usageRollouts.ReadAsync(DateTimeOffset.Now, lifetime.Token, progress), ReadQuotaBudget);
 
     private void SaveStatistics(bool closing = false)
     {

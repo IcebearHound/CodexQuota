@@ -65,6 +65,9 @@ internal sealed class QuotaBudgetView(QuotaBudget budget, DateTimeOffset now)
     };
     public string Priority => budget.FirstChoice is { } first ? L.F("先用「{0}」", "Use {0} first", first.Name)
         : budget.Included == 0 ? L.F("请刷新额度", "Refresh quota") : L.F("可用额度已耗尽", "No quota left");
+    public string StripPriority => HasChoice ? L.F("先用 {0}", "Use {0}", PriorityName) : Priority;
+    public string StripAdvice => HasPace ? $"{Action}  {Pace}" : Action;
+    public bool Caution => budget.Pace < 90 || LowBalance;
     public string PriorityLabel => L.F("优先使用", "Use first");
     public string PriorityName => budget.FirstChoice?.Name ?? Priority;
     public string Countdown => budget.NextReset is { } next

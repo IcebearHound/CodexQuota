@@ -43,6 +43,7 @@ internal sealed class TaskbarWindowHost : IDisposable
     public bool Suppressed { get; private set; }
     public bool ShowsMetrics { get; private set; }
     public bool ShowsApi { get; private set; }
+    public bool ShowsBudget { get; private set; }
     public PixelRect Bounds { get; private set; }
     public PixelRect TaskbarBounds { get; private set; }
     public PixelRect FlyoutBounds { get; private set; }
@@ -110,7 +111,7 @@ internal sealed class TaskbarWindowHost : IDisposable
         LayoutReady = false;
         Suppressed = false;
         ShowsMetrics = false;
-        ShowsApi = false;
+        ShowsApi = ShowsBudget = false;
         var shell = FindWindow("Shell_TrayWnd", null);
         if (shell != taskbar)
         {
@@ -148,8 +149,8 @@ internal sealed class TaskbarWindowHost : IDisposable
         if (!LayoutReady) { Hide(); return false; }
         OccupiedBounds = measured!.Occupied;
         if (measured.Widgets is { Width: > 0 } widgets && widgets.Width / scale >= 96) weatherWidth = widgets.Width / scale;
-        var (placement, showsMetrics, showsApi) = TaskbarLayout.FindWidgetSpace(TaskbarBounds, scale, measured.StartAlignedLeft, measured.Widgets, measured.Tray, OccupiedBounds,
-            detailed ? weatherWidth : 44, includeMetrics, position, includeApi);
+        var (placement, showsMetrics, showsApi, showsBudget) = TaskbarLayout.FindWidgetSpace(TaskbarBounds, scale, measured.StartAlignedLeft, measured.Widgets, measured.Tray, OccupiedBounds,
+            detailed ? weatherWidth : 44, includeMetrics, position, includeApi, includeBudget: true);
         if (placement is null) { Hide(); return false; }
         var target = placement.Value;
         if (Math.Abs(window.Width - target.Width / scale) > 0.1) window.Width = target.Width / scale;
@@ -174,6 +175,7 @@ internal sealed class TaskbarWindowHost : IDisposable
         IsDocked = Visible;
         ShowsMetrics = IsDocked && showsMetrics;
         ShowsApi = IsDocked && showsApi;
+        ShowsBudget = IsDocked && showsBudget;
         return IsDocked;
     }
 

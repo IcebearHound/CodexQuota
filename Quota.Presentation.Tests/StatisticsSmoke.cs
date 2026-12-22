@@ -154,7 +154,12 @@ internal static class StatisticsSmoke
         Check(!File.Exists(Path.Combine(store.Root, "usage-hours.json")), "demo records never reach the real sampler");
 
         var pending = new TaskCompletionSource<LocalTokenHistory>();
-        L.Apply("en"); var empty = new StatisticsDashboard(new UsageStatistics(), false, () => false, () => true, readTokenHistory: () => pending.Task);
+        IProgress<int>? reading = null;
+        L.Apply("en"); var empty = new StatisticsDashboard(new UsageStatistics(), false, () => false, () => true, readTokenHistory: progress =>
+        {
+            reading = progress;
+            return pending.Task;
+        });
         var emptyHost = new Window { Content = empty, Width = 600, Height = 640 };
         emptyHost.Show(); await Settle(emptyHost);
         Check(empty.NoTrend.IsVisible && empty.PeakTime.Text == "" && empty.StorageNote.Text.Contains("retried"), "unobserved history and disk errors are visible");
@@ -164,6 +169,9 @@ internal static class StatisticsSmoke
         Check(empty.AccountsEmpty.IsVisible && !empty.AccountDetail.IsVisible, "no invented account rows on an empty device");
         empty.ConsumptionTab.IsChecked = true;
         Check(empty.ConsumptionStatus.Text.Contains("Reading") && empty.TokenTotalValue.Text == "—", "first read leaves missing values blank");
+        reading!.Report(62); reading.Report(59);
+        await Settle(emptyHost);
+        Check(empty.ConsumptionStatus.Text.Contains("62%") && !empty.UnattributedRow.IsVisible, "index progress never goes backwards or assigns loss before logs arrive");
         pending.SetResult(LocalTokenHistory.Empty);
         await Settle(emptyHost);
         Check(empty.ConsumptionStatus.Text.Contains("No local token") && !empty.ConsumptionRows.IsVisible, "empty logs do not create fake usage");

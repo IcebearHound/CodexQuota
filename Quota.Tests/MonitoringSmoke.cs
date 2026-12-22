@@ -28,6 +28,15 @@ internal static class MonitoringSmoke
         var (both, bothMetrics, bothApi) = TaskbarLayout.FindWidgetSpace(taskbar, 1.5, false, weather, tray, occupied, 44, true, "left", includeApi: true);
         Check(bothMetrics && bothApi && both?.Width == (44 + TaskbarLayout.WidgetApiWidth + TaskbarLayout.WidgetMetricsWidth) * 1.5,
             "a roomy taskbar fits Codex, API and metrics without changing either quota's display");
+        var complete = TaskbarLayout.FindWidgetSpace(taskbar, 1, false, weather, tray, occupied, 44, true, "left", true, true);
+        Check(complete.ShowsBudget && complete.ShowsApi && complete.ShowsMetrics && complete.Bounds?.Width ==
+            44 + TaskbarLayout.WidgetBudgetWidth + TaskbarLayout.WidgetApiWidth + TaskbarLayout.WidgetMetricsWidth,
+            "the overall recommendation fits beside the login, API and both rates");
+        var limited = TaskbarLayout.FindWidgetSpace(narrow, 1, false, null, null, [], 44, true, "left", false, true);
+        Check(limited.ShowsBudget && !limited.ShowsMetrics && limited.Bounds?.Width == 44 + TaskbarLayout.WidgetBudgetWidth,
+            "a narrow gap can show the recommendation without clipping rates");
+        var priority = TaskbarLayout.FindWidgetSpace(narrow, 1, false, null, null, [], 44, true, "left", true, true);
+        Check(priority.ShowsApi && priority.ShowsMetrics && !priority.ShowsBudget, "the API amount stays visible before optional advice");
         var (apiOnly, noMetrics, api) = TaskbarLayout.FindWidgetSpace(narrow, 1, false, null, null, [new(154, 1000, 66, 40)],
             44, true, "left", includeApi: true);
         Check(api && !noMetrics && apiOnly?.Width == 44 + TaskbarLayout.WidgetApiWidth,

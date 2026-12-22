@@ -105,10 +105,14 @@ internal static class ProductScreenshotSmoke
             settings.DetailedTaskbar = true;
             var host = typeof(TaskbarWidget).GetField("host", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(widget)!;
             host.GetType().GetField("<BackgroundColor>k__BackingField", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(host, new RgbColor(239, 243, 247));
+            host.GetType().GetProperty("ShowsBudget")!.SetValue(host, true);
             typeof(TaskbarWidget).GetMethod("UpdateStatus", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(widget, null);
             var body = (Border)widget.Content;
             body.Background = new SolidColorBrush(Color.FromRgb(239, 243, 247));
-            body.Measure(new Size(200, 48)); body.Arrange(new Rect(0, 0, 200, 48)); body.UpdateLayout();
+            var width = 200 + TaskbarLayout.WidgetBudgetWidth;
+            body.Measure(new Size(width, 48)); body.Arrange(new Rect(0, 0, width, 48)); body.UpdateLayout();
+            Check(widget.StripPriority.Text == summary.StripPriority && widget.StripAdvice.Text == summary.StripAdvice &&
+                widget.StripBudget.ActualWidth == TaskbarLayout.WidgetBudgetWidth, "taskbar names the recommended account and shows its overall pace");
             Capture(body, output, "taskbar-bar" + suffix + ".png");
             var flyout = new TaskbarFlyout(widget, main, groups) { Topmost = false };
             try
@@ -116,6 +120,9 @@ internal static class ProductScreenshotSmoke
                 flyout.Show();
                 await Settle(flyout);
                 var panel = (Border)flyout.FindName("FlyoutBody");
+                Check(ReferenceEquals(flyout.FlyoutBudget.Content, main.BudgetSummary.Content) &&
+                    Descendants<QuotaMeter>(flyout.FlyoutBudget).Single() is { IsVisible: true, IsPace: true },
+                    "the expanded panel shows the same live budget as the dashboard");
                 CaptureTaskbarPreview(panel, body, output, suffix);
                 typeof(TaskbarFlyout).GetMethod("SetAccountLayout", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(flyout, [false]);
                 await Settle(flyout); Capture(panel, output, "taskbar-ring-panel" + suffix + ".png");

@@ -58,7 +58,8 @@ internal static class UsageBreakdownRegression
             [At(12).DateTime] = new(ShortSeconds: 600)
         }, zone);
 
-        var reader = new CodexUsageRollouts(home, zone);
+        var store = new AccountStore(Path.Combine(home, "report-cache"));
+        var reader = new CodexUsageRollouts(home, zone, store);
         var data = await reader.ReadAsync(now, default);
         UsageBreakdown Report(UsageGrouping group, int days = 1) => quota.Breakdown(data, now, days, group);
         var tasks = Report(UsageGrouping.Task);
@@ -84,19 +85,51 @@ internal static class UsageBreakdownRegression
         Check(Report(UsageGrouping.Time, 7).Total == tasks.Total && Report(UsageGrouping.Time, 30).Total.Tokens.Total == 456
             && Report(UsageGrouping.Time, 30).Rows.Length == 30, "periods share a common cutoff and use local calendar dates");
 
+        var index = Path.Combine(store.Root, "cache", AccountStore.RolloutCache);
+        Check(File.Exists(index) && !File.ReadAllText(index).Contains("Parent task"), "the on-disk index does not store task titles");
+        var original = data;
+        reader = new CodexUsageRollouts(home, zone, store);
+        using (File.Open(activePath, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            data = await reader.ReadAsync(now, default);
+            Check(!data.Partial && data.Slices.SequenceEqual(original.Slices), "a new reader reuses an unchanged log without opening it");
+        }
+
         using (var writer = new StreamWriter(File.Open(activePath, FileMode.Append, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete)))
         {
             var append = Count(At(12, 3), 30, 30); // New token-counter epoch.
             await writer.WriteAsync(append); await writer.FlushAsync();
             Check((await reader.ReadAsync(now, default)).Slices.Sum(row => row.Tokens.Total) == 456, "an unfinished line never enters the report");
+            reader = new CodexUsageRollouts(home, zone, store);
             await writer.WriteLineAsync(); await writer.FlushAsync();
             data = await reader.ReadAsync(now, default);
             Check(Report(UsageGrouping.Task).Total.Tokens.Total == 475, "append reads a completed record once, including a confirmed counter restart");
         }
+        File.AppendAllText(activePath, Record(now, "response_item", new { text = "PRIVATE_TEXT" + new string('a', 5 * 1024 * 1024) }) +
+            "\n" + Count(At(12, 4), 50, 20) + "\n");
+        data = await new CodexUsageRollouts(home, zone, store).ReadAsync(now, default);
+        Check(!data.Partial && Report(UsageGrouping.Task).Total.Tokens.Total == 495 && !File.ReadAllText(index).Contains("PRIVATE_TEXT"),
+            "large responses spanning buffers are skipped; an appended counter still uses the previous baseline after restart");
+        File.WriteAllText(index, "{");
+        reader = new CodexUsageRollouts(home, zone, store);
+        data = await reader.ReadAsync(now, default);
+        Check(!data.Partial && Report(UsageGrouping.Task).Total.Tokens.Total == 495, "a corrupt index is rebuilt from complete events");
         File.AppendAllText(activePath, "{\"type\":\"event_msg\",\"payload\":{\"type\":\"token_count\"}\n");
         data = await reader.ReadAsync(now, default);
         Check(data.Partial && Report(UsageGrouping.Task).Rows.Single(r => r.Unattributed).Usage.ShortLoss == 9 &&
             Report(UsageGrouping.Time).Total.ShortLoss == 9, "malformed token data stops attribution but does not erase observed quota");
+
+        Write(activePath, now, Meta(At(8), parent, projectB), Count(At(9), 80, 80),
+            Record(now, "response_item", new { text = new string('b', 6 * 1024 * 1024) }));
+        data = await new CodexUsageRollouts(home, zone, store).ReadAsync(now, default);
+        Check(!data.Partial && Report(UsageGrouping.Task).Total.Tokens.Total == 225, "a larger replacement is not mistaken for a tail append");
+        Write(activePath, now, Meta(At(8), parent, projectB), Count(At(9), 20, 20));
+        data = await new CodexUsageRollouts(home, zone, store).ReadAsync(now, default);
+        Check(!data.Partial && Report(UsageGrouping.Task).Total.Tokens.Total == 165, "truncation drops old hourly sums");
+        data = await new CodexUsageRollouts(home, TimeZoneInfo.Utc, store).ReadAsync(now, default);
+        Check(data.Slices.Any(s => s.Task == parent && s.Hour.Hour == 1), "changing time zones rebuilds the local hour index");
+        data = await new CodexUsageRollouts(home, zone, store).ReadAsync(now.AddDays(31), default);
+        Check(data.Slices.Length == 0 && !File.ReadAllText(index).Contains(parent), "expired sessions leave the report and the saved index");
     }
 
     private static string Record(DateTimeOffset time, string type, object payload) => JsonSerializer.Serialize(new { timestamp = time, type, payload });

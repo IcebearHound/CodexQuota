@@ -43,6 +43,7 @@ public static class StorageCleanup
 
     private static bool IsQuotaCache(string name)
     {
+        if (name.Equals(AccountStore.RolloutCache, StringComparison.OrdinalIgnoreCase)) return true;
         if (name.EndsWith(".bak", StringComparison.OrdinalIgnoreCase)) name = name[..^4];
         if (!name.EndsWith(".json", StringComparison.OrdinalIgnoreCase)) return false;
         var id = name[..^5];

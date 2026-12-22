@@ -9,25 +9,36 @@ public sealed class CodexUsageRollouts
     private readonly string home;
     private readonly TimeZoneInfo zone;
     private readonly CodexSessionCatalog catalog;
+    private readonly AccountStore? cache;
+    private DateTime? indexedFrom;
+    private bool dirty;
+    // Only the counters, resume position and grouping keys are needed after restart. Titles
+    // are resolved from the live catalog and no raw JSONL record is ever written to the cache.
+    internal sealed record Index(int Version, string Zone, DateTime Start, Dictionary<string, Checkpoint> Files);
+    internal sealed record Hourly(DateTime Hour, string? Project, string? Model, bool Subscription, TokenTotals Tokens);
+    internal sealed record Checkpoint(long Offset, long Length, DateTime Modified, DateTime Created, string? Id, string? Parent,
+        DateTimeOffset Started, DateTimeOffset CounterAt, TokenTotals? Baseline, string? Project, string? Root, string? Cwd,
+        string? Model, string? SessionModel, bool Forked, bool Incomplete, long CounterOffset, int CounterLength, Hourly[] Hours);
     private readonly SemaphoreSlim reading = new(1);
     private readonly Dictionary<string, Rollout> files = new(StringComparer.OrdinalIgnoreCase);
     private static readonly EnumerationOptions Discovery = new() { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint };
 
-    public CodexUsageRollouts(string? home = null, TimeZoneInfo? zone = null)
+    public CodexUsageRollouts(string? home = null, TimeZoneInfo? zone = null, AccountStore? cache = null)
     {
+        this.cache = cache;
         this.home = home ?? Environment.GetEnvironmentVariable("CODEX_HOME") ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".codex");
         this.zone = zone ?? TimeZoneInfo.Local;
         catalog = new(this.home);
     }
 
-    public async Task<LocalTokenHistory> ReadAsync(DateTimeOffset now, CancellationToken token)
+    public async Task<LocalTokenHistory> ReadAsync(DateTimeOffset now, CancellationToken token, IProgress<int>? progress = null)
     {
         await reading.WaitAsync(token).ConfigureAwait(false);
-        try { return await Task.Run(() => Read(now, token), token).ConfigureAwait(false); }
+        try { return await Task.Run(() => Read(now, token, progress), token).ConfigureAwait(false); }
         finally { reading.Release(); }
     }
 
-    private LocalTokenHistory Read(DateTimeOffset now, CancellationToken token)
+    private LocalTokenHistory Read(DateTimeOffset now, CancellationToken token, IProgress<int>? progress)
     {
         var start = TimeZoneInfo.ConvertTime(now, zone).Date.AddDays(1 - UsageStatistics.RetentionDays);
         var cutoff = new DateTimeOffset(start, zone.GetUtcOffset(start)).UtcDateTime;
@@ -40,6 +51,7 @@ public sealed class CodexUsageRollouts
                 foreach (var path in Directory.EnumerateFiles(Path.Combine(home, folder), "*.jsonl", Discovery))
                 {
                     token.ThrowIfCancellationRequested();
+                    // On Windows enumeration can report the old size until the writer closes.
                     var file = new FileInfo(path);
                     if (file.LastWriteTimeUtc >= cutoff) found.Add(file);
                 }
@@ -52,15 +64,53 @@ public sealed class CodexUsageRollouts
 
         var selected = found.GroupBy(file => FilenameId(file.Name) ?? file.FullName, StringComparer.OrdinalIgnoreCase)
             .Select(group => Canonical(group, group.Key)).ToArray();
+        if (indexedFrom is null && cache?.LoadRolloutIndex() is { Version: 1, Files: not null } saved &&
+            saved.Zone == zone.ToSerializedString() && saved.Start <= start)
+        {
+            indexedFrom = saved.Start;
+            foreach (var (path, entry) in saved.Files)
+                if (Rollout.Restore(entry) is { } restored) files[path] = restored;
+        }
+        if (indexedFrom > start) files.Clear(); // Clock rollback: re-read hours pruned on a later day.
+        dirty |= indexedFrom != start;
+        indexedFrom = start;
         var paths = selected.Select(f => f.FullName).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        foreach (var path in files.Keys.Where(path => !paths.Contains(path)).ToArray()) files.Remove(path);
+        foreach (var path in files.Keys.Where(path => !paths.Contains(path)).ToArray()) { files.Remove(path); dirty = true; }
+
+        var pending = new List<FileInfo>();
         foreach (var file in selected)
         {
-            token.ThrowIfCancellationRequested();
             if (!files.TryGetValue(file.FullName, out var rollout)) files[file.FullName] = rollout = new();
-            try { rollout.Read(file, zone, start, token); }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { partial = true; }
-            partial |= rollout.Incomplete;
+            if (!rollout.Current(file, start)) pending.Add(file);
+        }
+        dirty |= pending.Count != 0;
+        // Each worker owns one file; its cumulative counters must stay in log order.
+        var failed = 0;
+        var bytes = pending.Sum(f => files[f.FullName].BytesToRead(f));
+        long processed = 0;
+        void Advance(int count)
+        {
+            if (progress is null || bytes < 16 * 1024 * 1024) return;
+            var after = Interlocked.Add(ref processed, count);
+            var percent = after * 100 / bytes;
+            if (percent > (after - count) * 100 / bytes && percent < 100) progress.Report((int)percent);
+        }
+        Parallel.ForEach(pending.OrderByDescending(f => f.Length),
+            new ParallelOptions { MaxDegreeOfParallelism = 3, CancellationToken = token }, file =>
+        {
+            try { files[file.FullName].Read(file, zone, start, token, Advance); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Interlocked.Exchange(ref failed, 1); }
+        });
+        partial |= failed != 0 || files.Values.Any(r => r.Incomplete);
+        token.ThrowIfCancellationRequested();
+        if (dirty && cache is not null && failed == 0)
+        {
+            try
+            {
+                cache.SaveRolloutIndex(new(1, zone.ToSerializedString(), start, files.ToDictionary(pair => pair.Key, pair => pair.Value.Save())));
+                dirty = false;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // Indexing is optional.
         }
 
         // Archived copies or replacement snapshots can coexist. Count one rollout per thread.
@@ -129,7 +179,8 @@ public sealed class CodexUsageRollouts
     private sealed class Rollout
     {
         private const int RecordLimit = 4 * 1024 * 1024;
-        private long offset, length = -1;
+        private long offset, length = -1, counterOffset;
+        private int counterLength;
         private DateTime modified, created;
         private DateTimeOffset sessionStarted, counterAt;
         private TokenTotals? baseline;
@@ -140,22 +191,76 @@ public sealed class CodexUsageRollouts
         public bool Incomplete { get; private set; }
         public Dictionary<(DateTime Hour, string? Project, string? Model, bool Subscription), TokenTotals> Hours { get; } = [];
 
-        public void Read(FileInfo file, TimeZoneInfo zone, DateTime start, CancellationToken token)
+        public Checkpoint Save() => new(offset, length, modified, created, Id, Parent, sessionStarted, counterAt,
+            baseline, project, root, cwd, model, sessionModel, forked, Incomplete, counterOffset, counterLength,
+            Hours.Select(h => new Hourly(h.Key.Hour, h.Key.Project, h.Key.Model, h.Key.Subscription, h.Value)).ToArray());
+
+        public static Rollout? Restore(Checkpoint entry)
+        {
+            if (entry is not { Hours: not null, Offset: >= 0 } || entry.Offset > entry.Length ||
+                entry.CounterOffset < 0 || entry.CounterLength is < 0 or > RecordLimit || entry.CounterOffset > entry.Offset - entry.CounterLength ||
+                entry.Created == default || entry.Modified == default || entry.Id != CodexThreadLink.NormalizeId(entry.Id)) return null;
+            var result = new Rollout
+            {
+                offset = entry.Offset, length = entry.Length, modified = entry.Modified, created = entry.Created,
+                counterOffset = entry.CounterOffset, counterLength = entry.CounterLength,
+                Id = entry.Id, Parent = entry.Parent, sessionStarted = entry.Started, counterAt = entry.CounterAt,
+                baseline = entry.Baseline, project = entry.Project, root = entry.Root, cwd = entry.Cwd,
+                model = entry.Model, sessionModel = entry.SessionModel, forked = entry.Forked, Incomplete = entry.Incomplete
+            };
+            foreach (var h in entry.Hours)
+            {
+                if (h is null || h.Tokens.Total <= 0 || !result.Hours.TryAdd((h.Hour, h.Project, h.Model, h.Subscription), h.Tokens)) return null;
+            }
+            return result;
+        }
+
+        public bool Current(FileInfo file, DateTime start)
         {
             foreach (var old in Hours.Keys.Where(key => key.Hour < start).ToArray()) Hours.Remove(old);
+            return file.Length == length && file.LastWriteTimeUtc == modified && file.CreationTimeUtc == created;
+        }
+
+        public long BytesToRead(FileInfo file) =>
+            file.CreationTimeUtc == created && file.Length > length ? file.Length - offset : file.Length;
+
+        // A rewritten file may be larger but have the same creation time. Recheck the last
+        // cumulative event at its saved byte position before trusting an apparent append.
+        private bool CanResume(FileStream stream)
+        {
+            if (offset == 0) return true;
+            if (counterLength == 0) return false;
+            stream.Position = counterOffset;
+            var record = new byte[counterLength];
+            stream.ReadExactly(record);
+            try
+            {
+                using var json = JsonDocument.Parse(record);
+                var item = json.RootElement;
+                return item.ValueKind == JsonValueKind.Object && item.Str("type") == "event_msg" &&
+                    DateTimeOffset.TryParse(item.Str("timestamp"), out var at) && at == counterAt &&
+                    item.TryGetProperty("payload", out var data) && data.ValueKind == JsonValueKind.Object &&
+                    data.Str("type") == "token_count" && data.TryGetProperty("info", out var info) && info.ValueKind == JsonValueKind.Object &&
+                    info.TryGetProperty("total_token_usage", out var total) && Counts(total) == baseline;
+            }
+            catch (JsonException) { return false; }
+        }
+
+        public void Read(FileInfo file, TimeZoneInfo zone, DateTime start, CancellationToken token, Action<int> advance)
+        {
             var changed = file.LastWriteTimeUtc;
             var creation = file.CreationTimeUtc;
-            if (file.Length == length && changed == modified && creation == created) return;
-            using var stream = file.Open(FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var stream = new FileStream(file.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete,
+                bufferSize: 1, FileOptions.SequentialScan);
             var end = stream.Length;
-            if (creation != created || end <= length)
+            if (creation != created || end <= length || offset > end || !CanResume(stream))
             {
-                offset = 0; length = -1; created = creation; Id = Parent = project = root = cwd = model = sessionModel = null;
+                counterOffset = offset = 0; counterLength = 0; length = -1; created = creation; Id = Parent = project = root = cwd = model = sessionModel = null;
                 baseline = null; sessionStarted = counterAt = default; forked = Incomplete = false; Hours.Clear();
             }
             stream.Position = offset;
-            var buffer = ArrayPool<byte>.Shared.Rent(128 * 1024);
-            ArrayBufferWriter<byte>? pending = null;
+            var buffer = ArrayPool<byte>.Shared.Rent(end - offset > 128 * 1024 ? 512 * 1024 : 128 * 1024);
+            var pending = new ArrayBufferWriter<byte>();
             var skip = false;
             try
             {
@@ -164,29 +269,31 @@ public sealed class CodexUsageRollouts
                     token.ThrowIfCancellationRequested();
                     var position = stream.Position;
                     var count = stream.Read(buffer, 0, (int)Math.Min(end - position, buffer.Length));
-                    if (count == 0) break;
+                    if (count == 0) throw new EndOfStreamException();
+                    advance(count);
                     var remaining = buffer.AsMemory(0, count);
                     while (!remaining.IsEmpty)
                     {
                         var newline = remaining.Span.IndexOf((byte)'\n');
                         var segment = newline < 0 ? remaining : remaining[..newline];
+                        if (!skip && pending.WrittenCount == 0) skip = IgnorePayload(segment.Span);
                         if (!skip)
                         {
-                            if (pending is null && newline >= 0) Apply(segment, zone, start);
-                            else if ((pending?.WrittenCount ?? 0) + segment.Length <= RecordLimit)
+                            if (pending.WrittenCount == 0 && newline >= 0) Apply(segment, zone, start);
+                            else if (pending.WrittenCount + segment.Length <= RecordLimit)
                             {
-                                (pending ??= new()).Write(segment.Span);
+                                pending.Write(segment.Span);
                                 if (newline >= 0) Apply(pending.WrittenMemory, zone, start);
                             }
                             else
                             {
-                                if (pending is not null && Relevant(pending.WrittenSpan)) Incomplete = true;
+                                if (Relevant(pending.WrittenSpan)) Incomplete = true;
                                 skip = true;
                             }
                         }
                         if (newline < 0) break;
                         offset = position + count - remaining.Length + newline + 1;
-                        pending = null; skip = false;
+                        pending.ResetWrittenCount(); skip = false;
                         remaining = remaining[(newline + 1)..];
                     }
                 }
@@ -195,13 +302,32 @@ public sealed class CodexUsageRollouts
             finally { ArrayPool<byte>.Shared.Return(buffer, clearArray: true); }
         }
 
+        // Most bytes are chat text, images and tool output. For Codex's standard envelope we
+        // can discard those lines before buffering a multi-megabyte record across reads.
+        // Other key orders, whitespace and split headers fall back to the regular parser.
+        private static bool IgnorePayload(ReadOnlySpan<byte> line)
+        {
+            if (!line.StartsWith("{\"timestamp\":\""u8)) return false;
+            var rest = line["{\"timestamp\":\""u8.Length..];
+            var end = rest.IndexOf((byte)'"');
+            if (end < 0) return false;
+            rest = rest[(end + 1)..];
+            if (rest.StartsWith(",\"type\":\"response_item\","u8)) return true;
+            ReadOnlySpan<byte> prefix = ",\"type\":\"event_msg\",\"payload\":{\"type\":\""u8;
+            if (!rest.StartsWith(prefix)) return false;
+            var type = rest[prefix.Length..];
+            var close = type.IndexOf((byte)'"');
+            return close > 0 && !type[..close].Contains((byte)'\\') &&
+                !type[..close].SequenceEqual("token_count"u8) && !type[..close].SequenceEqual("task_started"u8);
+        }
+
         private static bool Relevant(ReadOnlySpan<byte> line) => line.IndexOf("\"session_meta\""u8) >= 0 ||
             line.IndexOf("\"turn_context\""u8) >= 0 || line.IndexOf("\"token_count\""u8) >= 0 || line.IndexOf("\"task_started\""u8) >= 0;
 
         private void Apply(ReadOnlyMemory<byte> line, TimeZoneInfo zone, DateTime start)
         {
             if (!Relevant(line.Span)) return;
-            if (line.Span.StartsWith(new byte[] { 0xEF, 0xBB, 0xBF })) line = line[3..];
+            if (line.Span.StartsWith("\uFEFF"u8)) line = line[3..];
             try
             {
                 using var json = JsonDocument.Parse(line);
@@ -240,6 +366,7 @@ public sealed class CodexUsageRollouts
                 if (time < counterAt || data.Str("type") != "token_count" || !data.TryGetProperty("info", out var info) || info.ValueKind != JsonValueKind.Object
                     || !info.TryGetProperty("total_token_usage", out var total) || Counts(total) is not { } counts) return;
                 var previous = baseline;
+                counterOffset = offset; counterLength = line.Length;
                 baseline = counts; counterAt = time; // Repeated quota-only events report the same counters.
                 if (time < sessionStarted) return; // Copied history supplies a baseline, never new usage.
                 if (previous is null || counts.Total < previous.Value.Total)

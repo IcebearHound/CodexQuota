@@ -35,6 +35,7 @@ public partial class MainWindow : Window
     private bool deferredStartupGuide;
     private bool refreshing, syncingCcSwitch, exiting, loggingIn, noticeIsCli;
     public RefreshStatusViewModel RefreshStatus { get; } = new();
+    internal Binding BudgetBinding => new(nameof(ContentControl.Content)) { Source = BudgetSummary, Mode = BindingMode.OneWay };
     private bool nativeWindowLost, visibleBeforeNativeLoss;
     private bool closedHandled;
     internal bool IsExiting => exiting;
@@ -64,6 +65,7 @@ public partial class MainWindow : Window
         if (!demo) ReadTunHealth = () => CodexTunLauncher.ReadySinceUtc(store.Root);
         queueFrenzy = (cli, id, chats, cutoff, canStart, token) => CodexContinuation.QueueAsync(cli, id, chats, cutoff, canStart, token,
             settings.ReadCodexProxy() ?? throw new CodexException("Codex 代理设置无效，请在连接检查中修正。"));
+        usageRollouts = new(cache: store);
         usageStatistics = demo ? DemoStatistics(DateTime.Now) : UsageStatistics.Load(store, DateTimeOffset.UtcNow);
         accountQuotaHistory = demo ? new() : AccountQuotaHistory.Load(store, DateTimeOffset.UtcNow);
         if (!demo) Inbox.Load(new AccountStore(root));

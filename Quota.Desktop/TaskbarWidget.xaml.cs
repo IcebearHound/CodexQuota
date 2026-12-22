@@ -60,7 +60,7 @@ public partial class TaskbarWidget : Window
     public string UnavailableMessage => host.LayoutReady
         ? L.F("任务栏空位不足，额度条已暂停显示。请为任务栏腾出空位，或在外观设置中关闭任务栏额度条。", "There is not enough taskbar space. Free some taskbar space or disable the quota strip in Appearance settings.")
         : L.F("暂时无法读取任务栏布局。请稍候，或在外观设置中重新开关任务栏额度条。", "The taskbar layout is temporarily unavailable. Wait a moment or toggle the taskbar strip in Appearance settings.");
-    public object DockState => new { Attached = host.IsDocked, Hosting = "independent-overlay", Detailed = main.DetailedTaskbar, Widget = host.Bounds, Taskbar = host.TaskbarBounds, host.OccupiedBounds, ActualWidth, ActualHeight, Visible = host.Visible, host.HitTestVisible, Layered = host.Layered, TaskbarBackground = host.BackgroundColor?.Hex, TextColor = PercentText.Foreground?.ToString(), RingColor = ProgressRing.Foreground?.ToString(), TrackColor = ProgressRing.Track?.ToString(), host.LayoutReady, host.Suppressed, host.ShowsApi, Signal = main.CodexStatus.Signal.ToString(), ReadIssue = main.CodexStatus.ReadIssue.ToString(), main.CodexStatus.Breathing, main.CodexStatus.NeedsInput, FlyoutVisible = flyout?.IsVisible == true, host.FlyoutBounds, host.FlyoutNativeVisible, host.FlyoutHitTestVisible, AccountCount = accounts.Count };
+    public object DockState => new { Attached = host.IsDocked, Hosting = "independent-overlay", Detailed = main.DetailedTaskbar, Widget = host.Bounds, Taskbar = host.TaskbarBounds, host.OccupiedBounds, ActualWidth, ActualHeight, Visible = host.Visible, host.HitTestVisible, Layered = host.Layered, TaskbarBackground = host.BackgroundColor?.Hex, TextColor = PercentText.Foreground?.ToString(), RingColor = ProgressRing.Foreground?.ToString(), TrackColor = ProgressRing.Track?.ToString(), host.LayoutReady, host.Suppressed, host.ShowsApi, host.ShowsBudget, Signal = main.CodexStatus.Signal.ToString(), ReadIssue = main.CodexStatus.ReadIssue.ToString(), main.CodexStatus.Breathing, main.CodexStatus.NeedsInput, FlyoutVisible = flyout?.IsVisible == true, host.FlyoutBounds, host.FlyoutNativeVisible, host.FlyoutHitTestVisible, AccountCount = accounts.Count };
     public void ShowAccounts(bool activate = true)
     {
         if (closed) return;
@@ -113,6 +113,7 @@ public partial class TaskbarWidget : Window
     public TaskbarWidget(MainWindow main, ObservableCollection<AccountGroupViewModel> accounts, string? proofDirectory)
     {
         this.main = main; this.accounts = accounts; this.proofDirectory = proofDirectory; InitializeComponent();
+        StripBudget.SetBinding(DataContextProperty, main.BudgetBinding);
         ShowInTaskbar = proofDirectory is not null;
         Bar.MouseRightButtonUp += (_, args) =>
         {
@@ -189,6 +190,7 @@ public partial class TaskbarWidget : Window
     {
         CompactPanel.Visibility = main.DetailedTaskbar ? Visibility.Collapsed : Visibility.Visible;
         FullPanel.Visibility = main.DetailedTaskbar ? Visibility.Visible : Visibility.Collapsed;
+        StripBudget.Visibility = host.ShowsBudget ? Visibility.Visible : Visibility.Collapsed;
         StripMetrics.Visibility = host.ShowsMetrics ? Visibility.Visible : Visibility.Collapsed;
         DataContext = accounts.FirstOrDefault(account => account.HasCurrentLogin);
         var api = ApiAccounts.FirstOrDefault(account => account.Key == selectedApiKey) ?? ApiAccounts.FirstOrDefault();

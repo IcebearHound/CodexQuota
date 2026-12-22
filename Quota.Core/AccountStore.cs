@@ -37,6 +37,9 @@ public sealed class AccountStore
     internal void SaveUsageHours(Dictionary<DateTime, UsageTotals> hours) => Write("usage-hours.json", hours, retainBackup: false);
     internal Dictionary<string, AccountQuotaLog>? LoadAccountQuotaLogs() => Read<Dictionary<string, AccountQuotaLog>>("account-quota-history.json");
     internal void SaveAccountQuotaLogs(Dictionary<string, AccountQuotaLog> logs) => Write("account-quota-history.json", logs, retainBackup: false);
+    internal const string RolloutCache = "usage-rollouts.json";
+    internal CodexUsageRollouts.Index? LoadRolloutIndex() => Read<CodexUsageRollouts.Index>("cache/" + RolloutCache);
+    internal void SaveRolloutIndex(CodexUsageRollouts.Index index) => Write("cache/" + RolloutCache, index, retainBackup: false);
     public WidgetSettings LoadSettings()
     {
         var settings = Read<WidgetSettings>("settings.json") ?? new();

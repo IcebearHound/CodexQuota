@@ -78,40 +78,7 @@
     </StackPanel>
    </Grid>
    <StackPanel Grid.Row="2">
-    <Button x:Name="BudgetSummary" Click="BudgetClick" Margin="3" Padding="10,4"
-            ToolTip="{Binding Content.Hint,RelativeSource={RelativeSource Self}}" AutomationProperties.Name="{Binding Content.AccessibleName,RelativeSource={RelativeSource Self}}">
-     <Button.Template>
-      <ControlTemplate TargetType="Button">
-       <Border x:Name="BudgetCard" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource BorderBrush}"
-               BorderThickness="1" CornerRadius="12" Padding="{TemplateBinding Padding}">
-        <ContentPresenter/>
-       </Border>
-       <ControlTemplate.Triggers>
-        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="BudgetCard" Property="Background" Value="{DynamicResource HoverFill}"/></Trigger>
-        <Trigger Property="IsPressed" Value="True"><Setter TargetName="BudgetCard" Property="Background" Value="{DynamicResource SelectedFill}"/></Trigger>
-        <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="BudgetCard" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
-       </ControlTemplate.Triggers>
-      </ControlTemplate>
-     </Button.Template>
-     <Button.ContentTemplate>
-      <DataTemplate>
-       <StackPanel>
-        <DockPanel>
-         <TextBlock DockPanel.Dock="Right" Text="{Binding Action}" FontWeight="SemiBold" FontSize="12" Foreground="{Binding Color}" VerticalAlignment="Center" Margin="8,0,0,0"/>
-         <TextBlock Text="{Binding PriorityLabel}" Foreground="{DynamicResource Muted}" FontSize="12" VerticalAlignment="Center" Margin="0,0,6,0"
-                    Visibility="{Binding HasChoice,Converter={StaticResource Visible}}"/>
-         <TextBlock x:Name="PriorityAccount" Text="{Binding PriorityName}" TextTrimming="CharacterEllipsis" FontSize="13" FontWeight="SemiBold"/>
-        </DockPanel>
-        <DockPanel Margin="0,3,0,0" Visibility="{Binding HasPace,Converter={StaticResource Visible}}">
-         <TextBlock Style="{StaticResource PanelCaption}" Text="{Binding PaceCaption}"/>
-         <TextBlock DockPanel.Dock="Right" Style="{StaticResource PanelCaption}" Text="{Binding Countdown}"/>
-         <local:QuotaMeter Height="12" Margin="6,0" IsPace="True" Value="{Binding PaceValue}" Foreground="{Binding Color}"
-                           Background="{DynamicResource Track}" BorderBrush="{DynamicResource Muted}" Focusable="False"/>
-        </DockPanel>
-       </StackPanel>
-      </DataTemplate>
-     </Button.ContentTemplate>
-    </Button>
+    <Button x:Name="BudgetSummary" Click="BudgetClick" Margin="3" Style="{StaticResource BudgetSummaryButton}"/>
     <Border x:Name="NoticeBorder" Background="{DynamicResource ButtonFill}" CornerRadius="8" Margin="4,0,4,6" Padding="3" Visibility="Collapsed">
      <Grid>
       <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="24"/></Grid.ColumnDefinitions>

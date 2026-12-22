@@ -189,6 +189,7 @@
       </Grid>
      </DockPanel>
      <Border DockPanel.Dock="Top" Background="{DynamicResource ButtonFill}" CornerRadius="8" Padding="9" Margin="3,0,3,6" Visibility="{Binding CodexStatus.NeedsInput,RelativeSource={RelativeSource AncestorType=local:TaskbarFlyout},Converter={StaticResource Visible}}"><TextBlock Text="{Binding CodexStatus.InputMessage,RelativeSource={RelativeSource AncestorType=local:TaskbarFlyout}}" TextWrapping="Wrap" FontSize="11"/></Border>
+     <Button x:Name="FlyoutBudget" DockPanel.Dock="Top" Margin="3,0,3,4" Style="{StaticResource BudgetSummaryButton}" Click="OpenBudget"/>
      <ScrollViewer x:Name="AccountsScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" MaxHeight="432">
       <ItemsControl x:Name="AccountCards"/>
      </ScrollViewer>

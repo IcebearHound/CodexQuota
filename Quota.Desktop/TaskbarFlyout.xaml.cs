@@ -35,6 +35,7 @@ public partial class TaskbarFlyout : Window
         this.strip = strip;
         this.main = main;
         InitializeComponent();
+        FlyoutBudget.SetBinding(ContentControl.ContentProperty, main.BudgetBinding);
         FlyoutTitleButton.ContextMenu = new HeartMenu(main);
         Left = -10000;
         Top = -10000;
@@ -155,6 +156,7 @@ public partial class TaskbarFlyout : Window
     private async void RefreshAccounts(object sender, RoutedEventArgs args) => await main.RefreshFromPanelAsync();
     private void ClosePanel(object sender, RoutedEventArgs args) => strip.CloseAccounts();
     private void OpenSessionIssues(object sender, RoutedEventArgs args) { strip.CloseAccounts(); main.ShowSessionIssues(); }
+    private void OpenBudget(object sender, RoutedEventArgs args) { strip.CloseAccounts(); main.ShowBudget(); }
     private void OpenSettings(object sender, RoutedEventArgs args) { strip.CloseAccounts(); main.OpenTaskbarSettings(); }
     private void OpenNotifications(object sender, RoutedEventArgs args) { strip.CloseAccounts(); main.ShowNotifications(); }
     private void OpenMain(object sender, RoutedEventArgs args) { strip.CloseAccounts(); main.ShowFromTray(); }

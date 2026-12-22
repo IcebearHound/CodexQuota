@@ -11,7 +11,8 @@ namespace Quota.Desktop;
 
 public partial class StatisticsDashboard
 {
-    private readonly Func<Task<LocalTokenHistory>>? readTokenHistory;
+    private readonly Func<IProgress<int>, Task<LocalTokenHistory>>? readTokenHistory;
+    private int tokenProgress;
     private LocalTokenHistory? tokenHistory;
     private bool readingTokens;
     private bool tokenReadFailed;
@@ -23,8 +24,15 @@ public partial class StatisticsDashboard
     {
         if (readTokenHistory is null || readingTokens) return;
         readingTokens = true;
+        tokenProgress = 0;
         RenderConsumption();
-        try { tokenHistory = await readTokenHistory(); tokenReadFailed = false; }
+        var progress = new Progress<int>(percent =>
+        {
+            if (!readingTokens || tokenHistory is not null || percent <= tokenProgress) return;
+            tokenProgress = percent;
+            ConsumptionStatus.Text = ReadingStatus();
+        });
+        try { tokenHistory = await readTokenHistory(progress); tokenReadFailed = false; }
         catch (OperationCanceledException) { return; }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { tokenReadFailed = true; }
         finally
@@ -33,6 +41,10 @@ public partial class StatisticsDashboard
             if (ConsumptionTab.IsChecked == true) RenderConsumption();
         }
     }
+
+    private string ReadingStatus() => tokenProgress > 0
+        ? L.F("正在读取本机 Token 日志… {0}%", "Reading local token logs… {0}%", tokenProgress)
+        : L.F("正在读取本机 Token 日志…", "Reading local token logs…");
 
     private void GroupingChanged(object sender, RoutedEventArgs e)
     {
@@ -96,7 +108,8 @@ public partial class StatisticsDashboard
         var rows = report.Rows.Where(row => !row.Unattributed &&
             (!byTime || !noData && (days != 1 || row.Time!.Value.Hour <= now.LocalDateTime.Hour))).Select(Display).ToArray();
         var unattributed = report.Rows.FirstOrDefault(row => row.Unattributed);
-        var footer = unattributed is not null ? Display(unattributed) : null;
+        // Until the first read finishes, a blank token table is not evidence of missing attribution.
+        var footer = tokenHistory is not null && unattributed is not null ? Display(unattributed) : null;
         if (!Equals(UnattributedUsage.Content, footer)) UnattributedUsage.Content = footer;
         UnattributedRow.Visibility = footer is not null ? Visibility.Visible : Visibility.Collapsed;
         if (!displayedRows.SequenceEqual(rows))
@@ -109,12 +122,14 @@ public partial class StatisticsDashboard
         ConsumptionStatus.Text = tokenReadFailed
             ? L.F("暂时无法读取本机 Token 日志，将自动重试。", "Could not read local token logs. Reading will be retried.")
             : readingTokens && tokenHistory is null
-                ? L.F("正在读取本机 Token 日志…", "Reading local token logs…")
+                ? ReadingStatus()
                 : data.Partial
                     ? L.F("部分日志无法读取。Token 可能不完整，额度暂不归因。", "Some logs could not be read. Token totals may be incomplete and quota attribution is paused.")
                     : report.Total.Tokens.Total == 0
                         ? L.F("此期间没有记录到本机 Token 用量。", "No local token usage was recorded in this period.")
-                        : "";
+                        : footer is not null && !report.Rows.Any(r => !r.Unattributed && (r.Usage.ShortLoss > 0 || r.Usage.WeekLoss > 0))
+                            ? L.F("额度下降的时段都无法匹配到唯一的订阅分组。切换到「按时间段」查看实测下降。", "No hour with a quota drop matched a single subscription group. Select Time to see measured quota loss.")
+                            : "";
         ConsumptionStatus.Visibility = ConsumptionStatus.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
     }
 
