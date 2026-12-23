@@ -656,6 +656,15 @@ await Test("untrusted login URL is rejected before opening browser", async () =>
 {
     var store = new AccountStore(Path.Combine(testRoot, "evil")); var opened = false; var service = new CodexService(store, (_, profile) => Client("evil", profile), _ => opened = true);
     await Throws<CodexException>(() => service.LoginAsync("fake", Guid.NewGuid().ToString("N"), _ => { }, default)); Check(!opened);
+    await Throws<CodexException>(() => service.LoginAsync("fake", Guid.NewGuid().ToString("N"), _ => { }, default, _ => opened = true)); Check(!opened);
+});
+await Test("per-attempt browser choice receives the official URL and retains RPC completion", async () =>
+{
+    var store = new AccountStore(Path.Combine(testRoot, "private-login")); var record = new AccountRecord(); store.CreateProfile(record.Id);
+    var fallbackOpened = false; Uri? link = null;
+    var service = new CodexService(store, (_, profile) => Client(profile: profile), _ => fallbackOpened = true);
+    var email = await service.LoginAsync("fake", record.Id, _ => { }, default, uri => link = uri);
+    Check(email == "test@example.com" && !fallbackOpened && link?.AbsoluteUri == "https://auth.openai.com/authorize");
 });
 await Test("login cancellation closes the live protocol process", async () =>
 {

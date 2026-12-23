@@ -412,7 +412,8 @@ public partial class MainWindow : Window
         try
         {
             loggingIn = true; store.CreateProfile(record.Id);
-            var dialog = new LoginDialog(AccountDialogOwner, L.T("账号 ") + accounts.Count, false, lifetime.Token, (progress, ct) => service.LoginAsync(cli, record.Id, progress, ct));
+            var dialog = new LoginDialog(AccountDialogOwner, L.T("账号 ") + accounts.Count, false, lifetime.Token,
+                (progress, ct, launch) => service.LoginAsync(cli, record.Id, progress, ct, launch), EdgePrivateBrowser.Find());
             if (dialog.ShowDialog() != true) return new(AccountConnectionOutcome.Canceled);
             record.Name = AccountStore.CleanName(dialog.AccountName); record.Email = dialog.Email;
             // Persist before exposing a new account to the UI.
@@ -461,7 +462,7 @@ public partial class MainWindow : Window
         try
         {
             loggingIn = true; account.IsRefreshing = true; store.CreateProfile(pending.Id);
-            var dialog = new LoginDialog(AccountDialogOwner, account.Name, true, lifetime.Token, (progress, ct) => service.LoginAsync(cli, pending.Id, progress, ct));
+            var dialog = new LoginDialog(AccountDialogOwner, account.Name, true, lifetime.Token, (progress, ct, _) => service.LoginAsync(cli, pending.Id, progress, ct));
             if (dialog.ShowDialog() == true)
             {
                 var replacement = CommitRelogin(account, pending, dialog.AccountName, dialog.Email); committed = true;

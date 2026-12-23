@@ -121,7 +121,7 @@ internal static class AccountFlowSmoke
         var owner = (Window)typeof(MainWindow).GetProperty("AccountDialogOwner", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(main)!;
         Check(owner == settings, "account dialogs use the visible settings window as owner");
         var attempts = 0;
-        var login = new LoginDialog(owner, "Fixture account", true, CancellationToken.None, (_, _) =>
+        var login = new LoginDialog(owner, "Fixture account", true, CancellationToken.None, (_, _, _) =>
             ++attempts == 1 ? Task.FromCanceled<string?>(new CancellationToken(true)) : Task.FromResult<string?>("fixture@example.com"));
         Exception? failure = null;
         login.Loaded += (_, _) => login.Dispatcher.BeginInvoke(() =>
@@ -151,10 +151,68 @@ internal static class AccountFlowSmoke
         }
         finally { login.Close(); settings.Close(); }
         var hidden = new Window();
-        var standalone = new LoginDialog(hidden, "Fixture", false, CancellationToken.None, (_, _) => Task.FromResult<string?>(null));
+        var standalone = new LoginDialog(hidden, "Fixture", false, CancellationToken.None, (_, _, _) => Task.FromResult<string?>(null));
         try { Check(standalone.Owner is null && standalone.WindowStartupLocation == WindowStartupLocation.CenterScreen, "hidden owners use a standalone centered dialog"); }
         finally { standalone.Close(); hidden.Close(); }
         Console.WriteLine("PASS login from a hidden owner uses the shared standalone dialog layout");
+    }
+
+    public static void CheckPrivateLoginDialog(MainWindow main, string? previewDir)
+    {
+        var url = new Uri("https://auth.openai.com/authorize?state=fixture%2Bstate&client_id=fixture");
+        var path = @"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe";
+        var finish = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var attempts = 0;
+        string? clipboard = null;
+        var dialog = new LoginDialog(main, "Fixture account", false, CancellationToken.None, (progress, ct, launch) =>
+        {
+            attempts++;
+            if (attempts == 1)
+            {
+                Check(launch is null, "default login preserves the Windows browser route");
+                return Task.FromException<string?>(new CodexException("Fixture retry"));
+            }
+            Check(launch is not null, "private choices supply their own URL handler");
+            launch!(url);
+            progress("请在浏览器中完成登录，窗口会自动继续。");
+            return finish.Task.WaitAsync(ct);
+        }, link =>
+        {
+            var start = EdgePrivateBrowser.StartInfo(path, link);
+            Check(start.FileName == path && !start.UseShellExecute && start.ArgumentList.SequenceEqual(["--inprivate", url.AbsoluteUri]),
+                "Edge receives the original URL as one argument and an explicit InPrivate switch");
+            throw new CodexException("无法打开 Edge InPrivate。请选择「无痕窗口」，复制链接后自行打开。");
+        }) { WriteClipboard = text => clipboard = text };
+        Exception? failure = null;
+        dialog.Loaded += (_, _) => dialog.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () =>
+        {
+            try
+            {
+                Button FindButton(string text) => Descendants<Button>(dialog).Single(button => Equals(button.Content, L.T(text)));
+                RadioButton Choice(string text) => Descendants<RadioButton>(dialog).Single(choice => Equals(choice.Content, L.T(text)));
+                void Click(string text) => FindButton(text).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Check(Choice("默认浏览器").IsChecked == true, "regular login stays the default");
+                if (previewDir is not null) GuideSmoke.Capture(dialog, previewDir, "native-login.png");
+                Click("在浏览器中登录");
+                Choice("Edge InPrivate").IsChecked = true;
+                Click("在浏览器中登录");
+                Check(Descendants<TextBlock>(dialog).Any(text => text.Text == L.T("无法打开 Edge InPrivate。请选择「无痕窗口」，复制链接后自行打开。")),
+                    "Edge launch failures offer manual recovery");
+                Choice("无痕窗口").IsChecked = true;
+                Click("生成登录链接");
+                Check(!Choice("默认浏览器").IsEnabled && FindButton("复制登录链接").IsVisible && clipboard is null,
+                    "manual login leaves the browser alone and waits for an explicit copy");
+                Click("复制登录链接");
+                Check(clipboard == url.AbsoluteUri && attempts == 3, "copy preserves the verified URL without starting a second login");
+                if (previewDir is not null) { dialog.UpdateLayout(); GuideSmoke.Capture(dialog, previewDir, "native-login-private.png"); }
+                finish.SetResult("fixture@example.com");
+            }
+            catch (Exception error) { failure = error; dialog.Close(); }
+        });
+        var confirmed = dialog.ShowDialog();
+        if (failure is not null) throw failure;
+        Check(confirmed == true && dialog.Email == "fixture@example.com", "manual login closes only after completion");
+        Console.WriteLine("PASS native login follows the default, requests Edge InPrivate, and can recover via manual private sign-in");
     }
 
     public static async Task CheckImportNotices(MainWindow main, AccountStore store)

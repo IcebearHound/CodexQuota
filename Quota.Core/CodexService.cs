@@ -40,7 +40,8 @@ public sealed class CodexService(AccountStore store, Func<string, string?, Codex
                 "-c", "features.apps=false", "-c", "web_search=\"disabled\""], chatGptOnly: true, proxy: Proxy()) : factory(cli, profile);
         return await CodexQuotaPrimer.RunAsync(client, canSend, directory, canStart, ct);
     }
-    public async Task<string?> LoginAsync(string cli, string profileId, Action<string> progress, CancellationToken ct)
+    public async Task<string?> LoginAsync(string cli, string profileId, Action<string> progress, CancellationToken ct,
+        Action<Uri>? launchBrowser = null)
     {
         var path = store.ProfilePath(profileId);
         await using var client = CreateClient(cli, path);
@@ -53,7 +54,12 @@ public sealed class CodexService(AccountStore store, Func<string, string?, Codex
         {
             var authUrl = start.Str("authUrl");
             if (authUrl is null || !Uri.TryCreate(authUrl, UriKind.Absolute, out var uri) || uri.Scheme != "https" || !(uri.Host == "auth.openai.com" || uri.Host == "chatgpt.com")) throw new CodexException("Codex 未返回有效的官方登录地址，请更新 Codex。 ");
-            try { if (openBrowser is null) Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true }); else openBrowser(uri); }
+            ct.ThrowIfCancellationRequested();
+            try
+            {
+                if ((launchBrowser ?? openBrowser) is { } launch) launch(uri);
+                else Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true })?.Dispose();
+            }
             catch (System.ComponentModel.Win32Exception) { throw new CodexException("无法打开默认浏览器，请检查 Windows 默认浏览器设置。"); }
             progress("请在浏览器中完成登录，窗口会自动继续。");
             JsonElement result;

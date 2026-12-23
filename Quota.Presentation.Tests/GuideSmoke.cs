@@ -710,6 +710,8 @@ internal static class GuideSmoke
             NativeWindowSmoke.CheckNotificationRecovery(main, store);
             AccountFlowSmoke.CheckReloginCommit(main, store);
             await AccountFlowSmoke.CheckLoginDialogs(main);
+            var preview = Array.IndexOf(args, "--preview-dir");
+            AccountFlowSmoke.CheckPrivateLoginDialog(main, preview >= 0 ? args[preview + 1] : null);
             await AccountFlowSmoke.CheckImportNotices(main, store);
             AccountFlowSmoke.CheckRemovalDuringRefresh(main, store);
         }

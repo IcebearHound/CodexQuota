@@ -2,7 +2,9 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 
 namespace Quota.Desktop;
@@ -107,46 +109,114 @@ public sealed class LoginDialog : Window
     private readonly TextBox input;
     private readonly TextBlock status;
     private readonly Button login;
+    private readonly Button copyLink;
+    private readonly UniformGrid? browserChoices;
+    private readonly RadioButton? edgeChoice, manualChoice;
+    private readonly Action<Uri>? openEdge;
     private readonly CancellationTokenSource cancel;
-    private readonly Func<Action<string>, CancellationToken, Task<string?>> action;
+    private readonly Func<Action<string>, CancellationToken, Action<Uri>?, Task<string?>> action;
+    private Uri? manualLink;
     private bool completed, working, closingRequested;
     public string AccountName => input.Text.Trim();
     public string? Email { get; private set; }
-    public LoginDialog(Window owner, string name, bool relogin, CancellationToken lifetime, Func<Action<string>, CancellationToken, Task<string?>> action)
+    internal Action<string> WriteClipboard { private get; set; } = Clipboard.SetText;
+    internal LoginDialog(Window owner, string name, bool relogin, CancellationToken lifetime,
+        Func<Action<string>, CancellationToken, Action<Uri>?, Task<string?>> action, Action<Uri>? openEdge = null)
     {
-        this.action = action; cancel = CancellationTokenSource.CreateLinkedTokenSource(lifetime);
+        this.action = action; this.openEdge = openEdge; cancel = CancellationTokenSource.CreateLinkedTokenSource(lifetime);
         DialogLayout.Configure(this, owner, relogin ? L.T("重新登录") : L.T("添加账号"), 420);
         var root = new StackPanel { Margin = new Thickness(26, 10, 26, 26) }; DialogLayout.Frame(this, root);
         root.Children.Add(DialogLayout.Text(relogin ? L.T("重新连接账号") : L.T("连接一个新账号"), 23));
         root.Children.Add(DialogLayout.Text(L.T("通过 Codex 官方页面登录。每个账号独立保存，登录完成后即可同时查看额度。"), 12, true));
         root.Children.Add(DialogLayout.Text(L.T("账号名称"), 12));
         input = new TextBox { Text = name, MaxLength = 40, Margin = new Thickness(0, 0, 0, 18) }; root.Children.Add(input);
+        if (!relogin)
+        {
+            var label = DialogLayout.Text("登录方式", 12);
+            root.Children.Add(label);
+            browserChoices = new UniformGrid { Rows = 1, Margin = new Thickness(0, 0, -7, 12) };
+            AutomationProperties.SetLabeledBy(browserChoices, label);
+            RadioButton Choice(string title)
+            {
+                var choice = new RadioButton { Content = L.T(title), Style = (Style)FindResource("IntervalChoice"), FontSize = 12 };
+                browserChoices.Children.Add(choice);
+                return choice;
+            }
+            var defaultChoice = Choice("默认浏览器"); defaultChoice.IsChecked = true;
+            if (openEdge is not null) edgeChoice = Choice("Edge InPrivate");
+            manualChoice = Choice("无痕窗口");
+            root.Children.Add(browserChoices);
+            foreach (RadioButton choice in browserChoices.Children) choice.Checked += (_, _) => UpdateBrowserChoice();
+        }
         status = DialogLayout.Text(L.T("浏览器中请选择你要添加的账号。"), 12, true); root.Children.Add(status);
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 8, 0, 0) };
         var back = new Button { Content = L.T("取消"), Margin = new Thickness(0, 0, 8, 0), IsCancel = true }; back.Click += (_, _) => Close();
         login = new Button { Content = L.T("在浏览器中登录"), IsDefault = true }; login.Click += LoginClick;
-        buttons.Children.Add(back); buttons.Children.Add(login); root.Children.Add(buttons);
-        Closing += (_, e) => { if (!completed) cancel.Cancel(); if (working) { e.Cancel = true; closingRequested = true; status.Text = L.T("正在取消登录…"); } };
+        copyLink = new Button { Content = L.T("复制登录链接"), Visibility = Visibility.Collapsed }; copyLink.Click += (_, _) => CopyLink();
+        buttons.Children.Add(back); buttons.Children.Add(login); buttons.Children.Add(copyLink); root.Children.Add(buttons);
+        Closing += (_, e) =>
+        {
+            if (working) { e.Cancel = true; closingRequested = true; copyLink.IsEnabled = false; status.Text = L.T("正在取消登录…"); }
+            if (!completed) cancel.Cancel();
+        };
         Closed += (_, _) => { cancel.Cancel(); cancel.Dispose(); };
         Loaded += (_, _) => { input.Focus(); input.SelectAll(); };
     }
-    private async void LoginClick(object sender, RoutedEventArgs e)
+
+    private void UpdateBrowserChoice()
     {
-        if (string.IsNullOrWhiteSpace(input.Text)) { status.Text = L.T("请先输入账号名称。"); input.Focus(); return; }
-        working = true; login.IsEnabled = false; input.IsEnabled = false; status.Text = L.T("正在连接 Codex…");
+        var manual = manualChoice?.IsChecked == true;
+        login.Content = L.T(manual ? "生成登录链接" : "在浏览器中登录");
+        status.Text = L.T(manual ? "生成链接后，复制到任意浏览器的无痕窗口中登录。" : "浏览器中请选择你要添加的账号。");
+    }
+
+    private void CopyLink()
+    {
+        if (manualLink is null || cancel.IsCancellationRequested) return;
         try
         {
-            Email = await action(message => Dispatcher.Invoke(() => status.Text = L.T(message)), cancel.Token);
+            WriteClipboard(manualLink.AbsoluteUri);
+            status.Text = L.T("链接已复制。请粘贴到无痕窗口中登录；此窗口会自动继续。");
+        }
+        catch (System.Runtime.InteropServices.ExternalException) { status.Text = L.T("剪贴板正忙，请再次复制登录链接。"); }
+    }
+
+    private async void LoginClick(object sender, RoutedEventArgs e)
+    {
+        if (working || cancel.IsCancellationRequested) return;
+        if (string.IsNullOrWhiteSpace(input.Text)) { status.Text = L.T("请先输入账号名称。"); input.Focus(); return; }
+        var manual = manualChoice?.IsChecked == true;
+        working = true; login.IsEnabled = false; input.IsEnabled = false; status.Text = L.T("正在连接 Codex…");
+        if (browserChoices is not null) browserChoices.IsEnabled = false;
+        try
+        {
+            Action<Uri>? launch = edgeChoice?.IsChecked == true ? openEdge : null;
+            if (manual) launch = uri => Dispatcher.Invoke(() =>
+            {
+                cancel.Token.ThrowIfCancellationRequested();
+                manualLink = uri;
+                login.Visibility = Visibility.Collapsed;
+                copyLink.Visibility = Visibility.Visible;
+                copyLink.Focus();
+                status.Text = L.T("请复制链接并在无痕窗口中登录；此窗口会自动继续。");
+            });
+            Email = await action(message => Dispatcher.Invoke(() => { if (!manual && !closingRequested) status.Text = L.T(message); }), cancel.Token, launch);
             cancel.Token.ThrowIfCancellationRequested();
             working = false; completed = true; DialogResult = true;
         }
         catch (OperationCanceledException) { status.Text = L.T("登录已取消，可以重新尝试。"); login.Content = L.T("重新尝试"); }
-        catch (Exception ex) when (ex is Quota.Core.CodexException or System.IO.IOException or UnauthorizedAccessException) { status.Text = ex is Quota.Core.CodexException ? L.Error(ex.Message) : L.T("无法保存登录，请检查本地文件权限。"); login.Content = L.T("重新尝试"); login.IsEnabled = true; input.IsEnabled = true; }
+        catch (Exception ex) when (ex is Quota.Core.CodexException or System.IO.IOException or UnauthorizedAccessException) { status.Text = ex is Quota.Core.CodexException ? L.Error(ex.Message) : L.T("无法保存登录，请检查本地文件权限。"); login.Content = L.T("重新尝试"); }
         finally
         {
             working = false;
+            manualLink = null;
             if (closingRequested) Close();
-            else if (!completed && !cancel.IsCancellationRequested) { login.IsEnabled = true; input.IsEnabled = true; }
+            else if (!completed && !cancel.IsCancellationRequested)
+            {
+                copyLink.Visibility = Visibility.Collapsed; login.Visibility = Visibility.Visible;
+                login.IsEnabled = true; input.IsEnabled = true;
+                if (browserChoices is not null) browserChoices.IsEnabled = true;
+            }
         }
     }
 }
