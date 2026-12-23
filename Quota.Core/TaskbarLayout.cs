@@ -5,6 +5,31 @@ public static class TaskbarLayout
     public const double WidgetMetricsWidth = 88;
     public const double WidgetApiWidth = 80;
     public const double WidgetBudgetWidth = 118;
+    internal const double WidgetQuotaPairRingWidth = 120;
+    internal const double WidgetQuotaPairBarWidth = 156;
+
+    public static (PixelRect? Bounds, bool ShowsMetrics, bool ShowsApi, bool ShowsBudget, bool ShowsQuotaPair) FindQuotaStripSpace(
+        PixelRect taskbar, double scale, bool startAlignedLeft, PixelRect? widgets, PixelRect? tray, IEnumerable<PixelRect> occupied,
+        double baseWidth, bool detailed, bool includeMetrics, string placement, bool includeApi, bool includeBudget, bool includeQuotaPair)
+    {
+        (PixelRect? Bounds, bool ShowsMetrics, bool ShowsApi, bool ShowsBudget) Fit(double width)
+            => FindWidgetSpace(taskbar, scale, startAlignedLeft, widgets, tray, occupied, width, includeMetrics, placement, includeApi, includeBudget);
+        (PixelRect? Bounds, bool ShowsMetrics, bool ShowsApi, bool ShowsBudget)? single = null;
+        if (includeQuotaPair && taskbar.Height >= 36 * scale)
+        {
+            var pairWidth = Math.Max(baseWidth, detailed ? WidgetQuotaPairBarWidth : WidgetQuotaPairRingWidth);
+            var pair = Fit(pairWidth);
+            if (pair.Bounds is { } bounds && bounds.Width >= Math.Round(pairWidth * scale))
+            {
+                // Keep the separate API reading if it fits only alongside the single-window strip.
+                if (includeApi && !pair.ShowsApi) single = Fit(baseWidth);
+                if (single is not { ShowsApi: true })
+                    return (bounds, pair.ShowsMetrics, pair.ShowsApi, pair.ShowsBudget, true);
+            }
+        }
+        var fallback = single ?? Fit(baseWidth);
+        return (fallback.Bounds, fallback.ShowsMetrics, fallback.ShowsApi, fallback.ShowsBudget, false);
+    }
 
     public static (PixelRect? Bounds, bool ShowsMetrics) FindWidgetSpace(PixelRect taskbar, double scale, bool startAlignedLeft, PixelRect? widgets, PixelRect? tray, IEnumerable<PixelRect> occupied, double baseWidth, bool includeMetrics, string placement)
     {

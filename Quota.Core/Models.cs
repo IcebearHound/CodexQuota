@@ -60,6 +60,10 @@ public sealed class UsageSnapshot
     public bool ResetCreditDetailsKnown { get; set; }
     public List<ResetCredit> ResetCredits { get; set; } = [];
     public bool HasLowQuota => Buckets.SelectMany(x => x.Windows).Any(x => x.Remaining <= 20);
+    public (QuotaWindow Short, QuotaWindow Weekly)? PlusQuotaWindows() =>
+        UsageStatistics.OrdinaryBucket(this) is { } codex && string.Equals(codex.Plan?.Trim(), "plus", StringComparison.OrdinalIgnoreCase) &&
+        UsageStatistics.OrdinaryWindow(codex, 300) is { } shortWindow && UsageStatistics.OrdinaryWindow(codex, 10080) is { } weeklyWindow
+            ? (shortWindow, weeklyWindow) : null;
     public static UsageSnapshot Parse(JsonElement usage, JsonElement account)
     {
         if (usage.ValueKind != JsonValueKind.Object || account.ValueKind != JsonValueKind.Object) throw new JsonException("额度响应格式无效。");
@@ -166,6 +170,7 @@ public sealed class WidgetSettings
     // Retained only to read older settings. The independent desktop widget was removed.
     public bool DesktopWidgetEnabled { get; set; }
     public bool TaskbarWidgetEnabled { get; set; } = true;
+    public bool ShowTaskbarBudget { get; set; }
     public bool DetailedTaskbar { get; set; }
     public int TaskbarVersion { get; set; }
     public double TaskbarOffset { get; set; } = 8;

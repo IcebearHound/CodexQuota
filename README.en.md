@@ -179,7 +179,7 @@ The dashboard and compact widget show rates in their headers. The pinned widget 
 
 Click the taskbar widget once to pin its account panel open and again to close it. Hover for a temporary preview. Its context menu changes the layout of both the widget and the expanded panel without changing the main window. See the [ring panel](docs/images/taskbar-ring-panel-en.png) or the [single-column status-bar panel](docs/images/taskbar-preview-en.png).
 
-The pinned quota always belongs to the current Codex login. It shows a dash until verified. When space permits, the strip also suggests which account to use and shows the overall pace. A suggestion never switches accounts. On crowded taskbars the current quota and API balance take priority. Scroll over the API section to browse organizations.
+The pinned quota always belongs to the current Codex login. It shows a dash until verified. Ring and bar layouts both show the 5-hour and weekly quotas for Plus accounts. If the strip is too crowded, open the flyout to see both. To show which account to use first and the overall quota pace, turn on **Show account recommendation** under **Settings → Widgets → Taskbar widget** (off by default). Scroll over the API section to browse organizations. A suggestion never switches accounts.
 
 The flyout always shows the same recommendation card as the main dashboard. Hover for the remaining balance, or click to compare balances and reset times under Usage statistics → Account quotas.
 

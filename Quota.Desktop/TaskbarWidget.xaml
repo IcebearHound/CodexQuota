@@ -2,6 +2,7 @@
  <Window.Resources>
   <FontFamily x:Key="TaskbarFont">Segoe UI Variable Text, Segoe UI</FontFamily>
   <SolidColorBrush x:Key="TaskbarText" Color="White"/>
+  <SolidColorBrush x:Key="TaskbarTrack" Color="#41FFFFFF"/>
   <SolidColorBrush x:Key="Accent" Color="White"/>
   <SolidColorBrush x:Key="Warning" Color="#FFC14F"/>
   <Style TargetType="local:StatusLamp">
@@ -12,6 +13,26 @@
    <Setter Property="FontWeight" Value="Normal"/>
    <Setter Property="TextOptions.TextFormattingMode" Value="Display"/>
   </Style>
+  <DataTemplate x:Key="StripCycleRing">
+   <StackPanel Width="55">
+    <Grid Width="25" Height="25" HorizontalAlignment="Center">
+     <local:QuotaRing StrokeThickness="2.2" Value="{Binding Window.Value,Mode=OneWay}" Foreground="{DynamicResource TaskbarText}" Track="{DynamicResource TaskbarTrack}"/>
+     <TextBlock Text="{Binding Window.Percent}" FontSize="9" Foreground="{DynamicResource TaskbarText}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+    </Grid>
+    <Viewbox MaxWidth="53" StretchDirection="DownOnly">
+     <TextBlock FontSize="9.5" Foreground="{DynamicResource TaskbarText}"><Run Text="{Binding Caption,Mode=OneWay}"/><Run Text=" · "/><Run Text="{Binding Reset,Mode=OneWay}"/></TextBlock>
+    </Viewbox>
+   </StackPanel>
+  </DataTemplate>
+  <DataTemplate x:Key="StripCycleBar">
+   <Grid Height="15" TextBlock.Foreground="{DynamicResource TaskbarText}" TextBlock.FontSize="10">
+    <Grid.ColumnDefinitions><ColumnDefinition Width="29"/><ColumnDefinition/><ColumnDefinition Width="31"/><ColumnDefinition Width="44"/></Grid.ColumnDefinitions>
+    <TextBlock Text="{Binding Caption}" VerticalAlignment="Center"/>
+    <ProgressBar Grid.Column="1" Value="{Binding Window.Value,Mode=OneWay}" Height="3" Foreground="{DynamicResource TaskbarText}" Background="{DynamicResource TaskbarTrack}"/>
+    <TextBlock Grid.Column="2" Text="{Binding Window.Percent}" TextAlignment="Right" VerticalAlignment="Center"/>
+    <TextBlock Grid.Column="3" Text="{Binding Reset}" TextAlignment="Right" VerticalAlignment="Center"/>
+   </Grid>
+  </DataTemplate>
  </Window.Resources>
  <Border x:Name="Bar" Margin="0,4" ClipToBounds="True" CornerRadius="6" Cursor="Hand" MouseEnter="BarEnter" MouseLeave="LeaveArea" MouseLeftButtonUp="ToggleFlyout">
   <Border.Style><Style TargetType="Border"><Setter Property="Background" Value="#01000000"/><Style.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="#20808080"/></Trigger></Style.Triggers></Style></Border.Style>
@@ -50,6 +71,22 @@
      <local:StatusLamp x:Name="FullRuntimeLamp" Grid.Column="3" Width="5" Height="5" HorizontalAlignment="Right" VerticalAlignment="Center"/>
     </Grid>
     <ProgressBar x:Name="StatusProgress" Grid.Row="1" Value="{Binding CurrentTaskbarWindow.Value,Mode=OneWay}" Foreground="{Binding Foreground,ElementName=ProgressRing}" Background="{Binding Track,ElementName=ProgressRing}" Height="3"/>
+   </Grid>
+   <Grid x:Name="CompactQuotaPair" Visibility="Collapsed" ToolTip="{Binding TaskbarQuotaTooltip}" AutomationProperties.Name="{Binding TaskbarQuotaTooltip}">
+    <Viewbox StretchDirection="DownOnly" Margin="7,0,3,0">
+     <StackPanel Orientation="Horizontal">
+      <ContentControl Content="{Binding CurrentTaskbarPair.Short}" ContentTemplate="{StaticResource StripCycleRing}"/>
+      <ContentControl Content="{Binding CurrentTaskbarPair.Weekly}" ContentTemplate="{StaticResource StripCycleRing}"/>
+     </StackPanel>
+    </Viewbox>
+    <local:StatusLamp x:Name="PairRingLamp" Width="5" Height="5" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,1,2,0"/>
+   </Grid>
+   <Grid x:Name="FullQuotaPair" Visibility="Collapsed" Margin="12,0,8,0" ToolTip="{Binding TaskbarQuotaTooltip}" AutomationProperties.Name="{Binding TaskbarQuotaTooltip}">
+    <StackPanel VerticalAlignment="Center" Margin="0,0,10,0">
+     <ContentControl Content="{Binding CurrentTaskbarPair.Short}" ContentTemplate="{StaticResource StripCycleBar}"/>
+     <ContentControl Content="{Binding CurrentTaskbarPair.Weekly}" ContentTemplate="{StaticResource StripCycleBar}"/>
+    </StackPanel>
+    <local:StatusLamp x:Name="PairBarLamp" Width="5" Height="5" HorizontalAlignment="Right" VerticalAlignment="Center"/>
    </Grid>
    <Button x:Name="StripPromotionBadge" HorizontalAlignment="Left" VerticalAlignment="Top" Width="9" Height="12" Margin="0,1,0,0"
            Click="OpenNotifications"

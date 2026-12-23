@@ -32,6 +32,10 @@ internal static class MonitoringSmoke
         Check(complete.ShowsBudget && complete.ShowsApi && complete.ShowsMetrics && complete.Bounds?.Width ==
             44 + TaskbarLayout.WidgetBudgetWidth + TaskbarLayout.WidgetApiWidth + TaskbarLayout.WidgetMetricsWidth,
             "the overall recommendation fits beside the login, API and both rates");
+        var withoutAdvice = TaskbarLayout.FindWidgetSpace(taskbar, 1, false, weather, tray, occupied, 44, true, "left", true, false);
+        Check(!withoutAdvice.ShowsBudget && withoutAdvice.ShowsApi && withoutAdvice.ShowsMetrics &&
+            withoutAdvice.Bounds?.Width == complete.Bounds?.Width - TaskbarLayout.WidgetBudgetWidth,
+            "turning off the recommendation gives its full width back without hiding the API or rates");
         var limited = TaskbarLayout.FindWidgetSpace(narrow, 1, false, null, null, [], 44, true, "left", false, true);
         Check(limited.ShowsBudget && !limited.ShowsMetrics && limited.Bounds?.Width == 44 + TaskbarLayout.WidgetBudgetWidth,
             "a narrow gap can show the recommendation without clipping rates");
@@ -46,6 +50,23 @@ internal static class MonitoringSmoke
         Check(!noRates && !noApi && baseOnly?.Width == 44, "a crowded taskbar always keeps the Codex slot");
         var (_, _, shortApi) = TaskbarLayout.FindWidgetSpace(narrow with { Height = 32 }, 1, false, null, null, [], 44, true, "left", includeApi: true);
         Check(!shortApi, "a short taskbar does not clip the API amount or expiry");
+
+        foreach (var bar in new[] { false, true })
+        {
+            var width = bar ? 140 : 44;
+            var pairWidth = bar ? TaskbarLayout.WidgetQuotaPairBarWidth : TaskbarLayout.WidgetQuotaPairRingWidth;
+            var pair = TaskbarLayout.FindQuotaStripSpace(taskbar, 1, false, weather, tray, occupied, width, bar, true, "left", true, false, true);
+            Check(pair.ShowsQuotaPair && pair.ShowsApi && pair.ShowsMetrics && !pair.ShowsBudget &&
+                pair.Bounds?.Width == pairWidth + TaskbarLayout.WidgetApiWidth + TaskbarLayout.WidgetMetricsWidth,
+                "the Plus pair fits with the API balance and rates, independently of recommendations");
+            var cramped = narrow with { Width = (int)pairWidth - 1 };
+            var single = TaskbarLayout.FindQuotaStripSpace(cramped, 1, false, null, null, [], width, bar, false, "left", false, false, true);
+            Check(!single.ShowsQuotaPair && single.Bounds?.Width == width, "use the single window rather than clipping the pair");
+            var occupiedFrom = (int)(width + TaskbarLayout.WidgetApiWidth) + 8;
+            var apiFirst = TaskbarLayout.FindQuotaStripSpace(narrow with { Width = 620 }, 1, false, null, null, [new(occupiedFrom, 1000, 620 - occupiedFrom, 40)],
+                width, bar, false, "left", true, false, true);
+            Check(apiFirst.ShowsApi && !apiFirst.ShowsQuotaPair, "keep the API balance if only the single-window strip fits next to it");
+        }
     }
 
     public static void CheckQuotaPace()

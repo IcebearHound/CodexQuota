@@ -9,6 +9,27 @@
    <Setter Property="TextWrapping" Value="NoWrap"/>
    <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
   </Style>
+  <DataTemplate x:Key="FlyoutCycleRing">
+   <StackPanel Width="56" Margin="2,0">
+    <Grid Width="48" Height="48" HorizontalAlignment="Center">
+     <local:QuotaRing StrokeThickness="3.5" Value="{Binding Window.Value,Mode=OneWay}" Foreground="{Binding Window.Color}" Track="{DynamicResource Track}"/>
+     <TextBlock Text="{Binding Window.Percent}" FontSize="13" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+    </Grid>
+    <TextBlock Text="{Binding Window.Label}" TextAlignment="Center" FontSize="10" Margin="0,3,0,0"/>
+    <TextBlock Text="{Binding Reset}" Style="{StaticResource FlyoutResetText}" TextAlignment="Center"/>
+   </StackPanel>
+  </DataTemplate>
+  <DataTemplate x:Key="FlyoutCycleBar">
+   <StackPanel Margin="0,0,0,4">
+    <Grid Margin="0,0,0,3">
+     <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="42"/></Grid.ColumnDefinitions>
+     <TextBlock Text="{Binding Window.Label}" FontSize="11"/>
+     <TextBlock Grid.Column="1" Text="{Binding Window.Percent}" FontSize="12" FontWeight="SemiBold"/>
+     <TextBlock Grid.Column="2" Text="{Binding Reset}" Style="{StaticResource FlyoutResetText}" TextAlignment="Right" VerticalAlignment="Center"/>
+    </Grid>
+    <ProgressBar Value="{Binding Window.Value,Mode=OneWay}" Foreground="{Binding Window.Color}" Height="4"/>
+   </StackPanel>
+  </DataTemplate>
   <DataTemplate x:Key="FlyoutResetLine">
    <Grid>
     <!-- The old single-time label supplies the row's original height. -->
@@ -119,7 +140,8 @@
       <TextBlock x:Name="RingAccountName" Text="{Binding DisplayName}" FontSize="11" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0,0,4,0"/>
       <Button x:Name="RingSwitch" Grid.Column="1" Tag="{Binding}" Click="SwitchAccount" Visibility="{Binding ShowCodexSwitch,Converter={StaticResource Visible}}" Style="{StaticResource IconButton}" AutomationProperties.Name="{local:Loc 切换账号}"><local:AppIcon Kind="arrow-right-left" Width="14" Height="14"/></Button>
      </Grid>
-     <ContentControl x:Name="RingMetric" Grid.Row="1" Style="{StaticResource FlyoutQuotaDisplay}" Margin="0,3,0,5" HorizontalAlignment="Center">
+     <ContentControl x:Name="RingMetric" Grid.Row="1" Style="{StaticResource FlyoutQuotaDisplay}" Margin="0,3,0,5" HorizontalAlignment="Center"
+                     Visibility="{Binding FlyoutShowsSingleQuota,Converter={StaticResource Visible}}">
       <Grid Width="70" Height="70">
        <local:QuotaRing StrokeThickness="5" Value="{Binding FocusWindow.Value,Mode=OneWay}" Foreground="{Binding FocusWindow.Color}" Track="{DynamicResource Track}"/>
        <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
@@ -128,7 +150,13 @@
        </StackPanel>
       </Grid>
      </ContentControl>
-     <ContentControl x:Name="RingReset" Grid.Row="2" Content="{Binding}" ContentTemplate="{StaticResource FlyoutResetLine}" HorizontalAlignment="Center"/>
+     <StackPanel x:Name="FlyoutPairRings" Grid.Row="1" Orientation="Horizontal" Margin="0,3,0,2" HorizontalAlignment="Center"
+                 Visibility="{Binding FlyoutShowsPair,Converter={StaticResource Visible}}">
+      <ContentControl Content="{Binding FlyoutQuotaPair.Short}" ContentTemplate="{StaticResource FlyoutCycleRing}"/>
+      <ContentControl Content="{Binding FlyoutQuotaPair.Weekly}" ContentTemplate="{StaticResource FlyoutCycleRing}"/>
+     </StackPanel>
+     <ContentControl x:Name="RingReset" Grid.Row="2" Content="{Binding}" ContentTemplate="{StaticResource FlyoutResetLine}" HorizontalAlignment="Center"
+                     Visibility="{Binding FlyoutShowsSingleQuota,Converter={StaticResource Visible}}"/>
      <Button x:Name="RingStatus" Grid.Row="3" Tag="{Binding}" Click="ShowIssue" Style="{StaticResource QuietButton}" Padding="4,2" Margin="0,2,0,0" HorizontalAlignment="Center" AutomationProperties.HelpText="{Binding ActionHint}">
       <TextBlock Text="{Binding Status}" FontSize="10" Foreground="{Binding StatusColor}" TextTrimming="CharacterEllipsis"/>
      </Button>
@@ -147,15 +175,21 @@
       </ContentControl>
       <Button Grid.Column="1" Tag="{Binding}" Click="SwitchAccount" Visibility="{Binding ShowCodexSwitch,Converter={StaticResource Visible}}" Style="{StaticResource IconButton}" AutomationProperties.Name="{local:Loc 切换账号}"><local:AppIcon Kind="arrow-right-left" Width="14" Height="14"/></Button>
      </Grid>
-     <Grid Grid.Row="1" Margin="0,0,0,4">
+     <Grid Grid.Row="1" Margin="0,0,0,4" Visibility="{Binding FlyoutShowsSingleQuota,Converter={StaticResource Visible}}">
       <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
       <TextBlock Text="{Binding FocusWindow.Label}" FontSize="10" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
       <TextBlock Grid.Column="1" Text="{Binding FocusWindow.Percent,FallbackValue=—,TargetNullValue=—}" FontSize="13" FontWeight="SemiBold"/>
      </Grid>
-     <ProgressBar x:Name="BarMetric" Grid.Row="2" Value="{Binding FocusWindow.Value,Mode=OneWay}" Foreground="{Binding FocusWindow.Color}" Height="4"/>
+     <ProgressBar x:Name="BarMetric" Grid.Row="2" Value="{Binding FocusWindow.Value,Mode=OneWay}" Foreground="{Binding FocusWindow.Color}" Height="4"
+                  Visibility="{Binding FlyoutShowsSingleQuota,Converter={StaticResource Visible}}"/>
+     <StackPanel x:Name="FlyoutPairBars" Grid.Row="1" Visibility="{Binding FlyoutShowsPair,Converter={StaticResource Visible}}">
+      <ContentControl Content="{Binding FlyoutQuotaPair.Short}" ContentTemplate="{StaticResource FlyoutCycleBar}"/>
+      <ContentControl Content="{Binding FlyoutQuotaPair.Weekly}" ContentTemplate="{StaticResource FlyoutCycleBar}"/>
+     </StackPanel>
      <Grid Grid.Row="3" Margin="0,4,0,0">
       <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-      <ContentControl x:Name="BarReset" Content="{Binding}" ContentTemplate="{StaticResource FlyoutResetLine}" HorizontalAlignment="Left" VerticalAlignment="Center"/>
+      <ContentControl x:Name="BarReset" Content="{Binding}" ContentTemplate="{StaticResource FlyoutResetLine}" HorizontalAlignment="Left" VerticalAlignment="Center"
+                      Visibility="{Binding FlyoutShowsSingleQuota,Converter={StaticResource Visible}}"/>
       <Button Grid.Column="1" Tag="{Binding}" Click="ShowIssue" Style="{StaticResource QuietButton}" Padding="4,2" AutomationProperties.HelpText="{Binding ActionHint}">
        <TextBlock Text="{Binding Status}" FontSize="10" Foreground="{Binding StatusColor}" TextTrimming="CharacterEllipsis" MaxWidth="106"/>
       </Button>

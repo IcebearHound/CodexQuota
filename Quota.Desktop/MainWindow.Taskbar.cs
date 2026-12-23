@@ -13,6 +13,7 @@ public partial class MainWindow
     private TaskbarWidget? taskbarWidget;
     internal bool DetailedTaskbar => settings.DetailedTaskbar;
     internal bool TaskbarMetricsRequested => settings.ShowTokenRate || settings.ShowQuotaPace;
+    internal bool TaskbarBudgetRequested => settings.ShowTaskbarBudget;
     internal string TaskbarPosition => settings.TaskbarPlacement;
     private readonly DispatcherTimer taskbarMonitor = new() { Interval = TimeSpan.FromSeconds(2) };
     private bool taskbarMonitoring;
@@ -65,6 +66,12 @@ public partial class MainWindow
         SaveSettings();
         taskbarWidget?.QueueAlignment();
         QueueSettingsRender();
+    }
+    internal void SetTaskbarBudgetVisibility(bool visible)
+    {
+        settings.ShowTaskbarBudget = visible;
+        SaveSettings();
+        taskbarWidget?.QueueAlignment();
     }
     internal void ShowTaskbarIssues(AccountGroupViewModel group) => ShowIssues([group]);
     private void ApplyTaskbarWidget()

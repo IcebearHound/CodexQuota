@@ -207,6 +207,18 @@ await Test("missing monitoring preferences default on and explicit opt-outs surv
     Check(store.LoadSettings() is { ShowTokenRate: true, ShowQuotaPace: false });
     return Task.CompletedTask;
 });
+await Test("taskbar recommendations are opt-in for new and existing settings", () =>
+{
+    var store = new AccountStore(Path.Combine(testRoot, "taskbar-budget-preference"));
+    Check(!store.LoadSettings().ShowTaskbarBudget);
+    File.WriteAllText(Path.Combine(store.Root, "settings.json"), "{\"TaskbarVersion\":1,\"DetailedTaskbar\":true}");
+    var settings = store.LoadSettings();
+    Check(settings is { ShowTaskbarBudget: false, DetailedTaskbar: true });
+    settings.ShowTaskbarBudget = true;
+    store.SaveSettings(settings);
+    Check(store.LoadSettings() is { ShowTaskbarBudget: true, DetailedTaskbar: true });
+    return Task.CompletedTask;
+});
 await Test("usage history measures only observed intervals and persists bounded local totals", () =>
 {
     StatisticsRegression.Run(Path.Combine(testRoot, "statistics"));

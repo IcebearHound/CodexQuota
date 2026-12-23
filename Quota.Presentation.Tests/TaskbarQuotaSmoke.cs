@@ -1,5 +1,8 @@
 using System.Collections.ObjectModel;
+using System.IO;
+using System.Reflection;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -9,7 +12,7 @@ using Quota.Desktop;
 
 internal static class TaskbarQuotaSmoke
 {
-    public static async Task Run(MainWindow main)
+    public static async Task Run(MainWindow main, AccountStore store, string[] args)
     {
         var now = DateTimeOffset.UtcNow;
         UsageSnapshot Snapshot(string workspace, string email, double used, int hours) => new()
@@ -34,6 +37,9 @@ internal static class TaskbarQuotaSmoke
         var flyout = new TaskbarFlyout(strip, main, groups) { Topmost = false };
         var settings = main.GuideSettings;
         var previousLayout = settings.DetailedTaskbar;
+        var previewIndex = Array.IndexOf(args, "--preview-dir");
+        var preview = previewIndex >= 0 ? args[previewIndex + 1] : null;
+        if (preview is not null) Directory.CreateDirectory(preview);
         try
         {
             strip.RefreshApiVisibility();
@@ -50,9 +56,10 @@ internal static class TaskbarQuotaSmoke
                 var budget = QuotaBudgetView.Create(groups, now, 5);
                 main.BudgetSummary.Content = budget;
                 await Settle(flyout);
-                Check(ReferenceEquals(flyout.FlyoutBudget.Content, budget) && strip.StripPriority.Text == budget.StripPriority &&
+                Check(!main.TaskbarBudgetRequested && flyout.FlyoutBudget.IsVisible &&
+                    ReferenceEquals(flyout.FlyoutBudget.Content, budget) && strip.StripPriority.Text == budget.StripPriority &&
                     strip.StripAdvice.Text == budget.StripAdvice && flyout.FlyoutBudget.ToolTip as string == budget.Hint,
-                    "both taskbar surfaces follow a live change to the shared budget");
+                    "the shared budget still updates and is visible in the flyout with strip recommendations off");
                 Check(Percent(bar) == "21%" && ReferenceEquals(strip.DataContext, loginGroup), "the strip reads the local workspace, not the same-email 0% workspace");
                 var resetLabel = (TextBlock)strip.FindName(bar ? "FullResetText" : "ResetText");
                 var layout = (Grid)strip.FindName(bar ? "FullPanel" : "CompactPanel");
@@ -91,6 +98,63 @@ internal static class TaskbarQuotaSmoke
             var dashboard = Application.Current.Windows.OfType<Window>().SelectMany(Descendants<StatisticsDashboard>).Single();
             Check(dashboard.AccountsTab.IsChecked == true && dashboard.BudgetPanel.IsVisible, "the expanded budget opens account comparisons");
             Window.GetWindow(dashboard).Close();
+
+            main.OpenTaskbarSettings();
+            var preferences = (Window)typeof(MainWindow).GetField("settingsWindow", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(main)!;
+            await Settle(preferences);
+            var toggle = Descendants<CheckBox>(preferences).Single(box => AutomationProperties.GetName(box) == L.F("显示账号建议", "Show account recommendation"));
+            Check(toggle.IsChecked == false && !main.TaskbarBudgetRequested, "taskbar advice is off by default");
+            toggle.BringIntoView(); await Settle(preferences);
+            if (preview is not null) ProductScreenshotSmoke.Capture(preferences, preview, "taskbar-advice-settings.png");
+            toggle.IsChecked = true;
+            Check(store.LoadSettings().ShowTaskbarBudget && main.TaskbarBudgetRequested, "opting in requests the advice slot and persists");
+            toggle.IsChecked = false;
+            Check(!store.LoadSettings().ShowTaskbarBudget && !main.TaskbarBudgetRequested, "opting out removes the advice slot and persists");
+            preferences.Close();
+            Console.WriteLine("PASS Widgets preference keeps advice off by default and persists both states");
+
+            var plus = Snapshot("active", "shared@example.test", 65, 90);
+            plus.Buckets[0].Plan = "plus";
+            plus.Buckets[0].Windows.Insert(0, new() { DurationMinutes = 300, UsedPercent = 28, ResetsAt = now.AddMinutes(45).ToUnixTimeSeconds() });
+            plus.Buckets.Add(new() { LimitId = "additional", Plan = "plus", Windows = [new() { DurationMinutes = 300, UsedPercent = 100 }] });
+            current.SetSnapshot(plus);
+            Check(loginGroup.CurrentTaskbarPair is { Short.Window.Percent: "72%", Weekly.Window.Percent: "35%" } pair &&
+                !pair.Short.Reset.StartsWith('≈') && pair.Weekly.Reset.StartsWith('≈'), "the verified Plus workspace supplies two independent readings and deadlines");
+            var host = typeof(TaskbarWidget).GetField("host", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(strip)!;
+            host.GetType().GetProperty("ShowsQuotaPair")!.SetValue(host, true);
+            foreach (var bar in new[] { false, true })
+            {
+                settings.DetailedTaskbar = bar;
+                strip.RefreshApiVisibility(); flyout.SetAccountLayout(bar);
+                var stripPair = (Grid)strip.FindName(bar ? "FullQuotaPair" : "CompactQuotaPair");
+                var body = (Border)strip.Content;
+                var width = bar ? TaskbarLayout.WidgetQuotaPairBarWidth : TaskbarLayout.WidgetQuotaPairRingWidth;
+                strip.Width = width; strip.Height = 48;
+                body.Background = new SolidColorBrush(Color.FromRgb(24, 31, 43));
+                await Settle(flyout);
+                body.Measure(new Size(width, 48)); body.Arrange(new Rect(0, 0, width, 48)); body.UpdateLayout();
+                var card = Descendants<Border>(flyout).Single(b => b.Name == "FlyoutAccountCard" && ReferenceEquals(b.DataContext, loginGroup));
+                var cardPair = Descendants<StackPanel>(card).Single(p => p.Name == (bar ? "FlyoutPairBars" : "FlyoutPairRings"));
+                Check(stripPair.Visibility == Visibility.Visible && cardPair.IsVisible, "both taskbar surfaces show the Plus pair in the selected layout");
+                foreach (var pairSurface in new FrameworkElement[] { stripPair, cardPair })
+                {
+                    var displayed = Descendants<TextBlock>(pairSurface).Select(t => t.Text).ToArray();
+                    Check(displayed.Contains("72%") && displayed.Contains("35%"), "both percentages have distinct display labels");
+                    var values = bar ? Descendants<ProgressBar>(pairSurface).Select(p => p.Value) : Descendants<QuotaRing>(pairSurface).Select(r => r.Value);
+                    Check(values.SequenceEqual([72d, 35d]), "both graphical indicators track their own quota value");
+                    Check(!bar || Descendants<ProgressBar>(pairSurface).All(p => p.ActualWidth >= 20), "both bars have room for the progress track");
+                }
+                if (preview is not null)
+                {
+                    ProductScreenshotSmoke.Capture(body, preview, bar ? "plus-taskbar-bars.png" : "plus-taskbar-rings.png");
+                    ProductScreenshotSmoke.Capture(flyout.Body, preview, bar ? "plus-flyout-bars.png" : "plus-flyout-rings.png");
+                }
+            }
+            loginGroup.ShowUsed = true;
+            Check(loginGroup.CurrentTaskbarPair is { Short.Window.Percent: "28%", Weekly.Window.Percent: "65%" }, "show-used changes both Plus windows together");
+            current.SetSnapshot(plus, fromCache: true);
+            Check(loginGroup.CurrentTaskbarPair is null && strip.FullQuotaPair.Visibility == Visibility.Collapsed, "unverified login clears the pair even when the previous layout had room");
+            Console.WriteLine("PASS Plus displays its verified 5-hour and weekly quota in both taskbar and flyout layouts");
         }
         finally
         {

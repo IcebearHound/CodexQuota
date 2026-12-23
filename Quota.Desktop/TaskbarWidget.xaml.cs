@@ -33,10 +33,12 @@ public partial class TaskbarWidget : Window
     private readonly DispatcherTimer visibilityRetry = new(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(250) };
     private AccountGroupViewModel[] observed = [];
     private string? selectedApiKey;
+    private bool quotaPairRequested;
     private readonly string? proofDirectory;
     private bool proofSaved;
     private TaskbarFlyout? flyout;
     private bool flyoutPinned;
+    private readonly StatusLamp[] quotaLamps;
     internal bool FlyoutPinned => flyoutPinned;
     public TokenRateViewModel TokenRate => main.TokenRate;
     public ActiveQuotaPaceViewModel ActiveQuotaPace => main.HeaderMetrics.QuotaPace;
@@ -122,12 +124,13 @@ public partial class TaskbarWidget : Window
             menu.Closed += (_, _) => { if (!flyoutPinned) CloseFlyoutLater(); };
             menu.IsOpen = true; args.Handled = true;
         };
-        RuntimeLamp.Status = main.CodexStatus;
-        FullRuntimeLamp.Status = main.CodexStatus;
-        RuntimeLamp.MouseEnter += (_, _) => openTimer.Stop();
-        FullRuntimeLamp.MouseEnter += (_, _) => openTimer.Stop();
-        RuntimeLamp.MouseLeave += (_, _) => { if (Bar.IsMouseOver) openTimer.Start(); };
-        FullRuntimeLamp.MouseLeave += (_, _) => { if (Bar.IsMouseOver) openTimer.Start(); };
+        quotaLamps = [RuntimeLamp, FullRuntimeLamp, PairRingLamp, PairBarLamp];
+        foreach (var lamp in quotaLamps)
+        {
+            lamp.Status = main.CodexStatus;
+            lamp.MouseEnter += (_, _) => openTimer.Stop();
+            lamp.MouseLeave += (_, _) => { if (Bar.IsMouseOver) openTimer.Start(); };
+        }
         Left = -10000; Top = -10000;
         SourceInitialized += (_, _) => { if (PresentationSource.FromVisual(this) is HwndSource source) source.CompositionTarget.RenderMode = RenderMode.SoftwareOnly; };
         accounts.CollectionChanged += AccountsChanged;
@@ -149,7 +152,8 @@ public partial class TaskbarWidget : Window
         if (closed) return;
         try
         {
-            var docked = host.Dock(this, main.DetailedTaskbar, main.TaskbarPosition, main.TaskbarMetricsRequested, ApiAccounts.Any());
+            var docked = host.Dock(this, main.DetailedTaskbar, main.TaskbarPosition, main.TaskbarMetricsRequested, ApiAccounts.Any(),
+                main.TaskbarBudgetRequested, CurrentAccount?.CurrentTaskbarPair is not null);
             DockError = null;
             if (!docked) flyout?.HideImmediately();
             else
@@ -177,7 +181,7 @@ public partial class TaskbarWidget : Window
     }
     private void AccountChanged(object? sender, PropertyChangedEventArgs args)
     {
-        if (args.PropertyName is null or "" or nameof(AccountGroupViewModel.FocusWindow) or nameof(AccountGroupViewModel.IsCurrent)) UpdateStatus();
+        if (args.PropertyName is null or "" or nameof(AccountGroupViewModel.FocusWindow) or nameof(AccountGroupViewModel.IsCurrent) or nameof(AccountGroupViewModel.CurrentTaskbarPair)) UpdateStatus();
     }
     private void ObserveAccounts()
     {
@@ -186,13 +190,25 @@ public partial class TaskbarWidget : Window
         foreach (var account in observed) account.PropertyChanged += AccountChanged;
         UpdateStatus();
     }
+    private AccountGroupViewModel? CurrentAccount => accounts.FirstOrDefault(account => account.HasCurrentLogin);
+
     private void UpdateStatus()
     {
-        CompactPanel.Visibility = main.DetailedTaskbar ? Visibility.Collapsed : Visibility.Visible;
-        FullPanel.Visibility = main.DetailedTaskbar ? Visibility.Visible : Visibility.Collapsed;
+        var current = CurrentAccount;
+        var hasPair = current?.CurrentTaskbarPair is not null;
+        if (quotaPairRequested != hasPair)
+        {
+            quotaPairRequested = hasPair;
+            if (IsLoaded) QueueAlignment();
+        }
+        var showPair = hasPair && host.ShowsQuotaPair;
+        CompactPanel.Visibility = !showPair && !main.DetailedTaskbar ? Visibility.Visible : Visibility.Collapsed;
+        FullPanel.Visibility = !showPair && main.DetailedTaskbar ? Visibility.Visible : Visibility.Collapsed;
+        CompactQuotaPair.Visibility = showPair && !main.DetailedTaskbar ? Visibility.Visible : Visibility.Collapsed;
+        FullQuotaPair.Visibility = showPair && main.DetailedTaskbar ? Visibility.Visible : Visibility.Collapsed;
         StripBudget.Visibility = host.ShowsBudget ? Visibility.Visible : Visibility.Collapsed;
         StripMetrics.Visibility = host.ShowsMetrics ? Visibility.Visible : Visibility.Collapsed;
-        DataContext = accounts.FirstOrDefault(account => account.HasCurrentLogin);
+        DataContext = current;
         var api = ApiAccounts.FirstOrDefault(account => account.Key == selectedApiKey) ?? ApiAccounts.FirstOrDefault();
         StripApi.DataContext = api;
         StripApi.Visibility = host.ShowsApi && api is not null ? Visibility.Visible : Visibility.Collapsed;
@@ -207,14 +223,15 @@ public partial class TaskbarWidget : Window
         var warning = ContrastColors.AccentOn(new(255, 193, 79), background, 4.5);
         Resources["Warning"] = new SolidColorBrush(Color.FromRgb(warning.Red, warning.Green, warning.Blue));
         ProgressRing.Track = new SolidColorBrush(Color.FromArgb(65, foreground.Red, foreground.Green, foreground.Blue));
+        Resources["TaskbarTrack"] = ProgressRing.Track;
         var source = (Color)ColorConverter.ConvertFromString(sourceColor);
         var accent = ContrastColors.AccentOn(new(source.R, source.G, source.B), background);
         ProgressRing.Foreground = new SolidColorBrush(Color.FromRgb(accent.Red, accent.Green, accent.Blue));
         var lampShadow = ContrastColors.TextOn(background) == new RgbColor(0, 0, 0) ? LightTaskbarLampShadow : null;
-        RuntimeLamp.Effect = FullRuntimeLamp.Effect = lampShadow;
+        foreach (var lamp in quotaLamps) lamp.Effect = lampShadow;
         lastBackground = background; lastAccent = sourceColor;
     }
-    private void BarEnter(object sender, MouseEventArgs args) { closeTimer.Stop(); if (!flyoutPinned && !RuntimeLamp.IsMouseOver && !FullRuntimeLamp.IsMouseOver) openTimer.Start(); }
+    private void BarEnter(object sender, MouseEventArgs args) { closeTimer.Stop(); if (!flyoutPinned && !quotaLamps.Any(lamp => lamp.IsMouseOver)) openTimer.Start(); }
     private void LeaveArea(object sender, MouseEventArgs args)
     {
         if (openPending && !pendingActivation) openPending = false;
