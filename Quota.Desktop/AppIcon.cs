@@ -11,10 +11,10 @@ public sealed class AppIcon : FrameworkElement
 {
     private static readonly Dictionary<string, Geometry[]> Shapes = new()
     {
-        // Keep the skirt and the clapper separate at the taskbar's 12-DIP size.
+        // Leave a full pixel between the lip and clapper even at taskbar size.
         ["bell-compact"] = [
-            IconPath("M3.5 16.5 C6 14.4 6.8 12 6.8 8.8 A5.2 5.2 0 0 1 17.2 8.8 C17.2 12 18 14.4 20.5 16.5 Z"),
-            IconPath("M10.1 21 Q12 22.5 13.9 21")
+            IconPath("M4.5 16 Q2.6 16 3.7 14.4 C5.1 12.6 5.7 11.6 5.7 8.8 A6.3 6.3 0 0 1 18.3 8.8 C18.3 11.6 18.9 12.6 20.3 14.4 Q21.4 16 19.5 16 Z"),
+            IconPath("M9.6 21 Q12 23 14.4 21")
         ],
         ["wifi"] = [
             IconPath("M2 8.8 A15.7 15.7 0 0 1 22 8.8"),
@@ -27,6 +27,8 @@ public sealed class AppIcon : FrameworkElement
     public static readonly DependencyProperty ForegroundProperty = System.Windows.Controls.Control.ForegroundProperty.AddOwner(typeof(AppIcon), new FrameworkPropertyMetadata(Brushes.Gray, FrameworkPropertyMetadataOptions.Inherits | FrameworkPropertyMetadataOptions.AffectsRender));
     public string Kind { get => (string)GetValue(KindProperty); set => SetValue(KindProperty, value); }
     public Brush Foreground { get => (Brush)GetValue(ForegroundProperty); set => SetValue(ForegroundProperty, value); }
+    internal static readonly DependencyProperty FilledProperty = DependencyProperty.Register(nameof(Filled), typeof(bool), typeof(AppIcon), new FrameworkPropertyMetadata(false, FrameworkPropertyMetadataOptions.AffectsRender));
+    internal bool Filled { get => (bool)GetValue(FilledProperty); set => SetValue(FilledProperty, value); }
     public AppIcon() { UseLayoutRounding = true; RenderOptions.SetEdgeMode(this, EdgeMode.Unspecified); Width = 16; Height = 16; IsHitTestVisible = false; VerticalAlignment = VerticalAlignment.Center; HorizontalAlignment = HorizontalAlignment.Center; }
     protected override void OnRender(DrawingContext drawing)
     {
@@ -57,7 +59,8 @@ public sealed class AppIcon : FrameworkElement
         if (scale <= 0) { drawing.Pop(); return; }
         var thickness = Math.Max(1.5, Math.Round(1.8 * scale * dpi.DpiScaleX * 2) / 2) / (scale * dpi.DpiScaleX);
         var pen = new Pen(Foreground, thickness) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round };
-        foreach (var shape in shapes) drawing.DrawGeometry(null, pen, shape);
+        var fill = Filled ? Foreground : null;
+        foreach (var shape in shapes) drawing.DrawGeometry(fill, pen, shape);
         drawing.Pop();
     }
 

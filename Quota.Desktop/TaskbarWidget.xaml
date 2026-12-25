@@ -3,7 +3,9 @@
   <FontFamily x:Key="TaskbarFont">Segoe UI Variable Text, Segoe UI</FontFamily>
   <SolidColorBrush x:Key="TaskbarText" Color="White"/>
   <SolidColorBrush x:Key="TaskbarTrack" Color="#41FFFFFF"/>
-  <SolidColorBrush x:Key="Accent" Color="White"/>
+  <SolidColorBrush x:Key="Accent" Color="#78CAFF"/>
+  <SolidColorBrush x:Key="HoverFill" Color="#24808080"/>
+  <SolidColorBrush x:Key="SelectedFill" Color="#40808080"/>
   <SolidColorBrush x:Key="PaceAccent" Color="#52DAB2"/>
   <SolidColorBrush x:Key="Warning" Color="#FFC14F"/>
   <Style TargetType="local:StatusLamp">
@@ -109,7 +111,7 @@
    <Button x:Name="StripPromotionBadge" HorizontalAlignment="Left" VerticalAlignment="Top" Width="9" Height="12" Margin="0,1,0,0"
            Click="OpenNotifications"
            Foreground="{DynamicResource TaskbarText}"
-           ToolTip="{Binding ResetStatus.Tooltip,RelativeSource={RelativeSource AncestorType=local:TaskbarWidget}}"
+           ToolTip="{local:NotificationTip}"
            local:NotificationGlyph.State="{Binding Inbox.Badge,RelativeSource={RelativeSource AncestorType=local:TaskbarWidget}}"
            AutomationProperties.Name="{local:Loc 通知中心}">
     <Button.Style>
@@ -126,7 +128,7 @@
    <Button x:Name="StripFrenzyBadge" HorizontalAlignment="Left" VerticalAlignment="Top" Width="9" Height="12" Margin="0,1,0,0"
            Style="{StaticResource IconButton}" Click="OpenFrenzy"
            Foreground="{DynamicResource TaskbarText}"
-           ToolTip="{Binding FrenzyStatus.Tooltip,RelativeSource={RelativeSource AncestorType=local:TaskbarWidget}}"
+           ToolTip="{local:NotificationTip Frenzy=True}"
            local:NotificationGlyph.State="{Binding Inbox.Badge,RelativeSource={RelativeSource AncestorType=local:TaskbarWidget}}"
            AutomationProperties.Name="{local:Loc 狂暴模式}"
            Visibility="{Binding FrenzyStatus.Visible,RelativeSource={RelativeSource AncestorType=local:TaskbarWidget},Converter={StaticResource Visible},FallbackValue=Collapsed}">

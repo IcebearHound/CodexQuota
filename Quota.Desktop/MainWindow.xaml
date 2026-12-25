@@ -64,7 +64,7 @@
     <Button Click="SummaryIssuesClick" Style="{StaticResource QuietButton}" HorizontalAlignment="Left" Padding="0" ToolTip="{local:Loc 查看处理详情}"><TextBlock x:Name="Summary" Text="{local:Loc 正在准备}" TextTrimming="CharacterEllipsis" Style="{StaticResource PanelCaption}"/></Button>
     <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
      <Button x:Name="NotificationButton" Click="NotificationsClick" Style="{StaticResource QuietButton}" Padding="7,5" Margin="2,0" VerticalAlignment="Center"
-             ToolTip="{Binding ResetStatus.Tooltip,RelativeSource={RelativeSource AncestorType=local:MainWindow}}"
+             ToolTip="{local:NotificationTip}"
              local:NotificationGlyph.State="{Binding Inbox.Badge,RelativeSource={RelativeSource AncestorType=local:MainWindow}}"
              AutomationProperties.Name="{local:Loc 通知中心}">
       <StackPanel Orientation="Horizontal">
@@ -152,8 +152,8 @@
     <ContentControl Grid.Column="2" x:Name="CompactHeaderRates" Style="{StaticResource HeaderRates}" Content="{Binding HeaderMetrics,RelativeSource={RelativeSource AncestorType=local:MainWindow}}"/>
     <Button x:Name="CompactNotificationButton" Grid.Column="3" Click="NotificationsClick" Style="{StaticResource IconButton}" Width="22" Height="21" Margin="2,0,0,0"
             local:NotificationGlyph.State="{Binding Inbox.Badge,RelativeSource={RelativeSource AncestorType=local:MainWindow}}"
-            ToolTip="{Binding ResetStatus.Tooltip,RelativeSource={RelativeSource AncestorType=local:MainWindow}}" AutomationProperties.Name="{local:Loc 通知中心}">
-     <local:NotificationGlyph Kind="bell-compact" Width="13" Height="13"/>
+            ToolTip="{local:NotificationTip}" AutomationProperties.Name="{local:Loc 通知中心}">
+     <local:NotificationGlyph Width="15" Height="15"/>
     </Button>
    </Grid>
    <ScrollViewer x:Name="SimplifiedPanel" Grid.Row="1" Visibility="Collapsed" Background="Transparent" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" ContextMenuOpening="SimplifiedMenuOpening"><ItemsControl x:Name="SimplifiedAccounts"/></ScrollViewer>

@@ -39,6 +39,7 @@ public partial class TaskbarWidget : Window
     private TaskbarFlyout? flyout;
     private bool flyoutPinned;
     private readonly StatusLamp[] quotaLamps;
+    private readonly FrameworkElement[] hoverShortcuts;
     internal bool FlyoutPinned => flyoutPinned;
     public TokenRateViewModel TokenRate => main.TokenRate;
     public ActiveQuotaPaceViewModel ActiveQuotaPace => main.HeaderMetrics.QuotaPace;
@@ -125,11 +126,12 @@ public partial class TaskbarWidget : Window
             menu.IsOpen = true; args.Handled = true;
         };
         quotaLamps = [RuntimeLamp, FullRuntimeLamp, PairRingLamp, PairBarLamp];
-        foreach (var lamp in quotaLamps)
+        foreach (var lamp in quotaLamps) lamp.Status = main.CodexStatus;
+        hoverShortcuts = [.. quotaLamps, StripPromotionBadge, StripFrenzyBadge];
+        foreach (var target in hoverShortcuts)
         {
-            lamp.Status = main.CodexStatus;
-            lamp.MouseEnter += (_, _) => openTimer.Stop();
-            lamp.MouseLeave += (_, _) => { if (Bar.IsMouseOver) openTimer.Start(); };
+            target.MouseEnter += (_, _) => openTimer.Stop();
+            target.MouseLeave += (_, _) => QueueHoverPreview();
         }
         Left = -10000; Top = -10000;
         SourceInitialized += (_, _) => { if (PresentationSource.FromVisual(this) is HwndSource source) source.CompositionTarget.RenderMode = RenderMode.SoftwareOnly; };
@@ -219,7 +221,8 @@ public partial class TaskbarWidget : Window
         lastTextColor = foreground;
         Foreground = new SolidColorBrush(Color.FromRgb(foreground.Red, foreground.Green, foreground.Blue));
         Resources["TaskbarText"] = Foreground;
-        Resources["Accent"] = Foreground;
+        var unread = ContrastColors.AccentOn(new(120, 202, 255), background, 4.5);
+        Resources["Accent"] = new SolidColorBrush(Color.FromRgb(unread.Red, unread.Green, unread.Blue));
         var pace = ContrastColors.AccentOn(new(82, 218, 178), background);
         Resources["PaceAccent"] = new SolidColorBrush(Color.FromRgb(pace.Red, pace.Green, pace.Blue));
         var warning = ContrastColors.AccentOn(new(255, 193, 79), background, 4.5);
@@ -233,7 +236,16 @@ public partial class TaskbarWidget : Window
         foreach (var lamp in quotaLamps) lamp.Effect = lampShadow;
         lastBackground = background; lastAccent = sourceColor;
     }
-    private void BarEnter(object sender, MouseEventArgs args) { closeTimer.Stop(); if (!flyoutPinned && !quotaLamps.Any(lamp => lamp.IsMouseOver)) openTimer.Start(); }
+    private void BarEnter(object sender, MouseEventArgs args)
+    {
+        closeTimer.Stop();
+        QueueHoverPreview();
+    }
+    private void QueueHoverPreview()
+    {
+        if (Bar.IsMouseOver && !flyoutPinned && !hoverShortcuts.Any(target => target.IsMouseOver))
+            openTimer.Start();
+    }
     private void LeaveArea(object sender, MouseEventArgs args)
     {
         if (openPending && !pendingActivation) openPending = false;

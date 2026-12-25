@@ -10,6 +10,7 @@ public sealed class ResetStatusViewModel : Observable
     public bool Visible { get; private set; }
     public string Label { get; private set; } = "";
     public string Tooltip { get; private set; } = "";
+    public string AnnouncementTooltip => Visible ? Tooltip : "";
     public string? UpcomingGlobalReset { get; private set; }
     internal DateTimeOffset? UpcomingGlobalResetAt { get; private set; }
     internal PromotionalReset? Current { get; private set; }

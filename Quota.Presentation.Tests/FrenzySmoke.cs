@@ -31,9 +31,9 @@ internal static class FrenzySmoke
         Call("UpdateFrenzyPresentation");
         await Settle(main);
         var mainTitle = (Button)main.FindName("MainTitleButton");
-        Check(main.FindName("NotificationButton") is Button { IsVisible: true } full && HasIcon(full, "bell") && full.ActualWidth > 50
+        Check(main.FindName("NotificationButton") is Button { IsVisible: true } full && HasIcon(full, "bell-compact") && full.ActualWidth > 50
             && Descendants<BrandIcon>(mainTitle).Single().IsVisible
-            && main.ResetStatus.Tooltip.Contains("codex-reset.com") && main.ResetStatus.Label.Contains(primary.ExpectedAt!.Value.ToLocalTime().ToString("HH:mm")),
+            && full.ToolTip is string tip && tip.Contains("codex-reset.com") && main.ResetStatus.Label.Contains(primary.ExpectedAt!.Value.ToLocalTime().ToString("HH:mm")),
             "An announcement appears in the bell independently of frenzy");
         Capture(main, "frenzy-main");
         Check(TitleHit(main, Descendants<BrandIcon>(mainTitle).Single(), mainTitle)
@@ -108,7 +108,7 @@ internal static class FrenzySmoke
         {
             await Settle(widget);
             var strip = (Button)widget.FindName("StripPromotionBadge");
-            Check(strip.Visibility == Visibility.Visible && HasIcon(strip, "bell")
+            Check(strip.Visibility == Visibility.Visible && HasIcon(strip, "bell-compact")
                 && ((Button)widget.FindName("StripFrenzyBadge")).Visibility == Visibility.Collapsed,
                 "The bell uses the single taskbar slot when Frenzy is off");
             Click(strip);

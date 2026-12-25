@@ -12,7 +12,7 @@ namespace Quota.Desktop;
 public sealed class NotificationGlyph : Grid
 {
     public static readonly DependencyProperty KindProperty = DependencyProperty.Register(nameof(Kind), typeof(string),
-        typeof(NotificationGlyph), new PropertyMetadata("bell", (target, args) => ((NotificationGlyph)target).icon.Kind = (string)args.NewValue));
+        typeof(NotificationGlyph), new PropertyMetadata("bell-compact", (target, _) => ((NotificationGlyph)target).UpdateIcon()));
     public string Kind { get => (string)GetValue(KindProperty); set => SetValue(KindProperty, value); }
 
     public static readonly DependencyProperty CompactProperty = DependencyProperty.Register(nameof(Compact), typeof(bool),
@@ -25,8 +25,7 @@ public sealed class NotificationGlyph : Grid
     public static NotificationBadge GetState(DependencyObject target) => (NotificationBadge)target.GetValue(StateProperty);
     public static void SetState(DependencyObject target, NotificationBadge value) => target.SetValue(StateProperty, value);
 
-    private readonly AppIcon icon = new() { Kind = "bell", Width = double.NaN, Height = double.NaN,
-        HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch };
+    private readonly AppIcon icon = new();
     private readonly Ellipse dot = new() { Width = 5, Height = 5, Visibility = Visibility.Collapsed };
     private readonly Polygon diamond = new() { Points = new() { new(4, 0), new(8, 4), new(4, 8), new(0, 4) },
         HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
@@ -36,7 +35,7 @@ public sealed class NotificationGlyph : Grid
 
     public NotificationGlyph()
     {
-        Width = Height = 14;
+        Width = Height = 16;
         IsHitTestVisible = false;
         Children.Add(icon);
         dot.SetResourceReference(Shape.FillProperty, "Accent");
@@ -44,6 +43,7 @@ public sealed class NotificationGlyph : Grid
         halo.SetResourceReference(Shape.StrokeProperty, "Warning");
         badge.Children.Add(halo); badge.Children.Add(dot); badge.Children.Add(diamond);
         Children.Add(badge);
+        UpdateIcon();
         ArrangeBadge();
         Loaded += (_, _) => SystemParameters.StaticPropertyChanged += MotionPreferenceChanged;
         Unloaded += (_, _) => { SystemParameters.StaticPropertyChanged -= MotionPreferenceChanged; StopPulse(); };
@@ -52,15 +52,27 @@ public sealed class NotificationGlyph : Grid
 
     private void ArrangeBadge()
     {
-        icon.Width = Compact ? 8 : double.NaN;
-        icon.Height = Compact ? 10 : double.NaN;
+        // The strip has just 9 × 12 DIPs. Keep the crown clear of the top-right mark.
+        icon.Width = icon.Height = Compact ? 9 : double.NaN;
         icon.HorizontalAlignment = Compact ? HorizontalAlignment.Center : HorizontalAlignment.Stretch;
-        icon.VerticalAlignment = Compact ? VerticalAlignment.Center : VerticalAlignment.Stretch;
+        icon.VerticalAlignment = Compact ? VerticalAlignment.Bottom : VerticalAlignment.Stretch;
         badge.Width = badge.Height = Compact ? 4 : 8;
         badge.Margin = Compact ? new Thickness(0) : new Thickness(0, -3, -3, 0);
         dot.Width = dot.Height = Compact ? 3 : 5;
+        dot.HorizontalAlignment = Compact ? HorizontalAlignment.Right : HorizontalAlignment.Center;
+        dot.VerticalAlignment = Compact ? VerticalAlignment.Top : VerticalAlignment.Center;
         diamond.Width = diamond.Height = Compact ? 4 : 7;
         halo.RenderTransform = Compact ? Transform.Identity : new ScaleTransform(1.45, 1.45, 4, 4);
+    }
+
+    private void UpdateIcon()
+    {
+        var state = GetState(this);
+        icon.Kind = Kind;
+        icon.Filled = Kind == "bell-compact" && state != NotificationBadge.None;
+        if (icon.Filled)
+            icon.SetResourceReference(AppIcon.ForegroundProperty, state == NotificationBadge.Important ? "Warning" : "Accent");
+        else icon.ClearValue(AppIcon.ForegroundProperty);
     }
 
     private static void StateChanged(DependencyObject target, DependencyPropertyChangedEventArgs args)
@@ -78,6 +90,7 @@ public sealed class NotificationGlyph : Grid
 
     private void UpdateBadge(NotificationBadge state)
     {
+        UpdateIcon();
         dot.Visibility = state == NotificationBadge.Unread ? Visibility.Visible : Visibility.Collapsed;
         diamond.Visibility = state == NotificationBadge.Important ? Visibility.Visible : Visibility.Collapsed;
         if (state != NotificationBadge.Important || !IsLoaded || !IsVisible || !SystemParameters.ClientAreaAnimation || SystemParameters.HighContrast)
