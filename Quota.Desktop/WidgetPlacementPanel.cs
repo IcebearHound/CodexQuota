@@ -14,9 +14,9 @@ public sealed class WidgetPlacementPanel : StackPanel
         var taskbar = SettingsControls.CreateToggle(L.F("放置任务栏小组件", "Show taskbar widget"), "monitor", settings.TaskbarWidgetEnabled);
         placement.Children.Add(taskbar);
         if (!inGuide)
-            SettingsControls.Toggle(placement, L.F("显示账号建议", "Show account recommendation"), "chart-column", settings.ShowTaskbarBudget,
-                main.SetTaskbarBudgetVisibility, L.F("有空位时，在任务栏常驻条显示「先用…」和总额度节奏。展开面板仍显示建议。",
-                    "When space allows, show which account to use first and the overall quota pace on the taskbar strip. The flyout still shows the recommendation."));
+            SettingsControls.Toggle(placement, L.F("显示总额度节奏", "Show overall quota pace"), "chart-column", settings.ShowTaskbarBudget,
+                main.SetTaskbarBudgetVisibility, L.F("有空位时显示节奏竖条，中线代表均速 100%。悬停查看推荐账号和实际剩余。",
+                    "Show a pace bar when space allows. The midpoint is 100%. Hover for the recommended account and quota left."));
         SettingsControls.Divider(placement);
         var title = L.F("任务栏位置", "Taskbar position");
         placement.Children.Add(SettingsControls.Heading(title, "pin"));

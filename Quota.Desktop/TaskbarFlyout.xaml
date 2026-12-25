@@ -20,15 +20,39 @@
    </StackPanel>
   </DataTemplate>
   <DataTemplate x:Key="FlyoutCycleBar">
-   <StackPanel Margin="0,0,0,4">
-    <Grid Margin="0,0,0,3">
-     <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="42"/></Grid.ColumnDefinitions>
-     <TextBlock Text="{Binding Window.Label}" FontSize="11"/>
-     <TextBlock Grid.Column="1" Text="{Binding Window.Percent}" FontSize="12" FontWeight="SemiBold"/>
-     <TextBlock Grid.Column="2" Text="{Binding Reset}" Style="{StaticResource FlyoutResetText}" TextAlignment="Right" VerticalAlignment="Center"/>
-    </Grid>
-    <ProgressBar Value="{Binding Window.Value,Mode=OneWay}" Foreground="{Binding Window.Color}" Height="4"/>
-   </StackPanel>
+   <DockPanel Width="120">
+    <ProgressBar Style="{StaticResource VerticalQuotaBar}" Height="30" Margin="0,0,8,0" Value="{Binding Window.Value,Mode=OneWay}"
+                 Foreground="{Binding Window.Color}" AutomationProperties.Name="{Binding Window.Label}"/>
+    <StackPanel>
+     <StackPanel Orientation="Horizontal">
+      <TextBlock Text="{Binding Window.Percent}" FontSize="14" FontWeight="SemiBold"/>
+      <TextBlock Text="{Binding Window.Label}" Foreground="{DynamicResource Muted}" FontSize="11" VerticalAlignment="Center" Margin="6,0,0,0"/>
+     </StackPanel>
+     <TextBlock Text="{Binding Reset}" Style="{StaticResource FlyoutResetText}"/>
+    </StackPanel>
+   </DockPanel>
+  </DataTemplate>
+  <DataTemplate x:Key="FlyoutPace">
+   <DockPanel Margin="0,3">
+    <ProgressBar Style="{StaticResource VerticalQuotaBar}" Height="32" Maximum="200" Margin="2,0,9,0" Value="{Binding PaceValue,Mode=OneWay}"
+                 Foreground="{Binding Color}" BorderBrush="{DynamicResource Muted}" AutomationProperties.Name="{Binding PaceCaption}"/>
+    <StackPanel Width="52" VerticalAlignment="Center">
+     <TextBlock Text="{Binding Pace}" FontSize="13" FontWeight="SemiBold"/>
+     <TextBlock Text="{Binding PaceLabel}" FontSize="10" Foreground="{DynamicResource Muted}"/>
+    </StackPanel>
+    <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1,0,0,0" Padding="10,0,0,0">
+     <StackPanel VerticalAlignment="Center">
+      <DockPanel>
+       <TextBlock Text="{Binding Action}" DockPanel.Dock="Right" FontSize="11" Foreground="{Binding Color}" FontWeight="SemiBold" Margin="6,0,0,0" VerticalAlignment="Center"/>
+       <TextBlock Text="{Binding PriorityName}" FontWeight="SemiBold" FontSize="12" TextTrimming="CharacterEllipsis"/>
+      </DockPanel>
+      <DockPanel Margin="0,2,0,0">
+       <TextBlock Text="{Binding PriorityLabel}" FontSize="10.5" Foreground="{DynamicResource Muted}" Visibility="{Binding HasChoice,Converter={StaticResource Visible}}"/>
+       <TextBlock Text="{Binding Countdown}" FontSize="10.5" Foreground="{DynamicResource Muted}" TextAlignment="Right"/>
+      </DockPanel>
+     </StackPanel>
+    </Border>
+   </DockPanel>
   </DataTemplate>
   <DataTemplate x:Key="FlyoutResetLine">
    <Grid>
@@ -167,33 +191,32 @@
    <Border x:Name="FlyoutAccountCard" Style="{StaticResource FlyoutCard}">
     <Border.ToolTip><ToolTip Style="{StaticResource FlyoutAccountTip}"/></Border.ToolTip>
     <Grid>
-     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
      <Grid>
-      <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+      <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
       <ContentControl x:Name="BarAccountName" Style="{StaticResource FlyoutQuotaDisplay}" Padding="0,2" HorizontalAlignment="Left">
        <TextBlock Text="{Binding DisplayName}" FontSize="12" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
       </ContentControl>
-      <Button Grid.Column="1" Tag="{Binding}" Click="SwitchAccount" Visibility="{Binding ShowCodexSwitch,Converter={StaticResource Visible}}" Style="{StaticResource IconButton}" AutomationProperties.Name="{local:Loc 切换账号}"><local:AppIcon Kind="arrow-right-left" Width="14" Height="14"/></Button>
-     </Grid>
-     <Grid Grid.Row="1" Margin="0,0,0,4" Visibility="{Binding FlyoutShowsSingleQuota,Converter={StaticResource Visible}}">
-      <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-      <TextBlock Text="{Binding FocusWindow.Label}" FontSize="10" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-      <TextBlock Grid.Column="1" Text="{Binding FocusWindow.Percent,FallbackValue=—,TargetNullValue=—}" FontSize="13" FontWeight="SemiBold"/>
-     </Grid>
-     <ProgressBar x:Name="BarMetric" Grid.Row="2" Value="{Binding FocusWindow.Value,Mode=OneWay}" Foreground="{Binding FocusWindow.Color}" Height="4"
-                  Visibility="{Binding FlyoutShowsSingleQuota,Converter={StaticResource Visible}}"/>
-     <StackPanel x:Name="FlyoutPairBars" Grid.Row="1" Visibility="{Binding FlyoutShowsPair,Converter={StaticResource Visible}}">
-      <ContentControl Content="{Binding FlyoutQuotaPair.Short}" ContentTemplate="{StaticResource FlyoutCycleBar}"/>
-      <ContentControl Content="{Binding FlyoutQuotaPair.Weekly}" ContentTemplate="{StaticResource FlyoutCycleBar}"/>
-     </StackPanel>
-     <Grid Grid.Row="3" Margin="0,4,0,0">
-      <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-      <ContentControl x:Name="BarReset" Content="{Binding}" ContentTemplate="{StaticResource FlyoutResetLine}" HorizontalAlignment="Left" VerticalAlignment="Center"
-                      Visibility="{Binding FlyoutShowsSingleQuota,Converter={StaticResource Visible}}"/>
       <Button Grid.Column="1" Tag="{Binding}" Click="ShowIssue" Style="{StaticResource QuietButton}" Padding="4,2" AutomationProperties.HelpText="{Binding ActionHint}">
        <TextBlock Text="{Binding Status}" FontSize="10" Foreground="{Binding StatusColor}" TextTrimming="CharacterEllipsis" MaxWidth="106"/>
       </Button>
+      <Button Grid.Column="2" Tag="{Binding}" Click="SwitchAccount" Visibility="{Binding ShowCodexSwitch,Converter={StaticResource Visible}}" Style="{StaticResource IconButton}" AutomationProperties.Name="{local:Loc 切换账号}"><local:AppIcon Kind="arrow-right-left" Width="14" Height="14"/></Button>
      </Grid>
+     <DockPanel Grid.Row="1" Margin="0,4,0,0" Visibility="{Binding FlyoutShowsSingleQuota,Converter={StaticResource Visible}}">
+      <ProgressBar x:Name="BarMetric" Style="{StaticResource VerticalQuotaBar}" Height="30" Margin="0,0,8,0" Value="{Binding FocusWindow.Value,Mode=OneWay}"
+                   Foreground="{Binding FocusWindow.Color}" AutomationProperties.Name="{Binding FocusWindow.Label}"/>
+      <StackPanel>
+       <StackPanel Orientation="Horizontal">
+        <TextBlock Text="{Binding FocusWindow.Percent,FallbackValue=—,TargetNullValue=—}" FontSize="14" FontWeight="SemiBold"/>
+        <TextBlock Text="{Binding FocusWindow.Label}" FontSize="11" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" Margin="6,0,0,0"/>
+       </StackPanel>
+       <ContentControl x:Name="BarReset" Content="{Binding}" ContentTemplate="{StaticResource FlyoutResetLine}" HorizontalAlignment="Left"/>
+      </StackPanel>
+     </DockPanel>
+     <StackPanel x:Name="FlyoutPairBars" Grid.Row="1" Orientation="Horizontal" Margin="0,4,0,0" Visibility="{Binding FlyoutShowsPair,Converter={StaticResource Visible}}">
+      <ContentControl Content="{Binding FlyoutQuotaPair.Short}" ContentTemplate="{StaticResource FlyoutCycleBar}"/>
+      <ContentControl Content="{Binding FlyoutQuotaPair.Weekly}" ContentTemplate="{StaticResource FlyoutCycleBar}"/>
+     </StackPanel>
     </Grid>
    </Border>
   </DataTemplate>
@@ -223,7 +246,7 @@
       </Grid>
      </DockPanel>
      <Border DockPanel.Dock="Top" Background="{DynamicResource ButtonFill}" CornerRadius="8" Padding="9" Margin="3,0,3,6" Visibility="{Binding CodexStatus.NeedsInput,RelativeSource={RelativeSource AncestorType=local:TaskbarFlyout},Converter={StaticResource Visible}}"><TextBlock Text="{Binding CodexStatus.InputMessage,RelativeSource={RelativeSource AncestorType=local:TaskbarFlyout}}" TextWrapping="Wrap" FontSize="11"/></Border>
-     <Button x:Name="FlyoutBudget" DockPanel.Dock="Top" Margin="3,0,3,4" Style="{StaticResource BudgetSummaryButton}" Click="OpenBudget"/>
+     <Button x:Name="FlyoutBudget" DockPanel.Dock="Top" Margin="3,0,3,4" Style="{StaticResource BudgetSummaryButton}" ContentTemplate="{StaticResource FlyoutPace}" Click="OpenBudget"/>
      <ScrollViewer x:Name="AccountsScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" MaxHeight="432">
       <ItemsControl x:Name="AccountCards"/>
      </ScrollViewer>

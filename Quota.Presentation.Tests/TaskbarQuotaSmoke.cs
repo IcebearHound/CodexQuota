@@ -57,8 +57,8 @@ internal static class TaskbarQuotaSmoke
                 main.BudgetSummary.Content = budget;
                 await Settle(flyout);
                 Check(!main.TaskbarBudgetRequested && flyout.FlyoutBudget.IsVisible &&
-                    ReferenceEquals(flyout.FlyoutBudget.Content, budget) && strip.StripPriority.Text == budget.StripPriority &&
-                    strip.StripAdvice.Text == budget.StripAdvice && flyout.FlyoutBudget.ToolTip as string == budget.Hint,
+                    ReferenceEquals(flyout.FlyoutBudget.Content, budget) && strip.StripPaceValue.Text == budget.Pace &&
+                    strip.StripBudget.ToolTip as string == budget.StripHint && flyout.FlyoutBudget.ToolTip as string == budget.Hint,
                     "the shared budget still updates and is visible in the flyout with strip recommendations off");
                 Check(Percent(bar) == "21%" && ReferenceEquals(strip.DataContext, loginGroup), "the strip reads the local workspace, not the same-email 0% workspace");
                 var resetLabel = (TextBlock)strip.FindName(bar ? "FullResetText" : "ResetText");
@@ -102,7 +102,7 @@ internal static class TaskbarQuotaSmoke
             main.OpenTaskbarSettings();
             var preferences = (Window)typeof(MainWindow).GetField("settingsWindow", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(main)!;
             await Settle(preferences);
-            var toggle = Descendants<CheckBox>(preferences).Single(box => AutomationProperties.GetName(box) == L.F("显示账号建议", "Show account recommendation"));
+            var toggle = Descendants<CheckBox>(preferences).Single(box => AutomationProperties.GetName(box) == L.F("显示总额度节奏", "Show overall quota pace"));
             Check(toggle.IsChecked == false && !main.TaskbarBudgetRequested, "taskbar advice is off by default");
             toggle.BringIntoView(); await Settle(preferences);
             if (preview is not null) ProductScreenshotSmoke.Capture(preferences, preview, "taskbar-advice-settings.png");
@@ -122,17 +122,25 @@ internal static class TaskbarQuotaSmoke
                 !pair.Short.Reset.StartsWith('≈') && pair.Weekly.Reset.StartsWith('≈'), "the verified Plus workspace supplies two independent readings and deadlines");
             var host = typeof(TaskbarWidget).GetField("host", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(strip)!;
             host.GetType().GetProperty("ShowsQuotaPair")!.SetValue(host, true);
+            host.GetType().GetProperty("ShowsBudget")!.SetValue(host, true);
+            var overall = QuotaBudgetView.Create(groups, now, 5);
+            main.BudgetSummary.Content = overall;
             foreach (var bar in new[] { false, true })
             {
                 settings.DetailedTaskbar = bar;
                 strip.RefreshApiVisibility(); flyout.SetAccountLayout(bar);
                 var stripPair = (Grid)strip.FindName(bar ? "FullQuotaPair" : "CompactQuotaPair");
                 var body = (Border)strip.Content;
-                var width = bar ? TaskbarLayout.WidgetQuotaPairBarWidth : TaskbarLayout.WidgetQuotaPairRingWidth;
+                var width = (bar ? TaskbarLayout.WidgetQuotaPairBarWidth : TaskbarLayout.WidgetQuotaPairRingWidth) + TaskbarLayout.WidgetBudgetWidth;
                 strip.Width = width; strip.Height = 48;
                 body.Background = new SolidColorBrush(Color.FromRgb(24, 31, 43));
                 await Settle(flyout);
                 body.Measure(new Size(width, 48)); body.Arrange(new Rect(0, 0, width, 48)); body.UpdateLayout();
+                Check(strip.StripPaceGauge.Maximum == 200 && strip.StripPaceGauge.Value == overall.PaceValue &&
+                    strip.StripPaceValue.Text == overall.Pace && !Descendants<TextBlock>(strip.StripBudget).Any(t => t.Text.Contains(overall.PriorityName)),
+                    "the compact gauge uses the overall pace, separate from both current-account cycles");
+                CheckVerticalFill(strip.StripPaceGauge);
+                CheckVerticalFill(Descendants<ProgressBar>(flyout.FlyoutBudget).Single());
                 var card = Descendants<Border>(flyout).Single(b => b.Name == "FlyoutAccountCard" && ReferenceEquals(b.DataContext, loginGroup));
                 var cardPair = Descendants<StackPanel>(card).Single(p => p.Name == (bar ? "FlyoutPairBars" : "FlyoutPairRings"));
                 Check(stripPair.Visibility == Visibility.Visible && cardPair.IsVisible, "both taskbar surfaces show the Plus pair in the selected layout");
@@ -142,14 +150,36 @@ internal static class TaskbarQuotaSmoke
                     Check(displayed.Contains("72%") && displayed.Contains("35%"), "both percentages have distinct display labels");
                     var values = bar ? Descendants<ProgressBar>(pairSurface).Select(p => p.Value) : Descendants<QuotaRing>(pairSurface).Select(r => r.Value);
                     Check(values.SequenceEqual([72d, 35d]), "both graphical indicators track their own quota value");
-                    Check(!bar || Descendants<ProgressBar>(pairSurface).All(p => p.ActualWidth >= 20), "both bars have room for the progress track");
+                    if (bar) foreach (var gauge in Descendants<ProgressBar>(pairSurface)) CheckVerticalFill(gauge);
                 }
+                var tip = (ToolTip)card.ToolTip;
+                tip.PlacementTarget = card;
+                tip.IsOpen = true;
+                try
+                {
+                    await Settle(flyout);
+                    var details = string.Join(" ", Descendants<TextBlock>(tip).Select(t =>
+                        new System.Windows.Documents.TextRange(t.ContentStart, t.ContentEnd).Text));
+                    Check(details.Contains("72%") && details.Contains("35%"), $"the account tooltip still details both cycles: {details}");
+                }
+                finally { tip.IsOpen = false; }
                 if (preview is not null)
                 {
                     ProductScreenshotSmoke.Capture(body, preview, bar ? "plus-taskbar-bars.png" : "plus-taskbar-rings.png");
                     ProductScreenshotSmoke.Capture(flyout.Body, preview, bar ? "plus-flyout-bars.png" : "plus-flyout-rings.png");
                 }
             }
+            // The gauge saturates at twice the even pace, but the actual reading stays visible.
+            main.BudgetSummary.Content = new QuotaBudgetView(new QuotaBudget([
+                new AccountBudget("Surplus", [new WindowBudget(300, 90, TimeSpan.FromMinutes(100))], null)
+            ]), now);
+            await Settle(strip);
+            Check(strip.StripPaceValue.Text == "270%" && strip.StripPaceGauge.Value == 200, "keep the true pace above the visual scale");
+            CheckVerticalFill(strip.StripPaceGauge);
+            main.BudgetSummary.Content = new QuotaBudgetView(new QuotaBudget([]), now);
+            await Settle(strip);
+            Check(strip.StripPaceValue.Text == "—" && strip.StripPaceGauge.Value == 0, "missing readings clear the fill and show a dash");
+            CheckVerticalFill(strip.StripPaceGauge);
             loginGroup.ShowUsed = true;
             Check(loginGroup.CurrentTaskbarPair is { Short.Window.Percent: "28%", Weekly.Window.Percent: "65%" }, "show-used changes both Plus windows together");
             current.SetSnapshot(plus, fromCache: true);
@@ -165,6 +195,17 @@ internal static class TaskbarQuotaSmoke
         Console.WriteLine("PASS taskbar follows the current login in both layouts, with no fallback to backup or grouped-workspace quota");
 
         string Percent(bool bar) => ((TextBlock)strip.FindName(bar ? "FullPercentText" : "PercentText")).Text;
+    }
+
+    internal static void CheckVerticalFill(ProgressBar gauge)
+    {
+        var indicator = (FrameworkElement)gauge.Template.FindName("PART_Indicator", gauge);
+        var fill = indicator.TransformToAncestor(gauge).TransformBounds(new Rect(indicator.RenderSize));
+        var tick = (FrameworkElement)gauge.Template.FindName("EvenPace", gauge);
+        Check((tick.Visibility == Visibility.Visible) == (gauge.Maximum == 200), "only the overall pace has an even-pace tick");
+        Check(gauge.Orientation == Orientation.Vertical && gauge.ActualHeight >= 24 && gauge.ActualWidth < 10 &&
+            Math.Abs(fill.Bottom - gauge.ActualHeight) <= 1 && Math.Abs(fill.Height - gauge.ActualHeight * gauge.Value / gauge.Maximum) <= 1,
+            $"vertical fill grows from the bottom at {gauge.Value}/{gauge.Maximum}, got {fill} in {gauge.RenderSize}");
     }
 
     private static async Task Settle(Window window) { await Dispatcher.Yield(DispatcherPriority.ApplicationIdle); window.UpdateLayout(); }

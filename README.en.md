@@ -179,11 +179,13 @@ The dashboard and compact widget show rates in their headers. The pinned widget 
 
 Click the taskbar widget once to pin its account panel open and again to close it. Hover for a temporary preview. Its context menu changes the layout of both the widget and the expanded panel without changing the main window. See the [ring panel](docs/images/taskbar-ring-panel-en.png) or the [single-column status-bar panel](docs/images/taskbar-preview-en.png).
 
-The pinned quota always belongs to the current Codex login. It shows a dash until verified. Ring and bar layouts both show the 5-hour and weekly quotas for Plus accounts. If the strip is too crowded, open the flyout to see both. To show which account to use first and the overall quota pace, turn on **Show account recommendation** under **Settings → Widgets → Taskbar widget** (off by default). Scroll over the API section to browse organizations. A suggestion never switches accounts.
+The strip shows the quota for the current Codex login, or a dash until verified. Bars fill from the bottom. Plus accounts show the 5-hour and weekly quotas side by side. If space is tight, open the flyout to see both. Scroll over the API section to browse organizations.
 
-The flyout always shows the same recommendation card as the main dashboard. Hover for the remaining balance, or click to compare balances and reset times under Usage statistics → Account quotas.
+Turn on **Show overall quota pace** under **Settings → Widgets → Taskbar widget** (off by default) to add a vertical gauge to the right of the account quota. The center tick marks an even pace (100%), and the top represents 200% or more. Hover for the recommended account and remaining balance.
 
-<img src="docs/images/taskbar-bar-en.png" alt="Taskbar showing current quota, recommended account and overall pace" width="318">
+<img src="docs/images/taskbar-bar-en.png" alt="Current account quota on the left and overall pace with a midpoint tick on the right" width="218">
+
+The flyout always shows the recommendation and reset countdown. Click the card to compare balances and reset times under **Usage statistics → Account quotas**. A recommendation never switches accounts.
 
 Compact mode shows account names, quotas, reset timers and a live status light that opens session issues. Double-click blank space to switch between compact and full mode; buttons, account text and the light do not trigger this shortcut. Esc and the context menu also restore the full interface. Drag near a screen’s work-area edge or corner to snap the compact panel without covering the taskbar; drag away to release.
 

@@ -4,7 +4,7 @@ public static class TaskbarLayout
 {
     public const double WidgetMetricsWidth = 88;
     public const double WidgetApiWidth = 80;
-    public const double WidgetBudgetWidth = 118;
+    public const double WidgetBudgetWidth = 66;
     internal const double WidgetQuotaPairRingWidth = 120;
     internal const double WidgetQuotaPairBarWidth = 156;
 
@@ -53,7 +53,7 @@ public static class TaskbarLayout
             : null;
         if (taskbar.Height >= 36 * scale)
         {
-            // Keep both quota readings before the recommendation, then optional rates.
+            // Keep both quota readings before the overall pace, then optional rates.
             var quotas = baseWidth + (includeApi ? WidgetApiWidth : 0);
             if (includeBudget && includeMetrics && Fit(quotas + WidgetBudgetWidth + WidgetMetricsWidth) is { } all)
                 return (all, true, includeApi, true);

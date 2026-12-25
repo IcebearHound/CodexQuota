@@ -18,11 +18,12 @@ internal static class AccountHoverSmoke
     {
         var now = DateTimeOffset.Now;
         var subscription = new AccountViewModel(new() { Id = "current", Name = "工作账号" });
+        // Only the single-gauge card has a shared line for cycle and global resets.
         subscription.SetSnapshot(new()
         {
             ResetCreditAvailableCount = 1, ResetCreditDetailsKnown = true,
             ResetCredits = [new() { Id = "test-card", ExpiryKnown = true, ExpiresAt = now.AddDays(10).ToUnixTimeSeconds() }],
-            Buckets = [new() { Plan = "plus", Windows = [
+            Buckets = [new() { Plan = "pro", Windows = [
                 new() { UsedPercent = 37, DurationMinutes = 10080, ResetsAt = now.AddDays(4).AddHours(16).AddMinutes(15).ToUnixTimeSeconds() },
                 new() { UsedPercent = 23, DurationMinutes = 300, ResetsAt = now.AddHours(2).ToUnixTimeSeconds() }
             ] }]
@@ -120,8 +121,9 @@ internal static class AccountHoverSmoke
                 foreach (var point in positions)
                 {
                     MoveTo(header, new(10, 12));
-                    await WaitFor(() => !tip.IsOpen, "leaving the card closes its tooltip");
+                    await WaitFor(() => header.IsMouseOver && !card.IsMouseOver && !tip.IsOpen, "leaving the card closes its tooltip");
                     MoveTo(card, point);
+                    await WaitFor(() => card.IsMouseOver, $"the pointer reaches the card at {point}");
                     await WaitFor(() => tip.IsOpen && tip.ActualHeight > 0, $"card tooltip opens at {point}");
                     var text = Text(tip);
                     Check(text.Contains("工作账号") && text.Contains(groups[0].Status)

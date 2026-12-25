@@ -4,6 +4,7 @@
   <SolidColorBrush x:Key="TaskbarText" Color="White"/>
   <SolidColorBrush x:Key="TaskbarTrack" Color="#41FFFFFF"/>
   <SolidColorBrush x:Key="Accent" Color="White"/>
+  <SolidColorBrush x:Key="PaceAccent" Color="#52DAB2"/>
   <SolidColorBrush x:Key="Warning" Color="#FFC14F"/>
   <Style TargetType="local:StatusLamp">
    <Setter Property="WarningFill" Value="#FFDA00"/>
@@ -13,11 +14,18 @@
    <Setter Property="FontWeight" Value="Normal"/>
    <Setter Property="TextOptions.TextFormattingMode" Value="Display"/>
   </Style>
+  <Style x:Key="StripBar" TargetType="ProgressBar" BasedOn="{StaticResource VerticalQuotaBar}">
+   <Setter Property="Background" Value="{DynamicResource TaskbarTrack}"/>
+   <Setter Property="Foreground" Value="{DynamicResource TaskbarText}"/>
+   <Setter Property="Margin" Value="0,0,6,0"/>
+  </Style>
   <DataTemplate x:Key="StripCycleRing">
    <StackPanel Width="55">
     <Grid Width="25" Height="25" HorizontalAlignment="Center">
      <local:QuotaRing StrokeThickness="2.2" Value="{Binding Window.Value,Mode=OneWay}" Foreground="{DynamicResource TaskbarText}" Track="{DynamicResource TaskbarTrack}"/>
-     <TextBlock Text="{Binding Window.Percent}" FontSize="9" Foreground="{DynamicResource TaskbarText}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+     <Viewbox MaxWidth="18" StretchDirection="DownOnly" HorizontalAlignment="Center" VerticalAlignment="Center">
+      <TextBlock Text="{Binding Window.Percent}" FontSize="9" FontWeight="SemiBold" Foreground="{DynamicResource TaskbarText}"/>
+     </Viewbox>
     </Grid>
     <Viewbox MaxWidth="53" StretchDirection="DownOnly">
      <TextBlock FontSize="9.5" Foreground="{DynamicResource TaskbarText}"><Run Text="{Binding Caption,Mode=OneWay}"/><Run Text=" · "/><Run Text="{Binding Reset,Mode=OneWay}"/></TextBlock>
@@ -25,13 +33,18 @@
    </StackPanel>
   </DataTemplate>
   <DataTemplate x:Key="StripCycleBar">
-   <Grid Height="15" TextBlock.Foreground="{DynamicResource TaskbarText}" TextBlock.FontSize="10">
-    <Grid.ColumnDefinitions><ColumnDefinition Width="29"/><ColumnDefinition/><ColumnDefinition Width="31"/><ColumnDefinition Width="44"/></Grid.ColumnDefinitions>
-    <TextBlock Text="{Binding Caption}" VerticalAlignment="Center"/>
-    <ProgressBar Grid.Column="1" Value="{Binding Window.Value,Mode=OneWay}" Height="3" Foreground="{DynamicResource TaskbarText}" Background="{DynamicResource TaskbarTrack}"/>
-    <TextBlock Grid.Column="2" Text="{Binding Window.Percent}" TextAlignment="Right" VerticalAlignment="Center"/>
-    <TextBlock Grid.Column="3" Text="{Binding Reset}" TextAlignment="Right" VerticalAlignment="Center"/>
-   </Grid>
+   <DockPanel VerticalAlignment="Center">
+    <ProgressBar Style="{StaticResource StripBar}" Value="{Binding Window.Value,Mode=OneWay}" AutomationProperties.Name="{Binding Caption}"/>
+    <StackPanel VerticalAlignment="Center">
+     <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left">
+      <StackPanel Orientation="Horizontal">
+       <TextBlock Text="{Binding Window.Percent}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TaskbarText}"/>
+       <TextBlock Text="{Binding Caption}" FontSize="10" Foreground="{DynamicResource TaskbarText}" Opacity="0.8" Margin="4,0,0,0" VerticalAlignment="Center"/>
+      </StackPanel>
+     </Viewbox>
+     <TextBlock Text="{Binding Reset}" FontSize="10.5" Foreground="{DynamicResource TaskbarText}" Opacity="0.85"/>
+    </StackPanel>
+   </DockPanel>
   </DataTemplate>
  </Window.Resources>
  <Border x:Name="Bar" Margin="0,4" ClipToBounds="True" CornerRadius="6" Cursor="Hand" MouseEnter="BarEnter" MouseLeave="LeaveArea" MouseLeftButtonUp="ToggleFlyout">
@@ -55,22 +68,27 @@
     <local:StatusLamp x:Name="RuntimeLamp" Width="5" Height="5" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,1,0,0"/>
    </Grid>
    <Grid x:Name="FullPanel" Margin="8,0" VerticalAlignment="Center" Visibility="Collapsed" ToolTip="{Binding TaskbarQuotaTooltip}">
-    <Grid.RowDefinitions><RowDefinition Height="19"/><RowDefinition Height="7"/></Grid.RowDefinitions>
-    <Grid><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="9"/></Grid.ColumnDefinitions>
-     <TextBlock x:Name="FullNameText" Text="{Binding DisplayName,FallbackValue=Codex,TargetNullValue=Codex}" FontSize="12" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource TaskbarText}" VerticalAlignment="Center"/>
-     <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="6,0,7,0">
-      <local:AppIcon x:Name="DetailedResetIcon" Width="11" Height="11" Foreground="{DynamicResource TaskbarText}">
-       <local:AppIcon.Style><Style TargetType="local:AppIcon">
-        <Setter Property="Kind" Value="rotate-cw"/>
-        <Style.Triggers><DataTrigger Binding="{Binding TaskbarShowsGlobalReset}" Value="True"><Setter Property="Kind" Value="globe"/></DataTrigger></Style.Triggers>
-       </Style></local:AppIcon.Style>
-      </local:AppIcon>
-      <TextBlock x:Name="FullResetText" Text="{Binding LabeledTaskbarResetText,FallbackValue=—,TargetNullValue=—}" FontSize="12" Foreground="{DynamicResource TaskbarText}" Margin="3,0,0,0" VerticalAlignment="Center"/>
-     </StackPanel>
-     <TextBlock x:Name="FullPercentText" Grid.Column="2" Text="{Binding CurrentTaskbarWindow.StripValue,FallbackValue=—,TargetNullValue=—}" FontSize="12" Foreground="{DynamicResource TaskbarText}" VerticalAlignment="Center"/>
-     <local:StatusLamp x:Name="FullRuntimeLamp" Grid.Column="3" Width="5" Height="5" HorizontalAlignment="Right" VerticalAlignment="Center"/>
-    </Grid>
-    <ProgressBar x:Name="StatusProgress" Grid.Row="1" Value="{Binding CurrentTaskbarWindow.Value,Mode=OneWay}" Foreground="{Binding Foreground,ElementName=ProgressRing}" Background="{Binding Track,ElementName=ProgressRing}" Height="3"/>
+    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="10"/></Grid.ColumnDefinitions>
+    <ProgressBar x:Name="StatusProgress" Margin="5,0,7,0" Style="{StaticResource StripBar}" Value="{Binding CurrentTaskbarWindow.Value,Mode=OneWay}"
+                 Foreground="{Binding Foreground,ElementName=ProgressRing}" AutomationProperties.Name="{Binding TaskbarQuotaTooltip}"/>
+    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+     <DockPanel>
+      <TextBlock x:Name="FullPercentText" DockPanel.Dock="Left" Text="{Binding CurrentTaskbarWindow.StripValue,FallbackValue=—,TargetNullValue=—}" Margin="0,0,6,0" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TaskbarText}"/>
+      <TextBlock x:Name="FullNameText" Text="{Binding DisplayName,FallbackValue=Codex,TargetNullValue=Codex}" FontSize="11.5" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource TaskbarText}" VerticalAlignment="Center"/>
+     </DockPanel>
+     <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left">
+      <StackPanel Orientation="Horizontal" Opacity="0.85">
+       <local:AppIcon x:Name="DetailedResetIcon" Width="11" Height="11" Foreground="{DynamicResource TaskbarText}">
+        <local:AppIcon.Style><Style TargetType="local:AppIcon">
+         <Setter Property="Kind" Value="rotate-cw"/>
+         <Style.Triggers><DataTrigger Binding="{Binding TaskbarShowsGlobalReset}" Value="True"><Setter Property="Kind" Value="globe"/></DataTrigger></Style.Triggers>
+        </Style></local:AppIcon.Style>
+       </local:AppIcon>
+       <TextBlock x:Name="FullResetText" Text="{Binding LabeledTaskbarResetText,FallbackValue=—,TargetNullValue=—}" FontSize="10.5" Foreground="{DynamicResource TaskbarText}" Margin="3,0,0,0" VerticalAlignment="Center"/>
+      </StackPanel>
+     </Viewbox>
+    </StackPanel>
+    <local:StatusLamp x:Name="FullRuntimeLamp" Grid.Column="2" Width="5" Height="5" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,5,0,0"/>
    </Grid>
    <Grid x:Name="CompactQuotaPair" Visibility="Collapsed" ToolTip="{Binding TaskbarQuotaTooltip}" AutomationProperties.Name="{Binding TaskbarQuotaTooltip}">
     <Viewbox StretchDirection="DownOnly" Margin="7,0,3,0">
@@ -82,11 +100,11 @@
     <local:StatusLamp x:Name="PairRingLamp" Width="5" Height="5" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,1,2,0"/>
    </Grid>
    <Grid x:Name="FullQuotaPair" Visibility="Collapsed" Margin="12,0,8,0" ToolTip="{Binding TaskbarQuotaTooltip}" AutomationProperties.Name="{Binding TaskbarQuotaTooltip}">
-    <StackPanel VerticalAlignment="Center" Margin="0,0,10,0">
+    <UniformGrid Columns="2" VerticalAlignment="Center" Margin="1,0,7,0">
      <ContentControl Content="{Binding CurrentTaskbarPair.Short}" ContentTemplate="{StaticResource StripCycleBar}"/>
      <ContentControl Content="{Binding CurrentTaskbarPair.Weekly}" ContentTemplate="{StaticResource StripCycleBar}"/>
-    </StackPanel>
-    <local:StatusLamp x:Name="PairBarLamp" Width="5" Height="5" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+    </UniformGrid>
+    <local:StatusLamp x:Name="PairBarLamp" Width="5" Height="5" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,5,0,0"/>
    </Grid>
    <Button x:Name="StripPromotionBadge" HorizontalAlignment="Left" VerticalAlignment="Top" Width="9" Height="12" Margin="0,1,0,0"
            Click="OpenNotifications"
@@ -115,19 +133,28 @@
     <local:NotificationGlyph Kind="flame" Compact="True" Width="9" Height="12"/>
    </Button>
    <Border x:Name="StripBudget" Grid.Column="1" Width="{x:Static core:TaskbarLayout.WidgetBudgetWidth}" Visibility="Collapsed"
-           BorderBrush="{Binding Track,ElementName=ProgressRing}" BorderThickness="1,0,0,0" Padding="7,0,4,0" VerticalAlignment="Center"
-           AutomationProperties.Name="{Binding AccessibleName}">
-    <StackPanel>
-     <TextBlock x:Name="StripPriority" Text="{Binding StripPriority}" FontSize="11.5" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource TaskbarText}"/>
-     <TextBlock x:Name="StripAdvice" Text="{Binding StripAdvice}" FontSize="11" TextTrimming="CharacterEllipsis">
-      <TextBlock.Style>
-       <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
-        <Setter Property="Foreground" Value="{DynamicResource TaskbarText}"/>
-        <Style.Triggers><DataTrigger Binding="{Binding Caution}" Value="True"><Setter Property="Foreground" Value="{DynamicResource Warning}"/></DataTrigger></Style.Triggers>
+           BorderBrush="{DynamicResource TaskbarTrack}" BorderThickness="1,0,0,0" Padding="9,0,5,0" VerticalAlignment="Center"
+           ToolTip="{Binding StripHint}" AutomationProperties.Name="{Binding StripHint}">
+    <DockPanel>
+     <ProgressBar x:Name="StripPaceGauge" Maximum="200" Value="{Binding PaceValue,Mode=OneWay}" BorderBrush="{DynamicResource TaskbarText}"
+                  AutomationProperties.Name="{Binding PaceCaption}">
+      <ProgressBar.Style>
+       <Style TargetType="ProgressBar" BasedOn="{StaticResource StripBar}">
+        <Setter Property="Foreground" Value="{DynamicResource PaceAccent}"/>
+        <Setter Property="Margin" Value="0,0,8,0"/>
+        <Style.Triggers>
+         <DataTrigger Binding="{Binding Caution}" Value="True"><Setter Property="Foreground" Value="{DynamicResource Warning}"/></DataTrigger>
+        </Style.Triggers>
        </Style>
-      </TextBlock.Style>
-     </TextBlock>
-    </StackPanel>
+      </ProgressBar.Style>
+     </ProgressBar>
+     <StackPanel VerticalAlignment="Center">
+      <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left">
+       <TextBlock x:Name="StripPaceValue" Text="{Binding Pace}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TaskbarText}"/>
+      </Viewbox>
+      <TextBlock Text="{Binding PaceLabel}" FontSize="10" Foreground="{DynamicResource TaskbarText}" Opacity="0.85"/>
+     </StackPanel>
+    </DockPanel>
    </Border>
    <Border x:Name="StripApi" Grid.Column="2" Width="{x:Static core:TaskbarLayout.WidgetApiWidth}" Visibility="Collapsed"
            BorderBrush="{Binding Track,ElementName=ProgressRing}" BorderThickness="1,0,0,0" Padding="7,0,5,0" VerticalAlignment="Center"

@@ -36,11 +36,13 @@ internal static class MonitoringSmoke
         Check(!withoutAdvice.ShowsBudget && withoutAdvice.ShowsApi && withoutAdvice.ShowsMetrics &&
             withoutAdvice.Bounds?.Width == complete.Bounds?.Width - TaskbarLayout.WidgetBudgetWidth,
             "turning off the recommendation gives its full width back without hiding the API or rates");
-        var limited = TaskbarLayout.FindWidgetSpace(narrow, 1, false, null, null, [], 44, true, "left", false, true);
+        var limited = TaskbarLayout.FindWidgetSpace(narrow with { Width = 150 }, 1, false, null, null, [], 44, true, "left", false, true);
         Check(limited.ShowsBudget && !limited.ShowsMetrics && limited.Bounds?.Width == 44 + TaskbarLayout.WidgetBudgetWidth,
             "a narrow gap can show the recommendation without clipping rates");
-        var priority = TaskbarLayout.FindWidgetSpace(narrow, 1, false, null, null, [], 44, true, "left", true, true);
-        Check(priority.ShowsApi && priority.ShowsMetrics && !priority.ShowsBudget, "the API amount stays visible before optional advice");
+        var priority = TaskbarLayout.FindWidgetSpace(narrow with { Width = 180 }, 1, false, null, null, [], 44, true, "left", true, true);
+        Check(priority.ShowsApi && !priority.ShowsMetrics && !priority.ShowsBudget, "the API amount stays visible before optional pace");
+        var compact = TaskbarLayout.FindWidgetSpace(narrow, 1, false, null, null, [], 44, true, "left", true, true);
+        Check(compact.ShowsApi && compact.ShowsBudget && !compact.ShowsMetrics, "the compact pace fits with API before optional rates");
         var (apiOnly, noMetrics, api) = TaskbarLayout.FindWidgetSpace(narrow, 1, false, null, null, [new(154, 1000, 66, 40)],
             44, true, "left", includeApi: true);
         Check(api && !noMetrics && apiOnly?.Width == 44 + TaskbarLayout.WidgetApiWidth,

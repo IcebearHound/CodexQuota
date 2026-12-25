@@ -220,6 +220,8 @@ public partial class TaskbarWidget : Window
         Foreground = new SolidColorBrush(Color.FromRgb(foreground.Red, foreground.Green, foreground.Blue));
         Resources["TaskbarText"] = Foreground;
         Resources["Accent"] = Foreground;
+        var pace = ContrastColors.AccentOn(new(82, 218, 178), background);
+        Resources["PaceAccent"] = new SolidColorBrush(Color.FromRgb(pace.Red, pace.Green, pace.Blue));
         var warning = ContrastColors.AccentOn(new(255, 193, 79), background, 4.5);
         Resources["Warning"] = new SolidColorBrush(Color.FromRgb(warning.Red, warning.Green, warning.Blue));
         ProgressRing.Track = new SolidColorBrush(Color.FromArgb(65, foreground.Red, foreground.Green, foreground.Blue));

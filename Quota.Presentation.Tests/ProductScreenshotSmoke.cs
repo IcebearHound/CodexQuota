@@ -109,10 +109,12 @@ internal static class ProductScreenshotSmoke
             typeof(TaskbarWidget).GetMethod("UpdateStatus", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(widget, null);
             var body = (Border)widget.Content;
             body.Background = new SolidColorBrush(Color.FromRgb(239, 243, 247));
-            var width = 200 + TaskbarLayout.WidgetBudgetWidth;
+            var width = 152 + TaskbarLayout.WidgetBudgetWidth;
             body.Measure(new Size(width, 48)); body.Arrange(new Rect(0, 0, width, 48)); body.UpdateLayout();
-            Check(widget.StripPriority.Text == summary.StripPriority && widget.StripAdvice.Text == summary.StripAdvice &&
-                widget.StripBudget.ActualWidth == TaskbarLayout.WidgetBudgetWidth, "taskbar names the recommended account and shows its overall pace");
+            Check(widget.StripPaceValue.Text == summary.Pace && widget.StripPaceGauge.Value == summary.PaceValue &&
+                widget.StripBudget.ActualWidth == TaskbarLayout.WidgetBudgetWidth, "taskbar shows the overall pace alongside the current quota");
+            TaskbarQuotaSmoke.CheckVerticalFill(widget.StatusProgress);
+            TaskbarQuotaSmoke.CheckVerticalFill(widget.StripPaceGauge);
             Capture(body, output, "taskbar-bar" + suffix + ".png");
             var flyout = new TaskbarFlyout(widget, main, groups) { Topmost = false };
             try
@@ -121,7 +123,7 @@ internal static class ProductScreenshotSmoke
                 await Settle(flyout);
                 var panel = (Border)flyout.FindName("FlyoutBody");
                 Check(ReferenceEquals(flyout.FlyoutBudget.Content, main.BudgetSummary.Content) &&
-                    Descendants<QuotaMeter>(flyout.FlyoutBudget).Single() is { IsVisible: true, IsPace: true },
+                    Descendants<ProgressBar>(flyout.FlyoutBudget).Single() is { IsVisible: true, Maximum: 200, Value: >= 46 and < 47 },
                     "the expanded panel shows the same live budget as the dashboard");
                 CaptureTaskbarPreview(panel, body, output, suffix);
                 typeof(TaskbarFlyout).GetMethod("SetAccountLayout", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(flyout, [false]);
@@ -207,6 +209,8 @@ internal static class ProductScreenshotSmoke
         using (var drawing = visual.RenderOpen())
         {
             var origin = ReferenceEquals(root, surface) ? new Point() : surface.TranslatePoint(new Point(), root);
+            // The detached taskbar border has an outer margin beyond its render size.
+            if (surface is Border { Name: "Bar" } && ReferenceEquals(root, surface)) origin += VisualTreeHelper.GetOffset(surface);
             var brush = new VisualBrush(root) { ViewboxUnits = BrushMappingMode.Absolute, Viewbox = new Rect(origin.X, origin.Y, surface.ActualWidth, surface.ActualHeight) };
             drawing.DrawRectangle(brush, null, new Rect(0, 0, surface.ActualWidth, surface.ActualHeight));
         }
