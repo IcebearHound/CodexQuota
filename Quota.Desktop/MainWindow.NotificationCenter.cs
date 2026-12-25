@@ -14,6 +14,14 @@ public partial class MainWindow
     public NotificationInbox Inbox { get; } = new();
     private NotificationCenterWindow? notificationCenter;
 
+    internal void OpenWidgetStatus()
+    {
+        if (CodexStatus.CanOpenInterruptedTask) CodexStatus.OpenInterruptedTask();
+        else ShowNotifications();
+    }
+
+    private void CompactStatusClick(object sender, RoutedEventArgs args) => OpenWidgetStatus();
+
     internal void ShowNotifications()
     {
         if (exiting) return;

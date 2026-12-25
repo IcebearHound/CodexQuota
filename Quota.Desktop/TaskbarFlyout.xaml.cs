@@ -158,7 +158,7 @@ public partial class TaskbarFlyout : Window
     private void OpenSessionIssues(object sender, RoutedEventArgs args) { strip.CloseAccounts(); main.ShowSessionIssues(); }
     private void OpenBudget(object sender, RoutedEventArgs args) { strip.CloseAccounts(); main.ShowBudget(); }
     private void OpenSettings(object sender, RoutedEventArgs args) { strip.CloseAccounts(); main.OpenTaskbarSettings(); }
-    private void OpenNotifications(object sender, RoutedEventArgs args) { strip.CloseAccounts(); main.ShowNotifications(); }
+    private void OpenStatus(object sender, RoutedEventArgs args) { strip.CloseAccounts(); main.OpenWidgetStatus(); }
     private void OpenMain(object sender, RoutedEventArgs args) { strip.CloseAccounts(); main.ShowFromTray(); }
     private void OpenTitle(object sender, RoutedEventArgs args)
     {

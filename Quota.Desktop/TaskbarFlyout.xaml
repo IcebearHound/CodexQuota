@@ -238,12 +238,6 @@
      <DockPanel DockPanel.Dock="Top" Height="30" Margin="3,0,3,5">
       <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
        <Button x:Name="FlyoutRefreshButton" Click="RefreshAccounts" Style="{StaticResource QuotaRefreshButton}" Content="{Binding RefreshStatus,RelativeSource={RelativeSource AncestorType=local:TaskbarFlyout}}"/>
-       <Button x:Name="FlyoutNotificationButton" Click="OpenNotifications" Style="{StaticResource IconButton}"
-               ToolTip="{local:NotificationTip}"
-               local:NotificationGlyph.State="{Binding Inbox.Badge,RelativeSource={RelativeSource AncestorType=local:TaskbarFlyout}}"
-               AutomationProperties.Name="{local:Loc 通知中心}">
-        <local:NotificationGlyph/>
-       </Button>
        <Button Click="OpenSettings" Style="{StaticResource IconButton}" ToolTip="{local:Loc 设置}"><local:AppIcon Kind="settings-2" Width="14" Height="14"/></Button>
        <Button Click="OpenMain" Style="{StaticResource IconButton}" ToolTip="{local:Loc 打开额度监控}"><local:AppIcon Kind="monitor" Width="14" Height="14"/></Button>
        <Button Click="ClosePanel" Style="{StaticResource IconButton}" ToolTip="{local:Loc 关闭}"><local:AppIcon Kind="x" Width="14" Height="14"/></Button>
@@ -252,7 +246,9 @@
        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
        <Button x:Name="FlyoutTitleButton" Margin="-4,0,0,0" Style="{StaticResource FrenzyWordmark}" Click="OpenTitle" Content="{Binding FrenzyStatus,RelativeSource={RelativeSource AncestorType=local:TaskbarFlyout}}"/>
        <StackPanel Grid.Column="1" Orientation="Horizontal">
-        <local:StatusLamp Width="8" Height="8" Margin="4,0,0,0" VerticalAlignment="Center" Status="{Binding CodexStatus,RelativeSource={RelativeSource AncestorType=local:TaskbarFlyout}}"/>
+        <Button x:Name="FlyoutNotificationButton" Click="OpenStatus" Style="{StaticResource NotificationLamp}">
+         <local:StatusLamp Status="{Binding CodexStatus,RelativeSource={RelativeSource AncestorType=local:TaskbarFlyout}}"/>
+        </Button>
         <Button x:Name="FlyoutHeartbeat" Margin="2,0,0,0" Click="OpenSessionIssues" Style="{StaticResource HeartbeatButton}" Content="{Binding CodexStatus.UnreadSessionCount,RelativeSource={RelativeSource AncestorType=local:TaskbarFlyout}}"/>
        </StackPanel>
       </Grid>

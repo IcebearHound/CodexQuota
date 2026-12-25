@@ -96,10 +96,10 @@ internal static class FrenzySmoke
         await Settle(main);
         Capture(main, "frenzy-compact");
         var compact = (Button)main.FindName("CompactNotificationButton");
-        Check(main.Width == 252 && compact.IsVisible && HasIcon(compact, "bell-compact"), "The compact layout keeps a dedicated bell shortcut");
+        Check(main.Width == 252 && compact.IsVisible && compact.Content is StatusLamp, "The compact status light doubles as the notification shortcut");
         Click(compact);
         center = Application.Current.Windows.OfType<NotificationCenterWindow>().Single();
-        Check(center.IsVisible && Field("settingsWindow").GetValue(main) is null, "The compact bell opens the center directly");
+        Check(center.IsVisible && Field("settingsWindow").GetValue(main) is null, "The compact light opens the center directly");
         center.Close();
         Call("SetSimplifiedMode", false);
         var groups = (ObservableCollection<AccountGroupViewModel>)Field("visibleAccounts").GetValue(main)!;
@@ -107,10 +107,10 @@ internal static class FrenzySmoke
         try
         {
             await Settle(widget);
-            var strip = (Button)widget.FindName("StripPromotionBadge");
-            Check(strip.Visibility == Visibility.Visible && HasIcon(strip, "bell-compact")
+            var strip = widget.RingStatus;
+            Check(strip.Visibility == Visibility.Visible && strip.Content == widget.RuntimeLamp
                 && ((Button)widget.FindName("StripFrenzyBadge")).Visibility == Visibility.Collapsed,
-                "The bell uses the single taskbar slot when Frenzy is off");
+                "The taskbar uses just the status light when Frenzy is off");
             Click(strip);
             center = Application.Current.Windows.OfType<NotificationCenterWindow>().Single();
             Check(center.IsVisible, "The inactive strip shortcut opens the notification center");
@@ -146,12 +146,12 @@ internal static class FrenzySmoke
                 Click(titleButton);
                 Check(Field("frenzyDialog").GetValue(main) is Window { IsVisible: true }, "Inactive flyout wordmark opens Frenzy, not the dashboard");
                 ((Window)Field("frenzyDialog").GetValue(main)!).Close();
-                Check(flyoutBell.IsVisible && HasIcon(flyoutBell, "bell-compact"), "Taskbar flyout has a dedicated bell shortcut");
+                Check(flyoutBell.IsVisible && flyoutBell.Content is StatusLamp, "The flyout integrates notifications with its status light");
                 Capture(flyout, "notifications-flyout");
                 Click(flyoutBell);
                 center = Application.Current.Windows.OfType<NotificationCenterWindow>().Single();
                 Check(center.IsVisible && Field("frenzyDialog").GetValue(main) is null && Field("settingsWindow").GetValue(main) is null,
-                    "The taskbar flyout bell doesn't open frenzy");
+                    "The taskbar flyout light doesn't open frenzy");
                 center.Close();
             }
             finally { flyout.Close(); }
@@ -201,9 +201,8 @@ internal static class FrenzySmoke
         {
             await Settle(activeWidget);
             var flame = (Button)activeWidget.FindName("StripFrenzyBadge");
-            var bell = (Button)activeWidget.FindName("StripPromotionBadge");
-            Check(flame.Visibility == Visibility.Visible && HasIcon(flame, "flame") && bell.Visibility == Visibility.Collapsed,
-                "Frenzy takes the only slot even with a reset announcement");
+            Check(flame.Visibility == Visibility.Visible && HasIcon(flame, "flame") && activeWidget.RingStatus.Visibility == Visibility.Visible,
+                "Frenzy remains separate from the notification light");
             if (output is not null)
             {
                 var bar = (Border)activeWidget.Content;
@@ -255,7 +254,7 @@ internal static class FrenzySmoke
             }
             finally { flyout.Close(); ThemeService.Apply("light"); }
             await Settle(activeWidget);
-            Check(flame.Visibility == Visibility.Collapsed && bell.Visibility == Visibility.Visible, "The bell returns to the same slot when frenzy stops");
+            Check(flame.Visibility == Visibility.Collapsed && activeWidget.RingStatus.Visibility == Visibility.Visible, "The notification light stays in place when frenzy stops");
             Call("UpdateFrenzyPresentation");
         }
         finally { activeWidget.Close(); }

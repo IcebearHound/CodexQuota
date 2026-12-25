@@ -240,7 +240,7 @@ internal static class NotificationCenterSmoke
         var updateWidget = typeof(TaskbarWidget).GetMethod("UpdateStatus", BindingFlags.NonPublic | BindingFlags.Instance)!;
         var bell = (Button)main.FindName("NotificationButton");
         var compact = (Button)main.FindName("CompactNotificationButton");
-        var shortcut = (Button)widget.FindName("StripPromotionBadge");
+        var shortcut = widget.RingStatus;
         var flame = (Button)widget.FindName("StripFrenzyBadge");
         var flyoutBell = (Button)flyout.FindName("FlyoutNotificationButton");
         var previousDetailed = settings.DetailedTaskbar;
@@ -258,7 +258,7 @@ internal static class NotificationCenterSmoke
             await ArrangeWidget(44, darkBackground);
             CheckState(NotificationBadge.Unread);
             CheckRingClearance(shortcut, NotificationBadge.Unread);
-            Check(Equals(shortcut.ToolTip, "通知中心 · 1 条未读"), $"The strip reports the unread count ({shortcut.ToolTip})");
+            Check(AutomationProperties.GetHelpText(shortcut).StartsWith("通知中心 · 1 条未读通知\n"), "The strip reports the unread count");
             CaptureWidget("taskbar-notifications-unread");
 
             main.Inbox.Record("额度偏低", "", NotificationCategory.Quota, NotificationTone.Warning);
@@ -275,23 +275,35 @@ internal static class NotificationCenterSmoke
             {
                 await ArrangeWidget(44, darkBackground, height);
                 CheckRingClearance(shortcut, NotificationBadge.Important);
+                CaptureWidget($"taskbar-notifications-important-{height}");
             }
-            CaptureWidget("taskbar-notifications-important-40");
 
             var restored = new NotificationInbox(); restored.Load(store);
             Check(restored.Badge == NotificationBadge.Important, "Opening a saved inbox restores unread priority");
             L.Apply("en"); await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
             Check(AutomationProperties.GetItemStatus(bell) == "Important unread notifications"
-                && Equals(flyoutBell.ToolTip, L.T("通知中心") + " · 2 unread (includes important alerts)"),
-                $"The badge state and count are accessible in English ({flyoutBell.ToolTip})");
+                && AutomationProperties.GetHelpText(flyoutBell).StartsWith("Notification Center · 2 unread notifications (includes important alerts)"),
+                $"The light reports unread count and importance in English ({AutomationProperties.GetHelpText(flyoutBell)})");
             L.Apply("zh-CN");
+            main.SetSimplifiedMode(true);
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+            Check(compact.IsVisible && Ring(compact).Stroke != null && !Descendants<NotificationGlyph>(compact).Any(),
+                "The compact header presents only the combined light");
+            if (output is not null) ProductScreenshotSmoke.Capture(main, output, "compact-notifications-important.png");
+            var tooltip = (ToolTip)compact.ToolTip;
+            tooltip.PlacementTarget = compact;
+            tooltip.IsOpen = true;
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+            Check(tooltip.Content is TextBlock detail && detail.Text.Contains("2 条未读通知") && detail.Text.Contains(main.CodexStatus.Tooltip),
+                "The wrapped tooltip includes both the unread count and live status");
+            tooltip.IsOpen = false;
+            main.SetSimplifiedMode(false);
             main.FrenzyStatus.Update("测试");
             await ArrangeWidget(44, darkBackground);
-            Check(shortcut.Visibility == Visibility.Collapsed && flame.Visibility == Visibility.Visible
-                && Equals(flame.ToolTip, "狂暴模式：测试 · 2 条未读（含重要通知）")
-                && Descendants<Polygon>(flame).Single().Visibility == Visibility.Visible,
-                "The Frenzy flame keeps the same important badge when it replaces the bell");
-            CheckRingClearance(flame, NotificationBadge.Important);
+            Check(shortcut.Visibility == Visibility.Visible && flame.Visibility == Visibility.Visible
+                && Equals(flame.ToolTip, "狂暴模式：测试") && Ring(shortcut).Stroke != null
+                && !Descendants<NotificationGlyph>(flame).Any(), "Frenzy does not replace or duplicate the unread light");
+            CheckRingClearance(shortcut, NotificationBadge.Important);
             CheckHover(flame);
             CaptureWidget("taskbar-notifications-frenzy");
 
@@ -299,7 +311,7 @@ internal static class NotificationCenterSmoke
             settings.DetailedTaskbar = true;
             var lightBackground = new RgbColor(239, 243, 247);
             await ArrangeWidget(168, lightBackground);
-            var ink = ((SolidColorBrush)Descendants<Polygon>(shortcut).Single().Fill).Color;
+            var ink = ((SolidColorBrush)Ring(widget.BarStatus).Stroke).Color;
             var fullPanel = (Grid)widget.FindName("FullPanel");
             Check(fullPanel.Margin == new Thickness(8, 0, 8, 0)
                 && ContrastColors.Contrast(new(ink.R, ink.G, ink.B), lightBackground) >= 4.5,
@@ -309,13 +321,13 @@ internal static class NotificationCenterSmoke
             main.Inbox.MarkRead(warning);
             await ArrangeWidget(168, lightBackground);
             CheckState(NotificationBadge.Unread);
-            Check(Equals(shortcut.ToolTip, "通知中心 · 1 条未读"), "Reading the warning clears the priority hint");
+            Check(AutomationProperties.GetHelpText(widget.BarStatus).StartsWith("通知中心 · 1 条未读通知\n"), "Reading the warning clears the priority hint");
             CaptureWidget("taskbar-notifications-unread-light");
             Check(!halo.HasAnimatedProperties, "Reading the last important notification stops its pulse immediately");
             main.Inbox.MarkAllRead();
             await ArrangeWidget(168, lightBackground);
             CheckState(NotificationBadge.None);
-            Check(Equals(shortcut.ToolTip, "通知中心"), "The idle bell has no stale count");
+            Check(AutomationProperties.GetHelpText(widget.BarStatus) == "通知中心\n" + main.CodexStatus.Tooltip, "The idle light has no stale count");
             main.Inbox.Record("同步失败", "", NotificationCategory.Application, NotificationTone.Error);
             await ArrangeWidget(168, lightBackground);
             CheckState(NotificationBadge.Important);
@@ -346,59 +358,53 @@ internal static class NotificationCenterSmoke
         void CheckState(NotificationBadge expected)
         {
             Check(main.Inbox.Badge == expected, "Inbox derives its badge from the unread messages");
-            foreach (var entry in new FrameworkElement[] { bell, compact, shortcut, flame, flyoutBell, menuBell })
+            var description = expected switch { NotificationBadge.Important => "有重要未读通知", NotificationBadge.Unread => "有未读通知", _ => "" };
+            foreach (var entry in new FrameworkElement[] { bell, menuBell })
             {
                 var glyph = Glyph(entry);
-                var diamond = Descendants<Polygon>(glyph).Single();
-                var dot = Descendants<Ellipse>(glyph).Last();
-                var description = expected switch { NotificationBadge.Important => "有重要未读通知", NotificationBadge.Unread => "有未读通知", _ => "" };
-                var expectedIcon = entry == flame ? "flame" : "bell-compact";
-                var icon = Descendants<AppIcon>(glyph).Single();
-                Check(icon.Kind == expectedIcon && icon.Filled == (entry != flame && expected != NotificationBadge.None),
-                    "Unread bells are filled, while the Frenzy flame retains its outline");
-                if (entry == shortcut && expected != NotificationBadge.None)
+                Check(Descendants<AppIcon>(glyph).Single().Filled == (expected != NotificationBadge.None)
+                    && NotificationGlyph.GetState(glyph) == expected && AutomationProperties.GetItemStatus(entry) == description
+                    && (Descendants<Ellipse>(glyph).Last().Visibility == Visibility.Visible) == (expected == NotificationBadge.Unread)
+                    && (Descendants<Polygon>(glyph).Single().Visibility == Visibility.Visible) == (expected == NotificationBadge.Important),
+                    $"The panel and tray still show the bell state {expected}");
+            }
+            var active = settings.DetailedTaskbar ? widget.BarStatus : widget.RingStatus;
+            foreach (var button in new[] { compact, active, flyoutBell, widget.PairBarStatus, widget.PairRingStatus })
+            {
+                Check(button.Content is StatusLamp lamp && lamp.Status == main.CodexStatus
+                    && NotificationGlyph.GetState(button) == expected && AutomationProperties.GetItemStatus(button) == description,
+                    $"{button.Name} shares the status lamp and announces {expected}");
+                if (button != active && !button.IsVisible) continue;
+                var ring = Ring(button);
+                var color = expected == NotificationBadge.Unread ? (button == active ? "Accent" : "DataBlue") : "Warning";
+                Check(expected == NotificationBadge.None ? ring.Stroke is null : ring.Stroke == button.FindResource(color),
+                    $"{button.Name} renders {expected} around the lamp");
+                if (button == active && ring.Stroke is SolidColorBrush ink)
                 {
-                    var ink = ((SolidColorBrush)icon.Foreground).Color;
                     var surface = ((SolidColorBrush)bar.Background).Color;
-                    Check(ContrastColors.Contrast(new(ink.R, ink.G, ink.B), new(surface.R, surface.G, surface.B)) >= 4.5,
-                        $"The {expected} bell contrasts with the taskbar");
+                    Check(ContrastColors.Contrast(new(ink.Color.R, ink.Color.G, ink.Color.B), new(surface.R, surface.G, surface.B)) >= 4.5,
+                        $"The {expected} ring contrasts with the taskbar");
                 }
-                Check(glyph.Kind == expectedIcon && NotificationGlyph.GetState(glyph) == expected && AutomationProperties.GetItemStatus(entry) == description
-                    && (dot.Visibility == Visibility.Visible) == (expected == NotificationBadge.Unread)
-                    && (diamond.Visibility == Visibility.Visible) == (expected == NotificationBadge.Important),
-                    $"{entry.Name}/{entry.GetType().Name} renders and announces the shared state {expected}");
             }
         }
+        static Ellipse Ring(Button button) => (Ellipse)button.Template.FindName("UnreadRing", button);
         void CheckRingClearance(Button active, NotificationBadge state)
         {
             Rect Bounds(FrameworkElement element) => element.TransformToAncestor(bar).TransformBounds(new Rect(element.RenderSize));
-            var action = Bounds(active);
+            var light = Bounds(Ring(active));
+            var core = Bounds((StatusLamp)active.Content);
             var ring = Bounds((FrameworkElement)widget.FindName("ProgressRing"));
             var reset = Bounds((FrameworkElement)widget.FindName("ResetText"));
             var expectedRingSize = Math.Min(24, bar.ActualHeight - 16);
             Check(Math.Abs(ring.Width - expectedRingSize) < .75 && Math.Abs(ring.X + ring.Width / 2 - bar.ActualWidth / 2) < .75
                 && Math.Abs(reset.X + reset.Width / 2 - bar.ActualWidth / 2) < .75,
                 $"The quota ring retains its original size and stays centered with the countdown ({ring}, {reset})");
-            Check(Math.Abs(action.Width - 9) < .75 && Math.Abs(action.Height - 12) < .75 && action.Right < ring.Left,
-                $"The shortcut uses the original footprint without overlapping the ring ({action}, {ring})");
-            var glyph = Glyph(active);
-            var icon = Descendants<AppIcon>(glyph).Single();
-            Check(icon.Width == 9 && icon.ActualWidth == icon.ActualHeight && Math.Abs(icon.ActualWidth - action.Width) < .75,
-                $"The compact icon uses a square canvas without stretching ({Bounds(icon)}, {action})");
-            var ink = new List<FrameworkElement> { icon };
-            if (state == NotificationBadge.Important)
-            {
-                ink.Add(Descendants<Polygon>(glyph).Single());
-                ink.Add(Descendants<Ellipse>(glyph).First()); // breathing halo
-            }
-            else if (state == NotificationBadge.Unread) ink.Add(Descendants<Ellipse>(glyph).Last());
-            foreach (var element in ink)
-            {
-                var bounds = Bounds(element);
-                var lane = action; lane.Inflate(.25, .25);
-                Check(bounds.Width > 0 && lane.Contains(bounds) && !bounds.IntersectsWith(ring),
-                    $"{element.GetType().Name} must fit the shortcut lane without clipping or touching the ring ({bounds}, {action}, {ring})");
-            }
+            Point Center(Rect r) => new(r.X + r.Width / 2, r.Y + r.Height / 2);
+            Check(light.Contains(core) && (Center(light) - Center(core)).Length < .8
+                && light.Right <= bar.ActualWidth + .25 && light.Top >= 0
+                && (Center(light) - Center(ring)).Length >= (light.Width + ring.Width) / 2 - .25
+                && light.Bottom <= reset.Top + .25,
+                $"The {state} light stays concentric and clear of the quota and countdown ({light}, {core}, {ring}, {reset})");
         }
         static NotificationGlyph Glyph(FrameworkElement entry)
         {

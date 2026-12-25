@@ -146,15 +146,12 @@
   <Grid Margin="12,8" Visibility="{Binding Visibility,ElementName=SimplifiedPanel}" Background="Transparent">
    <Grid.RowDefinitions><RowDefinition Height="24"/><RowDefinition/></Grid.RowDefinitions>
    <Grid Background="Transparent" Margin="-2,0,-2,3">
-    <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+    <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
     <Button x:Name="CompactTitleButton" Margin="-4,0,0,0" Height="22" FontSize="11" HorizontalAlignment="Left" Style="{StaticResource FrenzyWordmark}" Click="FrenzyOptionsClick" Content="{Binding FrenzyStatus,RelativeSource={RelativeSource AncestorType=local:MainWindow}}"/>
-    <local:StatusLamp x:Name="SimplifiedRuntimeLamp" Grid.Column="1" Width="9" Height="9" Margin="4,0,2,0" VerticalAlignment="Center" Status="{Binding CodexStatus,RelativeSource={RelativeSource AncestorType=local:MainWindow}}"/>
-    <ContentControl Grid.Column="2" x:Name="CompactHeaderRates" Style="{StaticResource HeaderRates}" Content="{Binding HeaderMetrics,RelativeSource={RelativeSource AncestorType=local:MainWindow}}"/>
-    <Button x:Name="CompactNotificationButton" Grid.Column="3" Click="NotificationsClick" Style="{StaticResource IconButton}" Width="22" Height="21" Margin="2,0,0,0"
-            local:NotificationGlyph.State="{Binding Inbox.Badge,RelativeSource={RelativeSource AncestorType=local:MainWindow}}"
-            ToolTip="{local:NotificationTip}" AutomationProperties.Name="{local:Loc 通知中心}">
-     <local:NotificationGlyph Width="15" Height="15"/>
+    <Button x:Name="CompactNotificationButton" Grid.Column="1" Style="{StaticResource NotificationLamp}" Click="CompactStatusClick">
+     <local:StatusLamp x:Name="SimplifiedRuntimeLamp" Status="{Binding CodexStatus,RelativeSource={RelativeSource AncestorType=local:MainWindow}}"/>
     </Button>
+    <ContentControl Grid.Column="2" x:Name="CompactHeaderRates" Style="{StaticResource HeaderRates}" Content="{Binding HeaderMetrics,RelativeSource={RelativeSource AncestorType=local:MainWindow}}"/>
    </Grid>
    <ScrollViewer x:Name="SimplifiedPanel" Grid.Row="1" Visibility="Collapsed" Background="Transparent" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" ContextMenuOpening="SimplifiedMenuOpening"><ItemsControl x:Name="SimplifiedAccounts"/></ScrollViewer>
   </Grid>

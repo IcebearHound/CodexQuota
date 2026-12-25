@@ -10,6 +10,13 @@
   <Style TargetType="local:StatusLamp">
    <Setter Property="WarningFill" Value="#FFDA00"/>
   </Style>
+  <Style x:Key="StripLamp" TargetType="Button" BasedOn="{StaticResource NotificationLamp}">
+   <Setter Property="Foreground" Value="{DynamicResource Accent}"/>
+   <Setter Property="Width" Value="10"/><Setter Property="Height" Value="10"/>
+   <Setter Property="Padding" Value="0"/>
+   <Setter Property="HorizontalAlignment" Value="Right"/><Setter Property="VerticalAlignment" Value="Top"/>
+   <EventSetter Event="Click" Handler="OpenStatus"/>
+  </Style>
   <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
    <Setter Property="FontWeight" Value="Normal"/>
    <Setter Property="TextOptions.TextFormattingMode" Value="Display"/>
@@ -49,7 +56,11 @@
                  AutomationProperties.Name="{Binding LabeledTaskbarResetText}" TextOptions.TextFormattingMode="Display"/>
      </StackPanel>
     </Viewbox>
-    <local:StatusLamp x:Name="RuntimeLamp" Width="5" Height="5" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,1,0,0"/>
+    <Viewbox HorizontalAlignment="Right" VerticalAlignment="Top" StretchDirection="DownOnly" Margin="0,0,-2,0">
+     <Button x:Name="RingStatus" Style="{StaticResource StripLamp}">
+      <local:StatusLamp x:Name="RuntimeLamp" Width="4.5" Height="4.5"/>
+     </Button>
+    </Viewbox>
    </Grid>
    <Grid x:Name="FullPanel" Margin="8,0" VerticalAlignment="Center" Visibility="Collapsed" ToolTip="{Binding TaskbarQuotaTooltip}">
     <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="10"/></Grid.ColumnDefinitions>
@@ -72,10 +83,12 @@
       </StackPanel>
      </Viewbox>
     </StackPanel>
-    <local:StatusLamp x:Name="FullRuntimeLamp" Grid.Column="2" Width="5" Height="5" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,5,0,0"/>
+    <Button x:Name="BarStatus" Style="{StaticResource StripLamp}" Grid.Column="2" Margin="0,2,-3,0">
+     <local:StatusLamp x:Name="FullRuntimeLamp" Width="4.5" Height="4.5"/>
+    </Button>
    </Grid>
    <Grid x:Name="CompactQuotaPair" Visibility="Collapsed" ToolTip="{Binding TaskbarQuotaTooltip}" AutomationProperties.Name="{Binding TaskbarQuotaTooltip}">
-    <Grid DataContext="{Binding CurrentTaskbarPair}" Margin="10,0,11,0" VerticalAlignment="Center">
+    <Grid DataContext="{Binding CurrentTaskbarPair}" Margin="7,0,14,0" VerticalAlignment="Center">
      <Grid.ColumnDefinitions><ColumnDefinition Width="36"/><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
      <Grid.RowDefinitions><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
      <Viewbox Grid.RowSpan="2" MaxHeight="36" StretchDirection="DownOnly">
@@ -94,7 +107,9 @@
      <TextBlock Grid.Column="2" Text="{Binding Short.Reset}" Style="{StaticResource PairTime}"/>
      <TextBlock Grid.Column="2" Grid.Row="1" Text="{Binding Weekly.Reset}" Style="{StaticResource PairTime}"/>
     </Grid>
-    <local:StatusLamp x:Name="PairRingLamp" Width="5" Height="5" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,1,2,0"/>
+    <Button x:Name="PairRingStatus" Style="{StaticResource StripLamp}" Margin="0,2,3,0">
+     <local:StatusLamp x:Name="PairRingLamp" Width="4.5" Height="4.5"/>
+    </Button>
    </Grid>
    <Grid x:Name="FullQuotaPair" Visibility="Collapsed" Margin="12,0,8,0" ToolTip="{Binding TaskbarQuotaTooltip}" AutomationProperties.Name="{Binding TaskbarQuotaTooltip}">
     <Grid DataContext="{Binding CurrentTaskbarPair}" Margin="1,0,10,0" VerticalAlignment="Center">
@@ -111,33 +126,17 @@
      <TextBlock Grid.Column="4" Text="{Binding Short.Reset}" Style="{StaticResource PairTime}"/>
      <TextBlock Grid.Column="4" Grid.Row="1" Text="{Binding Weekly.Reset}" Style="{StaticResource PairTime}"/>
     </Grid>
-    <local:StatusLamp x:Name="PairBarLamp" Width="5" Height="5" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,5,0,0"/>
+    <Button x:Name="PairBarStatus" Style="{StaticResource StripLamp}" Margin="0,2,-4,0">
+     <local:StatusLamp x:Name="PairBarLamp" Width="4.5" Height="4.5"/>
+    </Button>
    </Grid>
-   <Button x:Name="StripPromotionBadge" HorizontalAlignment="Left" VerticalAlignment="Top" Width="9" Height="12" Margin="0,1,0,0"
-           Click="OpenNotifications"
-           Foreground="{DynamicResource TaskbarText}"
-           ToolTip="{local:NotificationTip}"
-           local:NotificationGlyph.State="{Binding Inbox.Badge,RelativeSource={RelativeSource AncestorType=local:TaskbarWidget}}"
-           AutomationProperties.Name="{local:Loc 通知中心}">
-    <Button.Style>
-     <Style TargetType="Button" BasedOn="{StaticResource IconButton}">
-      <Style.Triggers>
-       <DataTrigger Binding="{Binding FrenzyStatus.Visible,RelativeSource={RelativeSource AncestorType=local:TaskbarWidget}}" Value="True">
-        <Setter Property="Visibility" Value="Collapsed"/>
-       </DataTrigger>
-      </Style.Triggers>
-     </Style>
-    </Button.Style>
-    <local:NotificationGlyph Compact="True" Width="9" Height="12"/>
-   </Button>
    <Button x:Name="StripFrenzyBadge" HorizontalAlignment="Left" VerticalAlignment="Top" Width="9" Height="12" Margin="0,1,0,0"
            Style="{StaticResource IconButton}" Click="OpenFrenzy"
            Foreground="{DynamicResource TaskbarText}"
-           ToolTip="{local:NotificationTip Frenzy=True}"
-           local:NotificationGlyph.State="{Binding Inbox.Badge,RelativeSource={RelativeSource AncestorType=local:TaskbarWidget}}"
+           ToolTip="{Binding FrenzyStatus.Tooltip,RelativeSource={RelativeSource AncestorType=local:TaskbarWidget}}"
            AutomationProperties.Name="{local:Loc 狂暴模式}"
            Visibility="{Binding FrenzyStatus.Visible,RelativeSource={RelativeSource AncestorType=local:TaskbarWidget},Converter={StaticResource Visible},FallbackValue=Collapsed}">
-    <local:NotificationGlyph Kind="flame" Compact="True" Width="9" Height="12"/>
+    <local:AppIcon Kind="flame" Width="9" Height="9"/>
    </Button>
    <Border x:Name="StripBudget" Grid.Column="1" Width="{x:Static core:TaskbarLayout.WidgetBudgetWidth}" Visibility="Collapsed"
            BorderBrush="{DynamicResource TaskbarTrack}" BorderThickness="1,0,0,0" Padding="9,0,5,0" VerticalAlignment="Center"

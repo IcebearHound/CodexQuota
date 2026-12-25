@@ -56,6 +56,14 @@ internal static class InterruptedTaskSmoke
             var lamps = new[] { (StatusLamp)main.FindName("RuntimeLamp"),
                 (StatusLamp)strip.FindName("RuntimeLamp"), (StatusLamp)strip.FindName("FullRuntimeLamp"), Descendants<StatusLamp>(flyout).Single() };
             var parentClicks = 0; ((Border)strip.FindName("Bar")).MouseLeftButtonUp += (_, _) => parentClicks++;
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+            foreach (var shortcut in new[] { strip.RingStatus, strip.BarStatus, main.CompactNotificationButton, flyout.FlyoutNotificationButton })
+            {
+                Check(AutomationProperties.GetName(shortcut) == L.T("异常会话"), "Status shortcuts announce the active action");
+                shortcut.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Check(Application.Current.Windows.OfType<SessionIssuesWindow>().Single().IsVisible &&
+                    !Application.Current.Windows.OfType<NotificationCenterWindow>().Any(), "Session issues take priority over notifications");
+            }
             foreach (var lamp in lamps)
             {
                 var click = new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left) { RoutedEvent = UIElement.MouseLeftButtonUpEvent };

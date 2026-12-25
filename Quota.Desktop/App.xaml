@@ -163,6 +163,47 @@
    <Setter Property="AutomationProperties.Name" Value="{Binding ToolTip,RelativeSource={RelativeSource Self}}"/><Setter Property="FocusVisualStyle" Value="{x:Null}"/>
    <Style.Triggers><Trigger Property="IsKeyboardFocused" Value="True"><Setter Property="BorderThickness" Value="1"/><Setter Property="BorderBrush" Value="{DynamicResource Accent}"/><Setter Property="Background" Value="{DynamicResource ButtonFill}"/></Trigger></Style.Triggers>
   </Style>
+  <!-- Only the core breathes or flashes. The inbox ring stays legible throughout. -->
+  <Style x:Key="NotificationLamp" TargetType="Button" BasedOn="{StaticResource IconButton}">
+   <Setter Property="Foreground" Value="{DynamicResource DataBlue}"/>
+   <Setter Property="Width" Value="21"/><Setter Property="Height" Value="21"/>
+   <Setter Property="Padding" Value="3"/>
+   <Setter Property="Cursor" Value="Hand"/>
+   <Setter Property="AutomationProperties.Name" Value="{local:Loc 通知中心}"/>
+   <Setter Property="AutomationProperties.HelpText" Value="{local:NotificationTip Lamp=True}"/>
+   <Setter Property="local:NotificationGlyph.State" Value="{Binding Inbox.Badge,RelativeSource={RelativeSource AncestorType=Window}}"/>
+   <Setter Property="ToolTipService.InitialShowDelay" Value="250"/>
+   <Setter Property="ToolTipService.ShowDuration" Value="15000"/>
+   <Setter Property="ToolTip"><Setter.Value>
+    <ToolTip><TextBlock MaxWidth="280" TextWrapping="Wrap" Text="{Binding PlacementTarget.(AutomationProperties.HelpText),RelativeSource={RelativeSource AncestorType=ToolTip}}"/></ToolTip>
+   </Setter.Value></Setter>
+   <Setter Property="Template"><Setter.Value>
+    <ControlTemplate TargetType="Button">
+     <Grid Background="Transparent" KeyboardNavigation.TabNavigation="None">
+      <Ellipse x:Name="Hit" Fill="Transparent"/>
+      <Ellipse x:Name="UnreadRing" Margin="{TemplateBinding Padding}" StrokeThickness="1.2"/>
+      <ContentPresenter IsHitTestVisible="False" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+     </Grid>
+     <ControlTemplate.Triggers>
+      <Trigger Property="local:NotificationGlyph.State" Value="Unread">
+       <Setter TargetName="UnreadRing" Property="Stroke" Value="{Binding Foreground,RelativeSource={RelativeSource TemplatedParent}}"/>
+      </Trigger>
+      <Trigger Property="local:NotificationGlyph.State" Value="Important">
+       <Setter TargetName="UnreadRing" Property="Stroke" Value="{DynamicResource Warning}"/>
+       <Setter TargetName="UnreadRing" Property="StrokeThickness" Value="1.6"/>
+      </Trigger>
+      <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Hit" Property="Fill" Value="{DynamicResource HoverFill}"/></Trigger>
+      <Trigger Property="IsPressed" Value="True"><Setter TargetName="Hit" Property="Fill" Value="{DynamicResource SelectedFill}"/></Trigger>
+      <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Hit" Property="Stroke" Value="{DynamicResource Text}"/></Trigger>
+     </ControlTemplate.Triggers>
+    </ControlTemplate>
+   </Setter.Value></Setter>
+   <Style.Triggers>
+    <DataTrigger Binding="{Binding Content.Status.CanOpenInterruptedTask,RelativeSource={RelativeSource Self}}" Value="True">
+     <Setter Property="AutomationProperties.Name" Value="{local:Loc 异常会话}"/>
+    </DataTrigger>
+   </Style.Triggers>
+  </Style>
   <Style x:Key="FrenzyWordmark" TargetType="Button" BasedOn="{StaticResource QuietButton}">
    <Setter Property="Height" Value="28"/><Setter Property="Padding" Value="4,0"/>
    <Setter Property="FontFamily" Value="{StaticResource PanelFont}"/>

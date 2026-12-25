@@ -127,6 +127,7 @@ internal static class TaskbarQuotaSmoke
             host.GetType().GetProperty("ShowsBudget")!.SetValue(host, true);
             var overall = QuotaBudgetView.Create(groups, now, 5);
             main.BudgetSummary.Content = overall;
+            var notice = main.Inbox.Record("Fixture", "Unread quota warning", NotificationCategory.Quota, NotificationTone.Warning);
             foreach (var bar in new[] { false, true })
             {
                 settings.DetailedTaskbar = bar;
@@ -146,6 +147,10 @@ internal static class TaskbarQuotaSmoke
                 var card = Descendants<Border>(flyout).Single(b => b.Name == "FlyoutAccountCard" && ReferenceEquals(b.DataContext, loginGroup));
                 var cardPair = Descendants<StackPanel>(card).Single(p => p.Name == (bar ? "FlyoutPairBars" : "FlyoutPairRings"));
                 Check(stripPair.Visibility == Visibility.Visible && cardPair.IsVisible, "both taskbar surfaces show the Plus pair in the selected layout");
+                var light = bar ? strip.PairBarStatus : strip.PairRingStatus;
+                Check(light.Content is StatusLamp && NotificationGlyph.GetState(light) == NotificationBadge.Important
+                    && light.Template.FindName("UnreadRing", light) is System.Windows.Shapes.Ellipse { Stroke: not null },
+                    "Dual quotas retain the unread ring around the live status light");
                 foreach (var pairSurface in new FrameworkElement[] { stripPair, cardPair })
                 {
                     Check(Descendants<TextBlock>(pairSurface).All(t => t.FontFamily.Equals(main.FontFamily)),
@@ -174,6 +179,7 @@ internal static class TaskbarQuotaSmoke
                 if (preview is not null)
                     ProductScreenshotSmoke.Capture(body, preview, bar ? "plus-small-bars.png" : "plus-small-rings.png");
             }
+            main.Inbox.MarkRead(notice.Id);
             // The gauge saturates at twice the even pace, but the actual reading stays visible.
             main.BudgetSummary.Content = new QuotaBudgetView(new QuotaBudget([
                 new AccountBudget("Surplus", [new WindowBudget(300, 90, TimeSpan.FromMinutes(100))], null)

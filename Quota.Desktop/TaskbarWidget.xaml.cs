@@ -46,7 +46,7 @@ public partial class TaskbarWidget : Window
     public ResetStatusViewModel ResetStatus => main.ResetStatus;
     public NotificationInbox Inbox => main.Inbox;
     public FrenzyStatusViewModel FrenzyStatus => main.FrenzyStatus;
-    private void OpenNotifications(object sender, RoutedEventArgs args) { CloseAccounts(); main.ShowNotifications(); }
+    private void OpenStatus(object sender, RoutedEventArgs args) { CloseAccounts(); main.OpenWidgetStatus(); }
     private void OpenFrenzy(object sender, RoutedEventArgs args) { CloseAccounts(); main.ShowFrenzyOptions(); }
     private bool openPending;
     private bool pendingActivation;
@@ -139,7 +139,7 @@ public partial class TaskbarWidget : Window
         };
         quotaLamps = [RuntimeLamp, FullRuntimeLamp, PairRingLamp, PairBarLamp];
         foreach (var lamp in quotaLamps) lamp.Status = main.CodexStatus;
-        hoverShortcuts = [.. quotaLamps, StripPromotionBadge, StripFrenzyBadge];
+        hoverShortcuts = [RingStatus, BarStatus, PairRingStatus, PairBarStatus, StripFrenzyBadge];
         foreach (var target in hoverShortcuts)
         {
             target.MouseEnter += (_, _) => openTimer.Stop();

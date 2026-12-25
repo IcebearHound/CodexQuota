@@ -92,7 +92,7 @@ The same section has a separate **Refresh quota after a scheduled reset** switch
 
 ### Promotional resets and frenzy mode
 
-Open **Notification Center** from the bell on the dashboard or widget, or from the tray menu. An outlined bell means you’re caught up. A filled bell shows a dot for regular unread notifications or an amber diamond for unread warnings or errors. Hover to see the unread count. While Frenzy is active, the taskbar flame keeps the badge, and the flyout’s bell still opens Notification Center.
+On the compact widget, taskbar and flyout, **the center of the light shows Codex status and the outer ring marks unread notifications**. A blue ring means regular notices, amber means a warning or error, and no ring means you’re caught up. Hover for status and the unread count. Click to open **Notification Center**. If a session needs attention, clicking opens the issue list first. You can still reach Notification Center from the widget’s context menu, the dashboard bell or the tray menu.
 
 The center shows live local Codex status and public announcements from [codex-reset.com](https://codex-reset.com/) in the Windows local timezone. It retains the latest 200 notifications on this device and lets you filter unread notices, mark them as read, or clear history.
 
