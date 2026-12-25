@@ -29,7 +29,10 @@ internal static class WindowVisibilitySmoke
             Check(main.IsVisible && IsWindowVisible(handle) && ((FrameworkElement)main.FindName("FullLayout")).IsVisible,
                 "opening the background-started app restores the main window and its content");
         }
-        Application.Current.Windows.OfType<GuideWindow>().Single().Hide();
+        var guide = Application.Current.Windows.OfType<GuideWindow>().Single();
+        CheckTaskbarIcon(main);
+        CheckTaskbarIcon(guide);
+        guide.Hide();
 
         var settings = (WidgetSettings)Field("settings").GetValue(main)!;
         foreach (var material in new[] { "glass", "solid", "glass" })
@@ -55,6 +58,7 @@ internal static class WindowVisibilitySmoke
             }
             else { Method("ShowFromTray").Invoke(main, null); await Settle(); }
             Check(main.IsVisible && IsWindowVisible(handle), "tray restore reopens a complete main window");
+            CheckTaskbarIcon(main);
             settings.CloseToTray = true; main.Close(); await Settle();
             Check(!main.IsVisible && !IsWindowVisible(handle), "closing to tray hides the native glass layer");
 
@@ -64,6 +68,13 @@ internal static class WindowVisibilitySmoke
         }
         main.Show(); await Settle();
         Console.WriteLine("PASS background startup minimize close-to-tray restore and queued-material visibility");
+    }
+    private static void CheckTaskbarIcon(Window window)
+    {
+        const int wmGetIcon = 0x007F;
+        var handle = new WindowInteropHelper(window).Handle;
+        Check(window.ShowInTaskbar && window.Icon is not null && SendMessage(handle, wmGetIcon, 0, 0) != 0 &&
+            SendMessage(handle, wmGetIcon, 1, 0) != 0, $"{window.GetType().Name} exposes small and large taskbar icons");
     }
     private static void Capture(ContextMenu menu, string directory)
     {

@@ -80,7 +80,7 @@ Source: "{#PayloadDir}\CodexQuota.exe"; DestDir: "{app}"; Flags: ignoreversion; 
 Source: "{#PayloadDir}\*"; DestDir: "{app}"; Excludes: "CodexQuota.exe"; Flags: ignoreversion recursesubdirs
 
 [Icons]
-Name: "{autoprograms}\{#SetupName}"; Filename: "{app}\CodexQuota.exe"; WorkingDir: "{app}"
+Name: "{autoprograms}\{#SetupName}"; Filename: "{app}\CodexQuota.exe"; WorkingDir: "{app}"; IconFilename: "{app}\CodexQuota.exe"; AppUserModelID: "CodexQuota.Widget_3f0p9vy5t317m!Desktop"
 
 [Run]
 Filename: "{app}\CodexQuota.exe"; Parameters: "--refresh-installed-startup"; Flags: runhidden runasoriginaluser; Check: not InteractiveBackend

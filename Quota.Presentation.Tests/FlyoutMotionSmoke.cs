@@ -57,14 +57,14 @@ internal static class FlyoutMotionSmoke
             foreach (var name in new[] { "PercentText", "ResetText", "FullPercentText", "FullNameText", "FullResetText" })
             {
                 var text = (TextBlock)widget.FindName(name);
-                Check(text.FontFamily.Source == "Segoe UI Variable Text, Segoe UI" && text.FontWeight == FontWeights.Normal,
-                    "every taskbar label uses the Segoe UI taskbar family and regular weight");
+                Check(text.FontFamily.Equals(main.FontFamily) && text.FontWeight == (name == "FullPercentText" ? FontWeights.SemiBold : FontWeights.Normal),
+                    "taskbar labels share the main panel font and retain the emphasized bar reading");
             }
             foreach (var height in new[] { 40d, 48d })
             {
                 body.Measure(new Size(44, height)); body.Arrange(new Rect(0, 0, 44, height)); body.UpdateLayout();
                 var ring = (QuotaRing)widget.FindName("ProgressRing");
-                Check(time.FontSize == 12 && time.FontFamily.Source == ((FontFamily)widget.FindResource("TaskbarFont")).Source && time.FontWeight == FontWeights.Normal && percent.FontWeight == FontWeights.Normal && time.TranslatePoint(new Point(), body).Y >= ring.TranslatePoint(new Point(0, ring.ActualHeight), body).Y - 0.5,
+                Check(time.FontSize == 12 && time.FontFamily.Equals(main.FontFamily) && time.FontWeight == FontWeights.Normal && percent.FontWeight == FontWeights.Normal && time.TranslatePoint(new Point(), body).Y >= ring.TranslatePoint(new Point(0, ring.ActualHeight), body).Y - 0.5,
                     "compact countdown uses readable type outside the ring at both taskbar heights");
                 Check(time.ActualWidth >= time.DesiredSize.Width && time.TranslatePoint(new Point(0, time.ActualHeight), body).Y <= height - 3,
                     "countdown fits without clipping the sampling gutter");
@@ -72,6 +72,7 @@ internal static class FlyoutMotionSmoke
             var output = Array.IndexOf(arguments, "--preview-dir");
             if (output >= 0 && arguments.Length > output + 1)
             {
+                Directory.CreateDirectory(arguments[output + 1]);
                 var bitmap = new RenderTargetBitmap(88, 96, 192, 192, PixelFormats.Pbgra32); bitmap.Render(body);
                 var encoder = new PngBitmapEncoder(); encoder.Frames.Add(BitmapFrame.Create(bitmap));
                 using var stream = File.Create(Path.Combine(arguments[output + 1], "compact-readable.png")); encoder.Save(stream);

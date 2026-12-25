@@ -4,6 +4,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Shell;
 using System.Windows.Threading;
 
@@ -13,6 +14,7 @@ internal static class WindowSurface
 {
     internal const int CornerRadius = 8;
     private static bool registered;
+    private static readonly ImageSource AppIcon = BitmapFrame.Create(new Uri("pack://application:,,,/CodexQuota;component/Assets/app.ico"));
     private enum Backdrop { Uninitialized, Solid, AccentBlur, SystemBackdrop }
     private static readonly DependencyProperty AppliedProperty = DependencyProperty.RegisterAttached("Applied", typeof(bool), typeof(WindowSurface), new PropertyMetadata(false));
     private static readonly DependencyProperty GlassEnabledProperty = DependencyProperty.RegisterAttached("GlassEnabled", typeof(bool), typeof(WindowSurface), new PropertyMetadata(false));
@@ -32,9 +34,11 @@ internal static class WindowSurface
     {
         if ((bool)window.GetValue(PreparedProperty)) return;
         window.SetValue(PreparedProperty, true);
+        if (window.ShowInTaskbar && window.Icon is null) window.Icon = AppIcon;
         window.SourceInitialized += (_, _) =>
         {
             var handle = new WindowInteropHelper(window).Handle;
+            if (window.ShowInTaskbar) TaskbarIdentity.Apply(handle);
             var round = 2; var noBorder = unchecked((int)0xFFFFFFFE);
             DwmSetWindowAttribute(handle, 33, ref round, sizeof(int));
             DwmSetWindowAttribute(handle, 34, ref noBorder, sizeof(int));

@@ -30,7 +30,7 @@ public partial class TaskbarWidget : Window
     private readonly TaskbarWindowHost host = new();
     private readonly DispatcherTimer openTimer = new() { Interval = TimeSpan.FromMilliseconds(350) };
     private readonly DispatcherTimer closeTimer = new() { Interval = TimeSpan.FromMilliseconds(550) };
-    private readonly DispatcherTimer visibilityRetry = new(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(250) };
+    private readonly DispatcherTimer visibilityCheck = new(DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(125) };
     private AccountGroupViewModel[] observed = [];
     private string? selectedApiKey;
     private bool quotaPairRequested;
@@ -76,7 +76,12 @@ public partial class TaskbarWidget : Window
         var offset = MonitorGeometry.FromPoint(host.Bounds.Left, host.Bounds.Top, out var work)
             && host.TaskbarBounds.CenterY < work.CenterY ? -8 : 8;
         panel.ShowAnimated(() => host.PositionFlyout(panel), offset);
-        if (activate) panel.Activate();
+        if (activate)
+        {
+            panel.Activate();
+            // A click can pin a preview mid-animation without moving or showing its HWND.
+            host.RaiseFlyout();
+        }
         if (proofDirectory is not null) Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, SaveFlyoutProof);
     }
     private TaskbarFlyout PrepareFlyout()
@@ -102,6 +107,13 @@ public partial class TaskbarWidget : Window
         finally { panel.HideImmediately(); panel.Topmost = topmost; }
     }
     internal void KeepFlyoutOpen() { closeTimer.Stop(); openTimer.Stop(); }
+    private void HideFlyoutForUndock()
+    {
+        KeepFlyoutOpen();
+        if (flyout is not { IsVisible: true }) return;
+        flyoutPinned = false;
+        flyout.HideImmediately();
+    }
     internal void CloseFlyoutLater() { openTimer.Stop(); if (!flyoutPinned) closeTimer.Start(); }
     internal void CloseAccounts() { flyoutPinned = false; KeepFlyoutOpen(); openPending = false; flyout?.HideAnimated(); }
     internal void SelectDisplayedApiAccount(AccountGroupViewModel account)
@@ -138,11 +150,15 @@ public partial class TaskbarWidget : Window
         accounts.CollectionChanged += AccountsChanged;
         openTimer.Tick += (_, _) => ShowAccounts(false);
         closeTimer.Tick += (_, _) => { closeTimer.Stop(); if (!flyoutPinned && !Bar.IsMouseOver && flyout is { IsMouseOver: false }) flyout.HideAnimated(); };
-        // Windows can show the taskbar again after the foreground event, or restore the same foreground window.
-        visibilityRetry.Tick += (_, _) => Align();
+        // Some fullscreen transitions finish after the last shell event, in either direction.
+        visibilityCheck.Tick += (_, _) => CheckVisibility();
         host.LayoutAvailable += Align;
-        Loaded += (_, _) => { ObserveAccounts(); host.WatchWindowChanges(QueueAlignment); Align(); Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, WarmFlyout); };
-        Closed += (_, _) => { closed = true; queuedAlignment?.Abort(); visibilityRetry.Stop(); host.Dispose(); flyout?.Close(); openTimer.Stop(); closeTimer.Stop(); accounts.CollectionChanged -= AccountsChanged; foreach (var account in observed) account.PropertyChanged -= AccountChanged; };
+        Loaded += (_, _) => { ObserveAccounts(); host.WatchWindowChanges(CheckVisibility); Align(); Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, WarmFlyout); };
+        Closed += (_, _) => { closed = true; queuedAlignment?.Abort(); visibilityCheck.Stop(); host.Dispose(); flyout?.Close(); openTimer.Stop(); closeTimer.Stop(); accounts.CollectionChanged -= AccountsChanged; foreach (var account in observed) account.PropertyChanged -= AccountChanged; };
+    }
+    private void CheckVisibility()
+    {
+        if (!closed && host.VisibilityChanged()) Align();
     }
     internal void QueueAlignment()
     {
@@ -157,7 +173,7 @@ public partial class TaskbarWidget : Window
             var docked = host.Dock(this, main.DetailedTaskbar, main.TaskbarPosition, main.TaskbarMetricsRequested, ApiAccounts.Any(),
                 main.TaskbarBudgetRequested, CurrentAccount?.CurrentTaskbarPair is not null);
             DockError = null;
-            if (!docked) flyout?.HideImmediately();
+            if (!docked) HideFlyoutForUndock();
             else
             {
                 flyout?.SetAccountLayout(main.DetailedTaskbar);
@@ -168,12 +184,12 @@ public partial class TaskbarWidget : Window
         }
         catch (Win32Exception error)
         {
-            host.Hide(); flyout?.HideImmediately(); DockError = error.NativeErrorCode;
+            host.Hide(); HideFlyoutForUndock(); DockError = error.NativeErrorCode;
             if (proofDirectory is not null)
                 try { File.WriteAllText(Path.Combine(proofDirectory, "taskbar-dock-error.txt"), error.NativeErrorCode.ToString()); }
                 catch (Exception failure) when (failure is IOException or UnauthorizedAccessException) { }
         }
-        visibilityRetry.IsEnabled = host.Suppressed;
+        visibilityCheck.IsEnabled = host.IsDocked || host.Suppressed;
         UpdateStatus();
     }
     private void AccountsChanged(object? sender, NotifyCollectionChangedEventArgs args)

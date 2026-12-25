@@ -110,6 +110,7 @@ internal static class GuideSmoke
                     else if (args.Contains("--ui-polish") || args.Contains("--account-layout-smoke")) await UiPolishSmoke.Run((MainWindow)app.MainWindow, args);
                     else if (args.Contains("--taskbar-colors")) NativeWindowSmoke.CheckTaskbarPolling((MainWindow)app.MainWindow);
                     else if (args.Contains("--taskbar-recovery")) { guide.Dismiss(); await TaskbarLifecycleSmoke.CheckRecovery((MainWindow)app.MainWindow, args); }
+                    else if (args.Contains("--taskbar-motion")) { guide.Dismiss(); await FlyoutMotionSmoke.Run((MainWindow)app.MainWindow, args); }
                     else if (args.Contains("--taskbar-performance")) await TaskbarPerformanceSmoke.Run((MainWindow)app.MainWindow);
                     else if (args.Contains("--attention-smoke")) await AttentionNotificationSmoke.Run((MainWindow)app.MainWindow, args);
                     else if (args.Contains("--frenzy-smoke") && demo) { guide.Dismiss(); await FrenzySmoke.Run((MainWindow)app.MainWindow, args); }

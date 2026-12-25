@@ -17,7 +17,7 @@ namespace Quota.Desktop;
 internal sealed class TaskbarWindowHost : IDisposable
 {
     private const uint GaRoot = 2;
-    private const uint EventSystemForeground = 0x0003, EventObjectReorder = 0x8004;
+    private const uint EventSystemForeground = 0x0003, EventObjectReorder = 0x8004, EventObjectLocationChange = 0x800B;
     private const uint SwpNoSize = 0x0001, SwpNoMove = 0x0002, SwpNoActivate = 0x0010, SwpShowWindow = 0x0040, SwpNoOwnerZOrder = 0x0200;
     private const int GwlExStyle = -20;
     private const long WsExNoActivate = 0x08000000, WsExLayered = 0x00080000;
@@ -31,6 +31,7 @@ internal sealed class TaskbarWindowHost : IDisposable
     private LayoutSnapshot? snapshot;
     private nint foregroundHook;
     private nint reorderHook;
+    private nint locationHook;
     private WinEventCallback? windowCallback;
     private sealed record LayoutSnapshot(nint Taskbar, PixelRect Bounds, PixelRect[] Occupied, PixelRect? Widgets, PixelRect? Tray, bool StartAlignedLeft, long ReadAt);
 
@@ -62,29 +63,38 @@ internal sealed class TaskbarWindowHost : IDisposable
     }
     public void InvalidateLayout() { layoutRevision++; lastProbe = 0; snapshot = null; }
 
-    public void WatchWindowChanges(Action foregroundChanged)
+    public void WatchWindowChanges(Action checkVisibility)
     {
         if (windowCallback is not null) return;
         var desktop = GetDesktopWindow();
-        windowCallback = (_, type, window, _, child, _, _) =>
+        windowCallback = (_, type, window, objectId, child, _, _) =>
         {
-            if (type == EventSystemForeground) foregroundChanged();
+            if (type == EventSystemForeground || (type == EventObjectLocationChange && objectId == 0 && child == 0
+                && window != handle && window != flyoutHandle && (window == taskbar || window == GetForegroundWindow())))
+                checkVisibility();
             // Top-level z-order changes are reported against the desktop.
             // Ignore reorders within applications, including Explorer's own controls.
-            else if (window == desktop && child == 0) RestoreAfterReorder();
+            else if (type == EventObjectReorder && window == desktop && child == 0) RestoreAfterReorder();
         };
         // Out-of-context hooks run on this dispatcher; no injected code or shared input queue.
         foregroundHook = SetWinEventHook(EventSystemForeground, EventSystemForeground, 0, windowCallback, 0, 0, 0);
         reorderHook = SetWinEventHook(EventObjectReorder, EventObjectReorder, 0, windowCallback, 0, 0, 0);
+        locationHook = SetWinEventHook(EventObjectLocationChange, EventObjectLocationChange, 0, windowCallback, 0, 0, 0);
     }
 
     public void Dispose()
     {
         if (foregroundHook != 0) UnhookWinEvent(foregroundHook);
         if (reorderHook != 0) UnhookWinEvent(reorderHook);
-        foregroundHook = reorderHook = 0;
+        if (locationHook != 0) UnhookWinEvent(locationHook);
+        foregroundHook = reorderHook = locationHook = 0;
         windowCallback = null;
         LayoutAvailable = null;
+    }
+
+    public void RaiseFlyout()
+    {
+        if (FlyoutNativeVisible) RaiseWithoutActivation(flyoutHandle);
     }
 
     public void PositionFlyout(Window window)
@@ -140,7 +150,7 @@ internal sealed class TaskbarWindowHost : IDisposable
         var dpi = GetDpiForWindow(shell);
         var scale = dpi > 0 ? dpi / 96d : 1;
         if (!MonitorGeometry.FromWindow(shell, out var monitor, out _)) { Hide(); return false; }
-        if (!IsWindowVisible(shell) || ForegroundIsFullscreen(shell, monitor))
+        if (ShouldSuppress(shell, TaskbarBounds, monitor))
         {
             Suppressed = true; Hide(); return false;
         }
@@ -156,10 +166,6 @@ internal sealed class TaskbarWindowHost : IDisposable
         var target = placement.Value;
         if (Math.Abs(window.Width - target.Width / scale) > 0.1) window.Width = target.Width / scale;
         if (Math.Abs(window.Height - target.Height / scale) > 0.1) window.Height = target.Height / scale;
-        if (target.Left < monitor.Left || target.Top < monitor.Top || target.Right > monitor.Right || target.Bottom > monitor.Bottom)
-        {
-            Suppressed = true; Hide(); return false;
-        }
         GetWindowRect(handle, out var current);
         var moved = current.Left != target.Left || current.Top != target.Top;
         var resized = current.Right - current.Left != target.Width || current.Bottom - current.Top != target.Height;
@@ -168,7 +174,7 @@ internal sealed class TaskbarWindowHost : IDisposable
         {
             if (!SetWindowPos(handle, -1, target.Left, target.Top, target.Width, target.Height, SwpNoActivate | SwpShowWindow | SwpNoOwnerZOrder)) throw new Win32Exception(Marshal.GetLastPInvokeError());
         }
-        else if (CoveredByTaskbar(shell, target) && !RaiseWithoutActivation())
+        else if (CoveredByTaskbar(shell, target) && !RaiseWithoutActivation(handle))
             throw new Win32Exception(Marshal.GetLastPInvokeError());
         GetWindowRect(handle, out var actual);
         Bounds = new(actual.Left, actual.Top, actual.Right - actual.Left, actual.Bottom - actual.Top);
@@ -186,12 +192,12 @@ internal sealed class TaskbarWindowHost : IDisposable
         // Clicking the taskbar can raise it over the strip without another foreground change.
         // Repair only the stacking order here, without a layout probe or compositor readback.
         if (!IsDocked || !CoveredByTaskbar(taskbar, Bounds) || !Visible) return;
-        if (MonitorGeometry.FromWindow(taskbar, out var monitor, out _) && !ForegroundIsFullscreen(taskbar, monitor))
-            RaiseWithoutActivation(); // Normal alignment can retry and report a native failure.
+        if (!VisibilityChanged())
+            RaiseWithoutActivation(handle); // Normal alignment can retry and report a native failure.
     }
 
     private static bool CoveredByTaskbar(nint shell, PixelRect bounds) => GetAncestor(WindowAtCenter(bounds), GaRoot) == shell;
-    private bool RaiseWithoutActivation() => SetWindowPos(handle, -1, 0, 0, 0, 0, SwpNoSize | SwpNoMove | SwpNoActivate | SwpNoOwnerZOrder);
+    private static bool RaiseWithoutActivation(nint window) => SetWindowPos(window, -1, 0, 0, 0, 0, SwpNoSize | SwpNoMove | SwpNoActivate | SwpNoOwnerZOrder);
 
     private static RgbColor? SampleBackground(PixelRect bounds)
     {
@@ -233,15 +239,38 @@ internal sealed class TaskbarWindowHost : IDisposable
         }
     }
 
-    private bool ForegroundIsFullscreen(nint parent, PixelRect monitor)
+    // This fast path never probes UI Automation or samples the desktop. Only a state
+    // change needs the full layout pass, even while the foreground window is resizing.
+    public bool VisibilityChanged()
     {
+        if (!IsDocked && !Suppressed) return false;
+        if (!GetWindowRect(taskbar, out var rect) || !MonitorGeometry.FromWindow(taskbar, out var monitor, out _)) return true;
+        var bounds = new PixelRect(rect.Left, rect.Top, rect.Right - rect.Left, rect.Bottom - rect.Top);
+        return ShouldSuppress(taskbar, bounds, monitor) != Suppressed || (!Suppressed && bounds != TaskbarBounds);
+    }
+
+    private bool ShouldSuppress(nint shell, PixelRect bar, PixelRect monitor)
+    {
+        const int dwmwaCloaked = 14;
+        if (!IsWindowVisible(shell) || bar.Left < monitor.Left || bar.Top < monitor.Top ||
+            bar.Right > monitor.Right || bar.Bottom > monitor.Bottom ||
+            DwmGetWindowAttribute(shell, dwmwaCloaked, out var cloaked, sizeof(int)) == 0 && cloaked != 0) return true;
         var foreground = GetForegroundWindow();
-        if (foreground == 0 || foreground == parent || foreground == handle || foreground == flyoutHandle || IsIconic(foreground)) return false;
+        if (CoversScreen(foreground, shell, monitor)) return true;
+        // A popup or a window on another monitor can take focus while a fullscreen
+        // surface still covers Explorer. Look through the strip's transparent gutter.
+        var atBar = GetAncestor(WindowFromPoint(new NativePoint { X = (int)bar.CenterX, Y = bar.Top + 1 }), GaRoot);
+        return atBar != foreground && CoversScreen(atBar, shell, monitor);
+    }
+
+    private bool CoversScreen(nint window, nint shell, PixelRect monitor)
+    {
+        if (window == 0 || window == shell || window == handle || window == flyoutHandle || IsIconic(window) || !IsWindowVisible(window)) return false;
+        if (!GetWindowRect(window, out var bounds) ||
+            !TaskbarLayout.CoversMonitor(new(bounds.Left, bounds.Top, bounds.Right - bounds.Left, bounds.Bottom - bounds.Top), monitor)) return false;
         var className = new StringBuilder(128);
-        GetClassName(foreground, className, className.Capacity);
-        if (className.ToString() is "Progman" or "WorkerW") return false;
-        if (!GetWindowRect(foreground, out var bounds)) return false;
-        return TaskbarLayout.CoversMonitor(new(bounds.Left, bounds.Top, bounds.Right - bounds.Left, bounds.Bottom - bounds.Top), monitor);
+        GetClassName(window, className, className.Capacity);
+        return className.ToString() is not ("Progman" or "WorkerW");
     }
 
     private void ProbeLayout(nint parent, PixelRect bounds)
@@ -341,6 +370,7 @@ internal sealed class TaskbarWindowHost : IDisposable
     [DllImport("user32.dll")] private static extern bool UnhookWinEvent(nint hook);
     [DllImport("user32.dll")] private static extern nint GetDesktopWindow();
     [DllImport("user32.dll")] private static extern nint GetForegroundWindow();
+    [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(nint window, int attribute, out int value, int size);
     [DllImport("user32.dll")] private static extern bool IsIconic(nint window);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(nint window, StringBuilder className, int length);
     [DllImport("user32.dll")] private static extern nint GetAncestor(nint window, uint flags);

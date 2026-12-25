@@ -60,6 +60,28 @@ internal static class TaskbarLifecycleSmoke
             await WaitFor(() => OnTaskbar() && GetForegroundWindow() == gameHandle,
                 "the same foreground window can leave fullscreen without a focus event", TimeSpan.FromSeconds(1));
             Console.WriteLine($"PASS fullscreen exit with unchanged focus: widget restored in {watch.ElapsedMilliseconds} ms");
+            long slowestHide = 0;
+            for (var cycle = 0; cycle < 6; cycle++)
+            {
+                watch.Restart();
+                Place(gameHandle, full.Left, full.Top, full.Width, full.Height);
+                await WaitFor(() => widget.DockSuppressed && !widget.DockVisible && GetForegroundWindow() == gameHandle,
+                    "entering fullscreen without changing focus removes the native strip", TimeSpan.FromMilliseconds(500));
+                slowestHide = Math.Max(slowestHide, watch.ElapsedMilliseconds);
+                if (cycle == 0)
+                {
+                    // The topmost game still obscures Explorer even if a smaller window gets focus.
+                    main.Activate();
+                    await WaitFor(() => GetForegroundWindow() == desktopHandle, "non-fullscreen window gains focus");
+                    await Task.Delay(300);
+                    if (!widget.DockSuppressed || widget.DockVisible) throw new InvalidOperationException("overlay focus exposed the strip over fullscreen");
+                    game.Activate();
+                }
+                Place(gameHandle, work.Left + 40, work.Top + 40, 480, 320);
+                await WaitFor(() => OnTaskbar() && GetForegroundWindow() == gameHandle,
+                    "restoring the same foreground window restores the clickable strip", TimeSpan.FromSeconds(1));
+            }
+            Console.WriteLine($"PASS six same-window fullscreen cycles, slowest observed hide {slowestHide} ms");
         }
         finally { widget.Close(); game.Close(); main.GuideSettings.TaskbarPlacement = placement; }
     }

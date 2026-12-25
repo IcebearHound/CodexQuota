@@ -146,6 +146,8 @@ internal static class TaskbarQuotaSmoke
                 Check(stripPair.Visibility == Visibility.Visible && cardPair.IsVisible, "both taskbar surfaces show the Plus pair in the selected layout");
                 foreach (var pairSurface in new FrameworkElement[] { stripPair, cardPair })
                 {
+                    Check(Descendants<TextBlock>(pairSurface).All(t => t.FontFamily.Equals(main.FontFamily)),
+                        "both quota cycles use the main panel font in the strip and flyout");
                     var displayed = Descendants<TextBlock>(pairSurface).Select(t => t.Text).ToArray();
                     Check(displayed.Contains("72%") && displayed.Contains("35%"), "both percentages have distinct display labels");
                     var values = bar ? Descendants<ProgressBar>(pairSurface).Select(p => p.Value) : Descendants<QuotaRing>(pairSurface).Select(r => r.Value);

@@ -4,6 +4,7 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
+using System.Windows.Input;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -33,6 +34,7 @@ internal static class TaskbarPerformanceSmoke
             var host = typeof(TaskbarWidget).GetField("host", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(widget)!;
             var bounds = (PixelRect)hostType.GetProperty("Bounds")!.GetValue(host)!;
             await CheckTaskbarZOrder(widget, bounds);
+            await CheckClickAboveOverlay(widget, panel);
             var sample = hostType.GetMethod("SampleBackground", BindingFlags.Static | BindingFlags.NonPublic)!;
             var watch = new Stopwatch();
             var samples = new List<double>();
@@ -89,6 +91,46 @@ internal static class TaskbarPerformanceSmoke
             Console.WriteLine("PASS prepared native flyout reuse, both taskbar layouts, click latency, sampling resource lifetime and popup fonts");
         }
         finally { (settings.DetailedTaskbar, settings.TaskbarPlacement) = (originalLayout, originalPlacement); widget.Close(); }
+    }
+
+    private static async Task CheckClickAboveOverlay(TaskbarWidget widget, TaskbarFlyout panel)
+    {
+        var overlay = new Window
+        {
+            Width = 60, Height = 60, WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize,
+            ShowInTaskbar = false, ShowActivated = false, Topmost = true, Background = Brushes.Black
+        };
+        void Click() => widget.Bar.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left)
+            { RoutedEvent = UIElement.MouseLeftButtonUpEvent });
+        try
+        {
+            var foreground = GetForegroundWindow();
+            widget.ShowAccounts(activate: false);
+            await Task.Delay(250);
+            var handle = new WindowInteropHelper(panel).Handle;
+            var center = panel.PointToScreen(new Point(panel.ActualWidth / 2, panel.ActualHeight / 2));
+            var point = new NativePoint { X = (int)center.X, Y = (int)center.Y };
+            overlay.Show();
+            var cover = new WindowInteropHelper(overlay).Handle;
+            Check(SetWindowPos(cover, -1, point.X - 30, point.Y - 30, 60, 60, 0x0010) && WindowFromPoint(point) == cover,
+                "another topmost window covers the preview");
+            Check(GetForegroundWindow() == foreground && !widget.FlyoutPinned, "hover does not steal focus");
+            // Simulate a shell demotion, keeping the exact same flyout coordinates.
+            Check(SetWindowPos(handle, -2, 0, 0, 0, 0, 0x0013), "preview drops out of the topmost band");
+            Click();
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+            Check(widget.FlyoutPinned && WindowFromPoint(point) == handle, "pinning the preview raises it above the overlay");
+            Click();
+            await Task.Delay(220);
+            Check(!widget.FlyoutPinned && !panel.IsVisible, "second click dismisses the pinned panel");
+            Click();
+            await Task.Delay(250);
+            Check(widget.FlyoutPinned && WindowFromPoint(point) == handle, "reopening at unchanged bounds is topmost");
+            Click();
+            await Task.Delay(220);
+            Console.WriteLine("PASS hover focus, click-to-pin above another topmost window, dismiss and reopen");
+        }
+        finally { overlay.Close(); }
     }
 
     private static async Task CheckTaskbarZOrder(TaskbarWidget widget, PixelRect bounds)
