@@ -181,7 +181,11 @@ The dashboard and compact widget show rates in their headers. The pinned widget 
 
 Click the taskbar widget once to pin its account panel open and again to close it. Hover for a temporary preview. Its context menu changes the layout of both the widget and the expanded panel without changing the main window. See the [ring panel](docs/images/taskbar-ring-panel-en.png) or the [single-column status-bar panel](docs/images/taskbar-preview-en.png).
 
-The strip shows the quota for the current Codex login, or a dash until verified. Bars fill from the bottom. Plus accounts show the 5-hour and weekly quotas side by side. If space is tight, open the flyout to see both. Scroll over the API section to browse organizations.
+The strip shows the quota for the current Codex login, or a dash until verified. Scroll over the API section to browse organizations.
+
+For **Plus accounts**, the outer ring and center percentage show the 5-hour quota. The inner ring shows the weekly quota. In bar mode, the 5-hour bar is on the left and the weekly bar on the right. Both fill from the bottom. When space is tight, the strip keeps the 5-hour reading. Open the flyout to see both.
+
+<img src="docs/images/plus-taskbar-rings-en.png" alt="Nested Plus rings with the 5-hour quota of 72% in the center" width="182"> &nbsp; <img src="docs/images/plus-taskbar-bars-en.png" alt="Paired Plus bars showing 72% for 5 hours and 35% for the week" width="210">
 
 Turn on **Show overall quota pace** under **Settings → Widgets → Taskbar widget** (off by default) to add a vertical gauge to the right of the account quota. The center tick marks an even pace (100%), and the top represents 200% or more. Hover for the recommended account and remaining balance.
 

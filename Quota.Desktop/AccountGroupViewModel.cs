@@ -23,7 +23,7 @@ public sealed class AccountGroupViewModel : Observable, IDisposable
         {
             showUsed = value;
             foreach (var bucket in Buckets) foreach (var window in bucket.Windows) window.ShowUsed = value;
-            if (CurrentTaskbarWindow is { } current) current.ShowUsed = value;
+            if (CurrentTaskbarPair is null && CurrentTaskbarWindow is { } current) current.ShowUsed = value;
             SetPairBasis(CurrentTaskbarPair);
             if (!ReferenceEquals(CurrentTaskbarPair, FlyoutQuotaPair)) SetPairBasis(FlyoutQuotaPair);
             Raise(nameof(FocusWindow)); Raise(nameof(FocusCaption)); Raise(nameof(MetricTooltip)); Raise(nameof(TaskbarQuotaTooltip)); Raise(nameof(HasLowQuota)); Raise(nameof(StatusColor));
@@ -90,9 +90,10 @@ public sealed class AccountGroupViewModel : Observable, IDisposable
     public TaskbarQuotaPair? FlyoutQuotaPair { get; private set; }
     public bool FlyoutShowsPair => FlyoutQuotaPair is not null;
     public bool FlyoutShowsSingleQuota => !FlyoutShowsPair;
-    public string? TaskbarResetText => CurrentWeekPending ? L.F("待计时", "Idle") : FormatWidgetReset(CurrentTaskbarWindow, includeSource: false);
-    public string? LabeledTaskbarResetText => CurrentWeekPending ? PendingLabel : FormatWidgetReset(CurrentTaskbarWindow, includeSource: true);
-    public bool TaskbarShowsGlobalReset => !CurrentWeekPending && EarlierGlobalReset(DateTimeOffset.UtcNow, CurrentTaskbarWindow) is not null;
+    private bool TaskbarTimerPending => CurrentTaskbarPair is null && CurrentWeekPending;
+    public string? TaskbarResetText => TaskbarTimerPending ? L.F("待计时", "Idle") : FormatWidgetReset(CurrentTaskbarWindow, includeSource: false);
+    public string? LabeledTaskbarResetText => TaskbarTimerPending ? PendingLabel : FormatWidgetReset(CurrentTaskbarWindow, includeSource: true);
+    public bool TaskbarShowsGlobalReset => !TaskbarTimerPending && EarlierGlobalReset(DateTimeOffset.UtcNow, CurrentTaskbarWindow) is not null;
     public string? TaskbarQuotaTooltip => CurrentLogin is not { } login ? null : string.Join(Environment.NewLine, new[]
     {
         L.F("当前 Codex 登录 · {0}", "Current Codex login · {0}", DisplayName),
@@ -274,9 +275,10 @@ public sealed class AccountGroupViewModel : Observable, IDisposable
             }
         }
         foreach (var bucket in Buckets) foreach (var window in bucket.Windows) window.ShowUsed = showUsed;
-        CurrentTaskbarWindow = IsCurrent ? CurrentLogin!.FocusWindow : null;
-        if (CurrentTaskbarWindow is { } current) current.ShowUsed = showUsed;
         CurrentTaskbarPair = IsCurrent ? PlusPair(CurrentLogin!) : null;
+        // Keep the same primary reading when a crowded taskbar has room for only one gauge.
+        CurrentTaskbarWindow = CurrentTaskbarPair?.Short.Window ?? (IsCurrent ? CurrentLogin!.FocusWindow : null);
+        if (CurrentTaskbarPair is null && CurrentTaskbarWindow is { } current) current.ShowUsed = showUsed;
         FlyoutQuotaPair = ReferenceEquals(primary, CurrentLogin) ? CurrentTaskbarPair ?? PlusPair(primary) : PlusPair(primary);
         foreach (var property in new[]
         {
@@ -310,7 +312,7 @@ public sealed record TaskbarQuotaPair(TaskbarQuotaCycle Short, TaskbarQuotaCycle
 public sealed class TaskbarQuotaCycle(WindowViewModel window, bool weekly, Func<string> reset) : Observable
 {
     public WindowViewModel Window { get; } = window;
-    public string Caption => weekly ? L.F("周", "Week") : "5h";
+    public string Caption => weekly ? L.F("周", "Wk") : "5h";
     public string Reset => reset();
     internal void UpdateClock() => Raise(nameof(Reset));
 }

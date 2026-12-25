@@ -121,6 +121,8 @@ internal static class TaskbarQuotaSmoke
             Check(loginGroup.CurrentTaskbarPair is { Short.Window.Percent: "72%", Weekly.Window.Percent: "35%" } pair &&
                 !pair.Short.Reset.StartsWith('≈') && pair.Weekly.Reset.StartsWith('≈'), "the verified Plus workspace supplies two independent readings and deadlines");
             var host = typeof(TaskbarWidget).GetField("host", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(strip)!;
+            Check(Percent(false) == "72%" && Percent(true) == "72%" && loginGroup.TaskbarResetText == loginGroup.CurrentTaskbarPair!.Short.Reset,
+                "a narrow strip keeps the 5-hour value and its own countdown, not the lower weekly or additional quota");
             host.GetType().GetProperty("ShowsQuotaPair")!.SetValue(host, true);
             host.GetType().GetProperty("ShowsBudget")!.SetValue(host, true);
             var overall = QuotaBudgetView.Create(groups, now, 5);
@@ -148,11 +150,7 @@ internal static class TaskbarQuotaSmoke
                 {
                     Check(Descendants<TextBlock>(pairSurface).All(t => t.FontFamily.Equals(main.FontFamily)),
                         "both quota cycles use the main panel font in the strip and flyout");
-                    var displayed = Descendants<TextBlock>(pairSurface).Select(t => t.Text).ToArray();
-                    Check(displayed.Contains("72%") && displayed.Contains("35%"), "both percentages have distinct display labels");
-                    var values = bar ? Descendants<ProgressBar>(pairSurface).Select(p => p.Value) : Descendants<QuotaRing>(pairSurface).Select(r => r.Value);
-                    Check(values.SequenceEqual([72d, 35d]), "both graphical indicators track their own quota value");
-                    if (bar) foreach (var gauge in Descendants<ProgressBar>(pairSurface)) CheckVerticalFill(gauge);
+                    CheckPair(pairSurface, bar, loginGroup.CurrentTaskbarPair!);
                 }
                 var tip = (ToolTip)card.ToolTip;
                 tip.PlacementTarget = card;
@@ -170,6 +168,11 @@ internal static class TaskbarQuotaSmoke
                     ProductScreenshotSmoke.Capture(body, preview, bar ? "plus-taskbar-bars.png" : "plus-taskbar-rings.png");
                     ProductScreenshotSmoke.Capture(flyout.Body, preview, bar ? "plus-flyout-bars.png" : "plus-flyout-rings.png");
                 }
+                // At the minimum supported height both gauges still need to fit in the same slot.
+                body.Measure(new Size(width, 36)); body.Arrange(new Rect(0, 0, width, 36)); body.UpdateLayout();
+                CheckPair(stripPair, bar, loginGroup.CurrentTaskbarPair!);
+                if (preview is not null)
+                    ProductScreenshotSmoke.Capture(body, preview, bar ? "plus-small-bars.png" : "plus-small-rings.png");
             }
             // The gauge saturates at twice the even pace, but the actual reading stays visible.
             main.BudgetSummary.Content = new QuotaBudgetView(new QuotaBudget([
@@ -197,6 +200,40 @@ internal static class TaskbarQuotaSmoke
         Console.WriteLine("PASS taskbar follows the current login in both layouts, with no fallback to backup or grouped-workspace quota");
 
         string Percent(bool bar) => ((TextBlock)strip.FindName(bar ? "FullPercentText" : "PercentText")).Text;
+    }
+
+    private static void CheckPair(FrameworkElement surface, bool bar, TaskbarQuotaPair pair)
+    {
+        Rect Bounds(FrameworkElement element) => element.TransformToAncestor(surface).TransformBounds(new Rect(element.RenderSize));
+        var labels = Descendants<TextBlock>(surface).ToArray();
+        Check(labels.Any(t => t.Text == pair.Short.Reset) && labels.Any(t => t.Text == pair.Weekly.Reset),
+            "both reset times stay visible");
+        var primary = labels.Single(t => t.Text == pair.Short.Window.Percent);
+        var available = new Rect(surface.RenderSize);
+        available.Inflate(1, 1);
+        Check(labels.All(t => available.Contains(Bounds(t))), "the cycle labels fit inside the pair");
+        Check(labels.Any(t => t.Text == pair.Weekly.Window.Percent) == bar, "only bar mode adds a second percentage");
+        if (bar)
+        {
+            var gauges = Descendants<ProgressBar>(surface).ToArray();
+            Check(gauges.Select(g => g.Value).SequenceEqual([72d, 35d]), "the pair starts with the 5-hour bar");
+            foreach (var gauge in gauges) CheckVerticalFill(gauge);
+            var left = Bounds(gauges[0]);
+            var right = Bounds(gauges[1]);
+            Check(right.Left - left.Right is > 0 and <= 4 && Math.Abs(left.Bottom - right.Bottom) < 1,
+                "both bars share a baseline with only a small gap");
+        }
+        else
+        {
+            var gauges = Descendants<QuotaRing>(surface).ToArray();
+            Check(gauges.Select(g => g.Value).SequenceEqual([72d, 35d]), "the outer ring shows the 5-hour quota");
+            var outer = Bounds(gauges[0]);
+            var inner = Bounds(gauges[1]);
+            Point Center(Rect rect) => new(rect.Left + rect.Width / 2, rect.Top + rect.Height / 2);
+            Check(available.Contains(outer) && outer.Width > inner.Width && gauges[0].StrokeThickness > gauges[1].StrokeThickness &&
+                (Center(outer) - Center(inner)).Length < 1 && (Center(outer) - Center(Bounds(primary))).Length < 1,
+                "the weekly ring and 5-hour percentage are centered inside the heavier 5-hour ring");
+        }
     }
 
     internal static void CheckVerticalFill(ProgressBar gauge)

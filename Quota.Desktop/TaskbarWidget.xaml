@@ -19,33 +19,17 @@
    <Setter Property="Foreground" Value="{DynamicResource TaskbarText}"/>
    <Setter Property="Margin" Value="0,0,6,0"/>
   </Style>
-  <DataTemplate x:Key="StripCycleRing">
-   <StackPanel Width="55">
-    <Grid Width="25" Height="25" HorizontalAlignment="Center">
-     <local:QuotaRing StrokeThickness="2.2" Value="{Binding Window.Value,Mode=OneWay}" Foreground="{DynamicResource TaskbarText}" Track="{DynamicResource TaskbarTrack}"/>
-     <Viewbox MaxWidth="18" StretchDirection="DownOnly" HorizontalAlignment="Center" VerticalAlignment="Center">
-      <TextBlock Text="{Binding Window.Percent}" FontSize="9" FontWeight="SemiBold" Foreground="{DynamicResource TaskbarText}"/>
-     </Viewbox>
-    </Grid>
-    <Viewbox MaxWidth="53" StretchDirection="DownOnly">
-     <TextBlock FontSize="9.5" Foreground="{DynamicResource TaskbarText}"><Run Text="{Binding Caption,Mode=OneWay}"/><Run Text=" · "/><Run Text="{Binding Reset,Mode=OneWay}"/></TextBlock>
-    </Viewbox>
-   </StackPanel>
-  </DataTemplate>
-  <DataTemplate x:Key="StripCycleBar">
-   <DockPanel VerticalAlignment="Center">
-    <ProgressBar Style="{StaticResource StripBar}" Value="{Binding Window.Value,Mode=OneWay}" AutomationProperties.Name="{Binding Caption}"/>
-    <StackPanel VerticalAlignment="Center">
-     <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left">
-      <StackPanel Orientation="Horizontal">
-       <TextBlock Text="{Binding Window.Percent}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TaskbarText}"/>
-       <TextBlock Text="{Binding Caption}" FontSize="10" Foreground="{DynamicResource TaskbarText}" Opacity="0.8" Margin="4,0,0,0" VerticalAlignment="Center"/>
-      </StackPanel>
-     </Viewbox>
-     <TextBlock Text="{Binding Reset}" FontSize="10.5" Foreground="{DynamicResource TaskbarText}" Opacity="0.85"/>
-    </StackPanel>
-   </DockPanel>
-  </DataTemplate>
+  <Style x:Key="PairCaption" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+   <Setter Property="Foreground" Value="{DynamicResource TaskbarText}"/>
+   <Setter Property="FontSize" Value="10"/>
+   <Setter Property="FontWeight" Value="SemiBold"/>
+   <Setter Property="VerticalAlignment" Value="Center"/>
+  </Style>
+  <Style x:Key="PairTime" TargetType="TextBlock" BasedOn="{StaticResource PairCaption}">
+   <Setter Property="FontWeight" Value="Normal"/>
+   <Setter Property="Opacity" Value="0.85"/>
+   <Setter Property="TextAlignment" Value="Right"/>
+  </Style>
  </Window.Resources>
  <Border x:Name="Bar" Margin="0,4" ClipToBounds="True" CornerRadius="6" Cursor="Hand" MouseEnter="BarEnter" MouseLeave="LeaveArea" MouseLeftButtonUp="ToggleFlyout">
   <Border.Style><Style TargetType="Border"><Setter Property="Background" Value="#01000000"/><Style.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="#20808080"/></Trigger></Style.Triggers></Style></Border.Style>
@@ -91,19 +75,42 @@
     <local:StatusLamp x:Name="FullRuntimeLamp" Grid.Column="2" Width="5" Height="5" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,5,0,0"/>
    </Grid>
    <Grid x:Name="CompactQuotaPair" Visibility="Collapsed" ToolTip="{Binding TaskbarQuotaTooltip}" AutomationProperties.Name="{Binding TaskbarQuotaTooltip}">
-    <Viewbox StretchDirection="DownOnly" Margin="7,0,3,0">
-     <StackPanel Orientation="Horizontal">
-      <ContentControl Content="{Binding CurrentTaskbarPair.Short}" ContentTemplate="{StaticResource StripCycleRing}"/>
-      <ContentControl Content="{Binding CurrentTaskbarPair.Weekly}" ContentTemplate="{StaticResource StripCycleRing}"/>
-     </StackPanel>
-    </Viewbox>
+    <Grid DataContext="{Binding CurrentTaskbarPair}" Margin="10,0,11,0" VerticalAlignment="Center">
+     <Grid.ColumnDefinitions><ColumnDefinition Width="36"/><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
+     <Grid.RowDefinitions><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
+     <Viewbox Grid.RowSpan="2" MaxHeight="36" StretchDirection="DownOnly">
+      <Grid Width="36" Height="36">
+       <local:QuotaRing StrokeThickness="2.6" Value="{Binding Short.Window.Value,Mode=OneWay}" Foreground="{DynamicResource TaskbarText}"
+                        Track="{DynamicResource TaskbarTrack}" AutomationProperties.Name="{Binding Short.Window.Label}"/>
+       <local:QuotaRing Margin="4" StrokeThickness="1.8" Value="{Binding Weekly.Window.Value,Mode=OneWay}" Foreground="{DynamicResource Accent}"
+                        Track="{DynamicResource TaskbarTrack}" AutomationProperties.Name="{Binding Weekly.Window.Label}"/>
+       <Viewbox MaxWidth="21" HorizontalAlignment="Center" VerticalAlignment="Center" StretchDirection="DownOnly">
+        <TextBlock Text="{Binding Short.Window.Percent}" FontSize="9.5" FontWeight="SemiBold" Foreground="{DynamicResource TaskbarText}"/>
+       </Viewbox>
+      </Grid>
+     </Viewbox>
+     <TextBlock Grid.Column="1" Text="{Binding Short.Caption}" Style="{StaticResource PairCaption}" Margin="4,0,2,0"/>
+     <TextBlock Grid.Column="1" Grid.Row="1" Text="{Binding Weekly.Caption}" Style="{StaticResource PairCaption}" Margin="4,0,2,0" Foreground="{DynamicResource Accent}"/>
+     <TextBlock Grid.Column="2" Text="{Binding Short.Reset}" Style="{StaticResource PairTime}"/>
+     <TextBlock Grid.Column="2" Grid.Row="1" Text="{Binding Weekly.Reset}" Style="{StaticResource PairTime}"/>
+    </Grid>
     <local:StatusLamp x:Name="PairRingLamp" Width="5" Height="5" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,1,2,0"/>
    </Grid>
    <Grid x:Name="FullQuotaPair" Visibility="Collapsed" Margin="12,0,8,0" ToolTip="{Binding TaskbarQuotaTooltip}" AutomationProperties.Name="{Binding TaskbarQuotaTooltip}">
-    <UniformGrid Columns="2" VerticalAlignment="Center" Margin="1,0,7,0">
-     <ContentControl Content="{Binding CurrentTaskbarPair.Short}" ContentTemplate="{StaticResource StripCycleBar}"/>
-     <ContentControl Content="{Binding CurrentTaskbarPair.Weekly}" ContentTemplate="{StaticResource StripCycleBar}"/>
-    </UniformGrid>
+    <Grid DataContext="{Binding CurrentTaskbarPair}" Margin="1,0,10,0" VerticalAlignment="Center">
+     <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
+     <Grid.RowDefinitions><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
+     <ProgressBar Grid.RowSpan="2" Style="{StaticResource StripBar}" Value="{Binding Short.Window.Value,Mode=OneWay}" Margin="0,0,3,0"
+                  AutomationProperties.Name="{Binding Short.Window.Label}"/>
+     <ProgressBar Grid.RowSpan="2" Grid.Column="1" Style="{StaticResource StripBar}" Width="5" Value="{Binding Weekly.Window.Value,Mode=OneWay}"
+                  Foreground="{DynamicResource Accent}" AutomationProperties.Name="{Binding Weekly.Window.Label}"/>
+     <TextBlock Grid.Column="2" Text="{Binding Short.Caption}" Style="{StaticResource PairCaption}"/>
+     <TextBlock Grid.Column="2" Grid.Row="1" Text="{Binding Weekly.Caption}" Style="{StaticResource PairCaption}" Foreground="{DynamicResource Accent}"/>
+     <TextBlock Grid.Column="3" Text="{Binding Short.Window.Percent}" FontSize="11.5" Style="{StaticResource PairCaption}" TextAlignment="Right" Margin="6,0"/>
+     <TextBlock Grid.Column="3" Grid.Row="1" Text="{Binding Weekly.Window.Percent}" FontSize="11.5" Style="{StaticResource PairCaption}" TextAlignment="Right" Margin="6,0" Foreground="{DynamicResource Accent}"/>
+     <TextBlock Grid.Column="4" Text="{Binding Short.Reset}" Style="{StaticResource PairTime}"/>
+     <TextBlock Grid.Column="4" Grid.Row="1" Text="{Binding Weekly.Reset}" Style="{StaticResource PairTime}"/>
+    </Grid>
     <local:StatusLamp x:Name="PairBarLamp" Width="5" Height="5" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,5,0,0"/>
    </Grid>
    <Button x:Name="StripPromotionBadge" HorizontalAlignment="Left" VerticalAlignment="Top" Width="9" Height="12" Margin="0,1,0,0"

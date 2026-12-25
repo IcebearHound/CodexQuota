@@ -9,29 +9,11 @@
    <Setter Property="TextWrapping" Value="NoWrap"/>
    <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
   </Style>
-  <DataTemplate x:Key="FlyoutCycleRing">
-   <StackPanel Width="56" Margin="2,0">
-    <Grid Width="48" Height="48" HorizontalAlignment="Center">
-     <local:QuotaRing StrokeThickness="3.5" Value="{Binding Window.Value,Mode=OneWay}" Foreground="{Binding Window.Color}" Track="{DynamicResource Track}"/>
-     <TextBlock Text="{Binding Window.Percent}" FontSize="13" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-    </Grid>
-    <TextBlock Text="{Binding Window.Label}" TextAlignment="Center" FontSize="10" Margin="0,3,0,0"/>
-    <TextBlock Text="{Binding Reset}" Style="{StaticResource FlyoutResetText}" TextAlignment="Center"/>
-   </StackPanel>
-  </DataTemplate>
-  <DataTemplate x:Key="FlyoutCycleBar">
-   <DockPanel Width="120">
-    <ProgressBar Style="{StaticResource VerticalQuotaBar}" Height="30" Margin="0,0,8,0" Value="{Binding Window.Value,Mode=OneWay}"
-                 Foreground="{Binding Window.Color}" AutomationProperties.Name="{Binding Window.Label}"/>
-    <StackPanel>
-     <StackPanel Orientation="Horizontal">
-      <TextBlock Text="{Binding Window.Percent}" FontSize="14" FontWeight="SemiBold"/>
-      <TextBlock Text="{Binding Window.Label}" Foreground="{DynamicResource Muted}" FontSize="11" VerticalAlignment="Center" Margin="6,0,0,0"/>
-     </StackPanel>
-     <TextBlock Text="{Binding Reset}" Style="{StaticResource FlyoutResetText}"/>
-    </StackPanel>
-   </DockPanel>
-  </DataTemplate>
+  <Style x:Key="CycleLabel" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+   <Setter Property="FontSize" Value="11"/>
+   <Setter Property="VerticalAlignment" Value="Center"/>
+   <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
+  </Style>
   <DataTemplate x:Key="FlyoutPace">
    <DockPanel Margin="0,3">
     <ProgressBar Style="{StaticResource VerticalQuotaBar}" Height="32" Maximum="200" Margin="2,0,9,0" Value="{Binding PaceValue,Mode=OneWay}"
@@ -174,10 +156,28 @@
        </StackPanel>
       </Grid>
      </ContentControl>
-     <StackPanel x:Name="FlyoutPairRings" Grid.Row="1" Orientation="Horizontal" Margin="0,3,0,2" HorizontalAlignment="Center"
+     <StackPanel x:Name="FlyoutPairRings" Grid.Row="1" Margin="0,3,0,2" HorizontalAlignment="Center"
                  Visibility="{Binding FlyoutShowsPair,Converter={StaticResource Visible}}">
-      <ContentControl Content="{Binding FlyoutQuotaPair.Short}" ContentTemplate="{StaticResource FlyoutCycleRing}"/>
-      <ContentControl Content="{Binding FlyoutQuotaPair.Weekly}" ContentTemplate="{StaticResource FlyoutCycleRing}"/>
+      <Grid DataContext="{Binding FlyoutQuotaPair}">
+       <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+       <Grid Width="70" Height="70">
+        <local:QuotaRing StrokeThickness="5" Value="{Binding Short.Window.Value,Mode=OneWay}" Foreground="{Binding Short.Window.Color}"
+                         Track="{DynamicResource Track}" AutomationProperties.Name="{Binding Short.Window.Label}"/>
+        <local:QuotaRing Margin="8" StrokeThickness="3.5" Value="{Binding Weekly.Window.Value,Mode=OneWay}" Foreground="{Binding Weekly.Window.SecondaryGaugeColor}"
+                         Track="{DynamicResource Track}" AutomationProperties.Name="{Binding Weekly.Window.Label}"/>
+        <Viewbox MaxWidth="41" HorizontalAlignment="Center" VerticalAlignment="Center" StretchDirection="DownOnly">
+         <TextBlock Text="{Binding Short.Window.Percent}" FontSize="16" FontWeight="SemiBold"/>
+        </Viewbox>
+       </Grid>
+       <Viewbox Grid.Row="1" StretchDirection="DownOnly" Margin="0,3,0,0">
+        <StackPanel Orientation="Horizontal">
+         <TextBlock Text="{Binding Short.Caption}" FontSize="10" FontWeight="SemiBold" Foreground="{Binding Short.Window.Color}"/>
+         <TextBlock Text="{Binding Short.Reset}" Style="{StaticResource FlyoutResetText}" Margin="3,0,10,0"/>
+         <TextBlock Text="{Binding Weekly.Caption}" FontSize="10" FontWeight="SemiBold" Foreground="{Binding Weekly.Window.SecondaryGaugeColor}"/>
+         <TextBlock Text="{Binding Weekly.Reset}" Style="{StaticResource FlyoutResetText}" Margin="3,0,0,0"/>
+        </StackPanel>
+       </Viewbox>
+      </Grid>
      </StackPanel>
      <ContentControl x:Name="RingReset" Grid.Row="2" Content="{Binding}" ContentTemplate="{StaticResource FlyoutResetLine}" HorizontalAlignment="Center"
                      Visibility="{Binding FlyoutShowsSingleQuota,Converter={StaticResource Visible}}"/>
@@ -213,9 +213,21 @@
        <ContentControl x:Name="BarReset" Content="{Binding}" ContentTemplate="{StaticResource FlyoutResetLine}" HorizontalAlignment="Left"/>
       </StackPanel>
      </DockPanel>
-     <StackPanel x:Name="FlyoutPairBars" Grid.Row="1" Orientation="Horizontal" Margin="0,4,0,0" Visibility="{Binding FlyoutShowsPair,Converter={StaticResource Visible}}">
-      <ContentControl Content="{Binding FlyoutQuotaPair.Short}" ContentTemplate="{StaticResource FlyoutCycleBar}"/>
-      <ContentControl Content="{Binding FlyoutQuotaPair.Weekly}" ContentTemplate="{StaticResource FlyoutCycleBar}"/>
+     <StackPanel x:Name="FlyoutPairBars" Grid.Row="1" Margin="0,4,0,0" Visibility="{Binding FlyoutShowsPair,Converter={StaticResource Visible}}">
+      <Grid DataContext="{Binding FlyoutQuotaPair}">
+       <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
+       <Grid.RowDefinitions><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
+       <ProgressBar Grid.RowSpan="2" Style="{StaticResource VerticalQuotaBar}" Height="32" Value="{Binding Short.Window.Value,Mode=OneWay}"
+                    Foreground="{Binding Short.Window.Color}" AutomationProperties.Name="{Binding Short.Window.Label}"/>
+       <ProgressBar Grid.RowSpan="2" Grid.Column="1" Style="{StaticResource VerticalQuotaBar}" Width="5" Height="32" Margin="3,0,9,0"
+                    Value="{Binding Weekly.Window.Value,Mode=OneWay}" Foreground="{Binding Weekly.Window.SecondaryGaugeColor}" AutomationProperties.Name="{Binding Weekly.Window.Label}"/>
+       <TextBlock Grid.Column="2" Text="{Binding Short.Window.Label}" Style="{StaticResource CycleLabel}"/>
+       <TextBlock Grid.Column="2" Grid.Row="1" Text="{Binding Weekly.Window.Label}" Style="{StaticResource CycleLabel}" Foreground="{Binding Weekly.Window.SecondaryGaugeColor}"/>
+       <TextBlock Grid.Column="3" Text="{Binding Short.Window.Percent}" FontSize="13" FontWeight="SemiBold" TextAlignment="Right" Margin="12,0"/>
+       <TextBlock Grid.Column="3" Grid.Row="1" Text="{Binding Weekly.Window.Percent}" FontSize="13" FontWeight="SemiBold" TextAlignment="Right" Margin="12,0" Foreground="{Binding Weekly.Window.SecondaryGaugeColor}"/>
+       <TextBlock Grid.Column="4" Text="{Binding Short.Reset}" Style="{StaticResource CycleLabel}"/>
+       <TextBlock Grid.Column="4" Grid.Row="1" Text="{Binding Weekly.Reset}" Style="{StaticResource CycleLabel}"/>
+      </Grid>
      </StackPanel>
     </Grid>
    </Border>

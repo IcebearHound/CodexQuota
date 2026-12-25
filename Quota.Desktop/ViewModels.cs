@@ -27,7 +27,7 @@ public sealed class WindowViewModel(QuotaWindow window, QuotaPaceReading? pace =
     public bool ShowUsed
     {
         get => showUsed;
-        set { showUsed = value; Raise(nameof(Value)); Raise(nameof(Percent)); Raise(nameof(StripValue)); Raise(nameof(Caption)); Raise(nameof(RingCaption)); Raise(nameof(CompactRingCaption)); Raise(nameof(Color)); }
+        set { showUsed = value; Raise(nameof(Value)); Raise(nameof(Percent)); Raise(nameof(StripValue)); Raise(nameof(Caption)); Raise(nameof(RingCaption)); Raise(nameof(CompactRingCaption)); Raise(nameof(Color)); Raise(nameof(SecondaryGaugeColor)); }
     }
     public bool IsApi => window.ApiCredit is not null;
     public bool HasProgress => !IsApi || ApiDisplayPercent is not null;
@@ -64,7 +64,9 @@ public sealed class WindowViewModel(QuotaWindow window, QuotaPaceReading? pace =
                 && now - reading.SampledAt < QuotaPaceHistory.Lookback ? reading : null;
         }
     }
-    public string Color => HasAlertMeasure && Remaining <= AlertThreshold ? ThemeService.DangerColor : HasAlertMeasure && Remaining <= 20 ? ThemeService.WarningColor : ThemeService.AccentColor;
+    private string? AlertColor => HasAlertMeasure && Remaining <= AlertThreshold ? ThemeService.DangerColor : HasAlertMeasure && Remaining <= 20 ? ThemeService.WarningColor : null;
+    public string Color => AlertColor ?? ThemeService.AccentColor;
+    public string SecondaryGaugeColor => AlertColor ?? ThemeService.DataBlueColor;
     public string ResetText
     {
         get

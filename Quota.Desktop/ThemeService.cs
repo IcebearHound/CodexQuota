@@ -26,6 +26,7 @@ internal static class ThemeService
     internal static Brush PanelBackground { get; private set; } = OpaqueBackground;
     internal static Brush GlassBackground { get; private set; } = Brushes.Transparent;
     internal static string AccentColor { get; private set; } = "#F0F0F0";
+    internal static string DataBlueColor => IsLight ? "#326BC0" : "#83B9FF";
     internal static string WarningColor => IsLight ? "#A65D00" : "#FFC14F";
     internal static string DangerColor => IsLight ? "#DC3545" : "#FF7180";
     internal static string SecondaryColor { get; private set; } = "#B7B7B7";
@@ -65,7 +66,7 @@ internal static class ThemeService
             ["Error"] = Parse(DangerColor),
             ["Warning"] = Parse(WarningColor),
             ["FrenzyInk"] = Parse(light ? "#A72F29" : "#FF8677"),
-            ["DataTeal"] = Parse(light ? "#087F74" : "#5DD5BF"), ["DataBlue"] = Parse(light ? "#326BC0" : "#83B9FF"),
+            ["DataTeal"] = Parse(light ? "#087F74" : "#5DD5BF"), ["DataBlue"] = Parse(DataBlueColor),
             ["DataAmber"] = Parse(light ? "#A96116" : "#FFC277"), ["DataViolet"] = Parse(light ? "#7651B9" : "#C3A2F5"),
             ["ToggleThumb"] = light ? Colors.White : Colors.Black,
             ["SelectedFill"] = Mix(surface, accent, light ? 0.10 : 0.16),

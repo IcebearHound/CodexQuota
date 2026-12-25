@@ -5,8 +5,8 @@ public static class TaskbarLayout
     public const double WidgetMetricsWidth = 88;
     public const double WidgetApiWidth = 80;
     public const double WidgetBudgetWidth = 66;
-    internal const double WidgetQuotaPairRingWidth = 120;
-    internal const double WidgetQuotaPairBarWidth = 156;
+    internal const double WidgetQuotaPairRingWidth = 116;
+    internal const double WidgetQuotaPairBarWidth = 144;
 
     public static (PixelRect? Bounds, bool ShowsMetrics, bool ShowsApi, bool ShowsBudget, bool ShowsQuotaPair) FindQuotaStripSpace(
         PixelRect taskbar, double scale, bool startAlignedLeft, PixelRect? widgets, PixelRect? tray, IEnumerable<PixelRect> occupied,
