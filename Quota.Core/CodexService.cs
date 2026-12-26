@@ -11,9 +11,15 @@ public sealed class CodexService(AccountStore store, Func<string, string?, Codex
     public async Task<UsageSnapshot> RefreshAsync(string cli, AccountRecord account, CancellationToken ct)
     {
         if (account.IsApi) throw new CodexException("API 额度账号通过 OpenAI Platform 账单刷新。");
-        if (!account.IsCurrent && !File.Exists(Path.Combine(store.ProfilePath(account.Id), "config.toml"))) throw new CodexException("此账号的本地登录目录已丢失，请重新登录。");
-        await using var client = CreateClient(cli, account.IsCurrent ? null : store.ProfilePath(account.Id));
-        return await client.ReadUsageAsync(ct);
+        var profile = account.IsCurrent ? null : store.ProfilePath(account.Id);
+        if (profile is not null && !File.Exists(Path.Combine(profile, "config.toml"))) throw new CodexException("此账号的本地登录目录已丢失，请重新登录。");
+        // Snapshot the caller's proxy settings before starting the CLI off the UI thread.
+        var route = factory is null ? Proxy() : null;
+        return await Task.Run(async () =>
+        {
+            await using var client = factory is null ? new CodexClient(cli, profile, proxy: route) : factory(cli, profile);
+            return await client.ReadUsageAsync(ct);
+        }, ct).ConfigureAwait(false);
     }
     public Task<QuotaPrimerOutcome> StartWeeklyCycleAsync(string cli, AccountRecord account,
         WeeklyQuotaRecovery.Recovery recovery, Func<bool> canStart, CancellationToken ct)

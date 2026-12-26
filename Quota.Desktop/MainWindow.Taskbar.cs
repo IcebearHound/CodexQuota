@@ -11,6 +11,7 @@ namespace Quota.Desktop;
 public partial class MainWindow
 {
     private TaskbarWidget? taskbarWidget;
+    private TaskbarWindowHost? initialTaskbarHost;
     internal bool DetailedTaskbar => settings.DetailedTaskbar;
     internal bool TaskbarMetricsRequested => settings.ShowTokenRate || settings.ShowQuotaPace;
     internal bool TaskbarBudgetRequested => settings.ShowTaskbarBudget;
@@ -87,7 +88,7 @@ public partial class MainWindow
     private void UpdateTaskbarWidget()
     {
         if (exiting) return;
-        if (!WidgetsAllowed || !settings.TaskbarWidgetEnabled) { taskbarWidget?.Close(); taskbarHiddenSince = null; taskbarFailureShown = false; return; }
+        if (!settings.TaskbarWidgetEnabled) { taskbarWidget?.Close(); taskbarHiddenSince = null; taskbarFailureShown = false; return; }
         if (taskbarWidget is { NativeWindowAlive: false } stale)
         {
             taskbarWidget = null;
@@ -95,7 +96,8 @@ public partial class MainWindow
         }
         if (taskbarWidget is null)
         {
-            var created = new TaskbarWidget(this, visibleAccounts, demo ? store.Root : null);
+            var created = new TaskbarWidget(this, visibleAccounts, demo ? store.Root : null, initialTaskbarHost ?? new());
+            initialTaskbarHost = null;
             taskbarWidget = created;
             created.Closed += (_, _) => { if (ReferenceEquals(taskbarWidget, created)) taskbarWidget = null; };
             created.Show();

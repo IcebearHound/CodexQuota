@@ -27,7 +27,7 @@ public partial class TaskbarWidget : Window
 
     private readonly MainWindow main;
     private readonly ObservableCollection<AccountGroupViewModel> accounts;
-    private readonly TaskbarWindowHost host = new();
+    private readonly TaskbarWindowHost host;
     private readonly DispatcherTimer openTimer = new() { Interval = TimeSpan.FromMilliseconds(350) };
     private readonly DispatcherTimer closeTimer = new() { Interval = TimeSpan.FromMilliseconds(550) };
     private readonly DispatcherTimer visibilityCheck = new(DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(125) };
@@ -126,7 +126,11 @@ public partial class TaskbarWidget : Window
     private IEnumerable<AccountGroupViewModel> ApiAccounts => main.ShowApiInTaskbar ? accounts.Where(account => account.IsApi) : [];
 
     public TaskbarWidget(MainWindow main, ObservableCollection<AccountGroupViewModel> accounts, string? proofDirectory)
+        : this(main, accounts, proofDirectory, new TaskbarWindowHost()) { }
+
+    internal TaskbarWidget(MainWindow main, ObservableCollection<AccountGroupViewModel> accounts, string? proofDirectory, TaskbarWindowHost host)
     {
+        this.host = host;
         this.main = main; this.accounts = accounts; this.proofDirectory = proofDirectory; InitializeComponent();
         StripBudget.SetBinding(DataContextProperty, main.BudgetBinding);
         ShowInTaskbar = proofDirectory is not null;
@@ -158,7 +162,7 @@ public partial class TaskbarWidget : Window
             if (host.VisibilityChanged()) Align();
             else host.RestoreIfCovered();
         };
-        host.LayoutAvailable += Align;
+        host.LayoutAvailable += () => { if (IsLoaded) Align(); };
         Loaded += (_, _) => { ObserveAccounts(); Align(); Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, WarmFlyout); };
         Closed += (_, _) => { closed = true; queuedAlignment?.Abort(); visibilityCheck.Stop(); host.Dispose(); flyout?.Close(); openTimer.Stop(); closeTimer.Stop(); accounts.CollectionChanged -= AccountsChanged; foreach (var account in observed) account.PropertyChanged -= AccountChanged; };
     }

@@ -9,12 +9,17 @@ using Quota.Core;
 namespace Quota.Desktop;
 public partial class MainWindow
 {
-    private void RestoreImportedNames()
+    private async Task RestoreImportedNamesAsync()
     {
-        var names = CcSwitchImport.Scan(CcSwitchImport.DefaultDirectory).Accounts.ToDictionary(candidate => candidate.Key, candidate => candidate.Name);
+        var imported = accounts.Where(source => source.Record.ImportKey is not null && !source.Record.CustomName).ToArray();
+        if (imported.Length == 0) return;
+        var names = await Task.Run(() => CcSwitchImport.Scan(CcSwitchImport.DefaultDirectory).Accounts
+            .ToDictionary(candidate => candidate.Key, candidate => candidate.Name));
+        if (exiting) return;
         var changed = false;
-        foreach (var source in accounts.Where(source => source.Record.ImportKey is not null && !source.Record.CustomName))
-            if (names.TryGetValue(source.Record.ImportKey!, out var name) && source.Record.Name != name) { source.Record.Name = name; changed = true; }
+        foreach (var source in imported)
+            if (accounts.Contains(source) && !source.Record.CustomName && source.Record.ImportKey is { } key
+                && names.TryGetValue(key, out var name) && source.Record.Name != name) { source.Rename(name); changed = true; }
         if (changed) { try { store.SaveAccounts(accounts.Select(source => source.Record)); } catch (Exception error) when (error is IOException or UnauthorizedAccessException) { } }
     }
     private void AddMenuClick(object sender, RoutedEventArgs args)

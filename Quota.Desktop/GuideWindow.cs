@@ -93,7 +93,6 @@ public sealed class GuideWindow : Window
     {
         if (busy || closed) return;
         page = Math.Clamp(index, 0, LastChapter);
-        if (page == PlacementChapter) main.BeginGuidePlacement();
         Render();
         scroll.ScrollToTop();
         if (SystemParameters.ClientAreaAnimation)

@@ -33,6 +33,7 @@ public partial class MainWindow : Window
     private readonly TrayIcon tray;
     private readonly bool demo;
     private bool deferredStartupGuide;
+    private Task? startupRefresh;
     private bool refreshing, syncingCcSwitch, exiting, loggingIn, noticeIsCli;
     public RefreshStatusViewModel RefreshStatus { get; } = new();
     internal Binding BudgetBinding => new(nameof(ContentControl.Content)) { Source = BudgetSummary, Mode = BindingMode.OneWay };
@@ -43,7 +44,16 @@ public partial class MainWindow : Window
     private DateTimeOffset nextRefresh = DateTimeOffset.MinValue;
     public MainWindow(bool demo, bool background = false)
     {
-        InitializeComponent(); this.demo = demo;
+        this.demo = demo;
+        var arguments = Environment.GetCommandLineArgs();
+        var dataIndex = Array.IndexOf(arguments, "--data-dir");
+        useInstalledWeatherDefault = !demo && dataIndex < 0 && Array.IndexOf(arguments, "--update-health") < 0;
+        var root = dataIndex >= 0 && arguments.Length > dataIndex + 1 ? arguments[dataIndex + 1] : demo ? Path.Combine(Path.GetTempPath(), "CodexQuotaDemo") : AccountStore.DefaultDirectory;
+        store = new(root); settings = store.LoadSettings(); service = new(store, proxy: settings.ReadCodexProxy);
+        // Populate dynamic resources before XAML attaches hundreds of resource consumers.
+        L.Apply(settings.Language);
+        ThemeService.ApplyAppearance(settings.Theme, ActivePalette, settings.Material);
+        InitializeComponent();
         MainTitleButton.ContextMenu = new HeartMenu(this);
         CompactTitleButton.ContextMenu = new HeartMenu(this);
         SourceInitialized += (_, _) =>
@@ -57,11 +67,6 @@ public partial class MainWindow : Window
                 MainClosed(this, EventArgs.Empty);
             });
         };
-        var arguments = Environment.GetCommandLineArgs();
-        var dataIndex = Array.IndexOf(arguments, "--data-dir");
-        useInstalledWeatherDefault = !demo && dataIndex < 0 && Array.IndexOf(arguments, "--update-health") < 0;
-        var root = dataIndex >= 0 && arguments.Length > dataIndex + 1 ? arguments[dataIndex + 1] : demo ? Path.Combine(Path.GetTempPath(), "CodexQuotaDemo") : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CodexQuotaWidget");
-        store = new(root); settings = store.LoadSettings(); service = new(store, proxy: settings.ReadCodexProxy);
         if (!demo) ReadTunHealth = () => CodexTunLauncher.ReadySinceUtc(store.Root);
         queueFrenzy = (cli, id, chats, cutoff, canStart, token) => CodexContinuation.QueueAsync(cli, id, chats, cutoff, canStart, token,
             settings.ReadCodexProxy() ?? throw new CodexException("Codex 代理设置无效，请在连接检查中修正。"));
@@ -74,11 +79,8 @@ public partial class MainWindow : Window
         Width = FullPanelWidth; Height = settings.Height;
         SizeChanged += (_, args) => { if (args.WidthChanged) FitAccountGrid(); };
         if (settings.Left is { } l && settings.Top is { } t) { WindowStartupLocation = WindowStartupLocation.Manual; Left = l; Top = t; }
-        L.Apply(settings.Language);
-        RefreshStartupRegistration();
         accounts.Add(new(new() { Id = "current", Name = settings.CurrentAccountName ?? L.T("当前 Codex 账号"), CustomName = settings.CurrentAccountName is not null }));
         if (!demo) foreach (var record in store.LoadAccounts()) accounts.Add(new(record));
-        if (!demo) RestoreImportedNames();
         foreach (var account in accounts)
             if (store.LoadCache(account.Record.Id) is { } cached && (!account.Record.IsApi || cached.AccountId == account.Record.ApiOrganizationId))
                 account.SetSnapshot(cached, fromCache: true);
@@ -90,30 +92,23 @@ public partial class MainWindow : Window
         ApplySimplifiedLayout();
         ApplyPanelTopmost();
         tray = new TrayIcon(ShowFromTray, ShowTrayMenu);
+        if (settings.TaskbarWidgetEnabled)
+        {
+            initialTaskbarHost = new();
+            initialTaskbarHost.BeginInitialLayout();
+        }
         PreviewKeyDown += OnKeyDown;
         MouseMove += (_, args) => { if (settings.DesktopOnly && desktopHost.IsDragging && args.LeftButton == MouseButtonState.Pressed) { desktopHost.MoveDrag(this); SnapSimplifiedPanel(); } };
         MouseLeftButtonUp += (_, _) => { if (desktopHost.IsDragging) { desktopHost.EndDrag(this); SnapSimplifiedPanel(); SavePlacement(); } };
         Activated += (_, _) => TryShowUpdatePrompt();
+        deferredStartupGuide = Array.IndexOf(arguments, "--guide") >= 0 || (!demo && settings.GuideVersion < 1);
         Loaded += async (_, _) =>
         {
+            if (startupRefresh is not null) return;
             WindowPlacementGuard.EnsureVisible(this); ApplySettings();
-            _ = InitializeAppUpdatesAsync();
-            if (startupNotice is { } startupMessage) ShowNotice(startupMessage);
-            var guideRequested = Array.IndexOf(arguments, "--guide") >= 0 || (!demo && settings.GuideVersion < 1);
-            if (guideRequested && background) deferredStartupGuide = true;
             if (demo) LoadDemo();
-            if (guideRequested && !background) ShowUserGuide();
-            if (settings.TunProxy is not null) StartTunHealthMonitor();
-            if (!background || settings.LaunchCodexWithTun) _ = TryAutoStartWebSocketAsync();
-            if (!background && useInstalledWeatherDefault) _ = ApplyFreshInstallWeatherDefaultAsync(AppContext.BaseDirectory);
-            if (!demo)
-            {
-                _ = ReadPromotionalResetAsync();
-                if (store.RecoveryNotice is { } notice) ShowNotice(notice);
-                StartMonitoringQuotaConnection();
-                _ = RefreshApiAccountsAsync();
-                startupRefresh = RefreshQuotasAsync(unsyncedOnly: false); await startupRefresh;
-            }
+            startupRefresh = StartServicesAsync(background);
+            await startupRefresh;
         };
         Microsoft.Win32.SystemEvents.DisplaySettingsChanged += DisplaySettingsChanged;
         Microsoft.Win32.SystemEvents.UserPreferenceChanged += SystemThemeChanged;
@@ -177,7 +172,7 @@ public partial class MainWindow : Window
         UpdateSummary();
         UpdateFrenzyPresentation();
         ApplySimplifiedLayout();
-        if (IsLoaded) { ApplyActivityMonitor(); ApplyTaskbarWidget(); }
+        if (IsLoaded) { ApplyTaskbarWidget(); ApplyActivityMonitor(); }
 
     }
     private bool SaveSettings()
@@ -205,9 +200,9 @@ public partial class MainWindow : Window
     private void OpenInlineNotice(object sender, RoutedEventArgs e)
     { if (inlineNotice is { } entry) OpenNotification(entry with { Detail = Notice.Text }); }
     private void DismissNotice(object sender, RoutedEventArgs e) => NoticeBorder.Visibility = Visibility.Collapsed;
-    private string? GetCli()
+    private string? GetCli() => ReportCli(CliLocator.Find(settings.CodexPath));
+    private string? ReportCli(string? path)
     {
-        var path = CliLocator.Find(settings.CodexPath);
         if (path is null) ShowNotice(L.T("未找到 Codex。请打开设置，选择已安装的 codex.exe。"), true);
         else if (noticeIsCli) { NoticeBorder.Visibility = Visibility.Collapsed; noticeIsCli = false; }
         return path;
@@ -221,10 +216,23 @@ public partial class MainWindow : Window
             && (!frenzyOnly || account.Record.IsCurrent || frenzyProfiles.ContainsKey(account.Record.Id) || frenzy?.Contains(account.Snapshot?.AccountId) == true)
             && (!unsyncedOnly || account.HasError || account.IsCached || account.Snapshot is null)).ToArray();
         if (targets.Length == 0) return;
-        var cli = GetCli(); if (cli is null) { foreach (var account in targets) account.SetError("未找到 Codex，请在设置中选择 codex.exe。"); UpdateSummary(); return; }
         var watch = frenzy;
+        var preferred = settings.CodexPath;
+        string? cli;
         refreshing = true; UpdateRefreshStatus();
-        try { await Task.WhenAll(targets.Select(account => RefreshAccountAsync(cli, account))); }
+        try
+        {
+            cli = await Task.Run(() => CliLocator.Find(preferred));
+            if (exiting || switching || appUpdateState.Phase == "installing" || settings.CodexPath != preferred) return;
+            targets = targets.Where(account => accounts.Contains(account) && !account.IsRefreshing).ToArray();
+            ReportCli(cli);
+            if (cli is null)
+            {
+                foreach (var account in targets) account.SetError("未找到 Codex，请在设置中选择 codex.exe。");
+                return;
+            }
+            await Task.WhenAll(targets.Select(account => RefreshAccountAsync(cli, account)));
+        }
         finally
         {
             refreshing = false;
@@ -366,7 +374,7 @@ public partial class MainWindow : Window
     internal void ShowFromTray()
     {
         Show(); WindowState = WindowState.Normal; WindowPlacementGuard.EnsureVisible(this); Activate();
-        if (deferredStartupGuide) { deferredStartupGuide = false; ShowUserGuide(); }
+        if (deferredStartupGuide) ShowUserGuide();
         _ = TryAutoStartWebSocketAsync();
         if (useInstalledWeatherDefault) _ = ApplyFreshInstallWeatherDefaultAsync(AppContext.BaseDirectory);
         _ = CheckAppUpdateAsync(automatic: true);

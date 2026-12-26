@@ -58,6 +58,17 @@ internal sealed class TaskbarWindowHost : IDisposable
     }
     public void InvalidateLayout() { layoutRevision++; lastProbe = 0; snapshot = null; }
 
+    // Measure Explorer while WPF lays out the dashboard. Dock still checks the
+    // current shell, bounds and fullscreen state before using the result.
+    internal void BeginInitialLayout()
+    {
+        taskbar = FindWindow("Shell_TrayWnd", null);
+        if (taskbar == 0 || !GetWindowRect(taskbar, out var rect) || !MonitorGeometry.FromWindow(taskbar, out var monitor, out _)) return;
+        var bounds = new PixelRect(rect.Left, rect.Top, rect.Right - rect.Left, rect.Bottom - rect.Top);
+        if (bounds.Height > 0 && bounds.Width >= bounds.Height && !ShouldSuppress(taskbar, bounds, monitor))
+            ProbeLayout(taskbar, bounds);
+    }
+
     public void Dispose()
     {
         InvalidateLayout();

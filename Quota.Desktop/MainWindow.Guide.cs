@@ -9,15 +9,13 @@ namespace Quota.Desktop;
 public partial class MainWindow
 {
     private GuideWindow? guideWindow;
-    private bool guidePlacementActive;
-    private Task? startupRefresh;
-    private bool WidgetsAllowed => demo || settings.GuideVersion >= 1 || guidePlacementActive;
     internal WidgetSettings GuideSettings => settings;
     internal bool GuideDemo => demo;
 
-    private void ShowUserGuide(int page = 0)
+    private void ShowUserGuide()
     {
-        if (guideWindow is { } existing) { if (!existing.IsVisible) existing.Show(); existing.ShowPage(page); existing.Activate(); return; }
+        deferredStartupGuide = false;
+        if (guideWindow is { } existing) { if (!existing.IsVisible) existing.Show(); existing.ShowPage(0); existing.Activate(); return; }
         var guide = new GuideWindow(this);
         guideWindow = guide;
         guide.Closed += (_, _) =>
@@ -25,20 +23,14 @@ public partial class MainWindow
             guideWindow = null;
             if (exiting || !guide.WasDismissed) return;
             settings.GuideVersion = 1; settings.CcSwitchPromptShown = true;
-            guidePlacementActive = false;
-            SaveSettings(); ApplySettings();
+            SaveSettings();
         };
-        guide.Show(); guide.ShowPage(page);
-    }
-    internal void BeginGuidePlacement()
-    {
-        guidePlacementActive = true;
-        ApplySettings();
+        guide.Show();
     }
     internal void SetGuideTaskbar(bool enabled, string position)
     {
         settings.TaskbarWidgetEnabled = enabled; settings.TaskbarPlacement = position;
-        guidePlacementActive = true; ApplySettings(); SaveSettings();
+        ApplySettings(); SaveSettings();
         taskbarWidget?.RefreshPlacement();
     }
     internal async Task PrepareGuideConnectionAsync(CancellationToken cancellationToken)

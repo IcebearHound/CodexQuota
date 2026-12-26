@@ -1,32 +1,68 @@
 using System;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Threading;
 
 namespace Quota.Desktop;
 
 public partial class MainWindow
 {
-    private string? startupNotice;
+    private Task startupRegistration = Task.CompletedTask;
 
-    private void RefreshStartupRegistration()
+    private async Task StartServicesAsync(bool background)
+    {
+        startupRegistration = RefreshStartupRegistrationAsync();
+        // Let WPF paint the cached panel and process Explorer's layout callback first.
+        // ContentRendered alone isn't a startup signal: tray launches hide the main window.
+        await Dispatcher.Yield(DispatcherPriority.ContextIdle);
+        if (exiting) return;
+        if (!background && deferredStartupGuide && IsVisible)
+        {
+            ShowUserGuide();
+            await Dispatcher.Yield(DispatcherPriority.Background);
+            if (exiting) return;
+        }
+        _ = InitializeAppUpdatesAsync();
+        if (settings.TunProxy is not null) StartTunHealthMonitor();
+        if (!background || settings.LaunchCodexWithTun) _ = TryAutoStartWebSocketAsync();
+        if (!background && useInstalledWeatherDefault) _ = ApplyFreshInstallWeatherDefaultAsync(AppContext.BaseDirectory);
+        if (demo) return;
+        _ = RestoreImportedNamesAsync();
+        _ = ReadPromotionalResetAsync();
+        if (store.RecoveryNotice is { } notice) ShowNotice(notice);
+        StartMonitoringQuotaConnection();
+        _ = RefreshApiAccountsAsync();
+        await RefreshQuotasAsync(unsyncedOnly: false);
+    }
+
+    private async Task RefreshStartupRegistrationAsync()
     {
         var args = Environment.GetCommandLineArgs();
         // Don't write Run while Explorer is enumerating it, or migrate a candidate that may roll back.
         if (demo || Array.Exists(args, arg => arg is "--data-dir" or "--background" or "--update-health")) return;
-        try { StartupRegistration.ForCurrentProcess().RefreshRegisteredPath(); }
+        try { await Task.Run(() => StartupRegistration.ForCurrentProcess().RefreshRegisteredPath()); }
         catch (Exception error) when (StartupRegistration.IsAccessFailure(error))
         {
-            startupNotice = L.F("未能更新登录启动任务。可以在设置中重试。", "Could not update the sign-in task. Retry in Settings.");
+            if (!exiting) ShowNotice(L.F("未能更新登录启动任务。可以在设置中重试。", "Could not update the sign-in task. Retry in Settings."));
         }
     }
 
-    internal void BuildStartupSetting(Panel parent)
+    internal async void BuildStartupSetting(Panel parent)
     {
         var registration = StartupRegistration.ForCurrentProcess();
         var toggle = SettingsControls.CreateToggle("开机启动", "power", false);
         var description = L.F("登录 Windows 时直接启动到托盘，不打开主窗口。", "Start in the tray at Windows sign-in without opening the main window.");
         var hint = DialogLayout.Text(description, 12, true);
         hint.Margin = new Thickness(26, 0, 0, 0);
+        parent.Children.Add(toggle); parent.Children.Add(hint);
+        if (!startupRegistration.IsCompleted)
+        {
+            toggle.IsEnabled = false;
+            await startupRegistration;
+            if (exiting) return;
+            toggle.IsEnabled = true;
+        }
         void ReadState()
         {
             try { toggle.IsChecked = !demo && registration.IsEnabled; }
@@ -60,6 +96,5 @@ public partial class MainWindow
         }
         toggle.Checked += (_, _) => Change(true);
         toggle.Unchecked += (_, _) => Change(false);
-        parent.Children.Add(toggle); parent.Children.Add(hint);
     }
 }

@@ -35,7 +35,8 @@ internal static class GuideSmoke
             WeeklyCycleSmoke.Prepare(store);
         }
         var statisticsCollection = !demo && args.Contains("--statistics-smoke");
-        if (args.Contains("--switching") || statisticsCollection)
+        var startupWidget = args.Contains("--startup-widget");
+        if (args.Contains("--switching") || statisticsCollection || startupWidget)
         {
             if (demo) throw new ArgumentException("Switching checks require the fake CLI.");
             var currentHome = Path.Combine(dataDirectory, "current-home");
@@ -43,6 +44,14 @@ internal static class GuideSmoke
             Environment.SetEnvironmentVariable("CODEX_HOME", currentHome);
             SwitchingSmoke.WriteAuthentication(currentHome, "old-current");
             File.WriteAllText(Path.Combine(currentHome, ".quota-test-scenario"), "switch-race");
+            if (startupWidget)
+            {
+                File.Delete(Path.Combine(currentHome, ".quota-test-release"));
+                File.Delete(Path.Combine(currentHome, ".quota-test-reading"));
+                File.WriteAllText(Path.Combine(currentHome, ".quota-test-hold"), "");
+                File.WriteAllText(Path.Combine(currentHome, ".quota-test-used-percent"), "27");
+                store.SaveCache("current", new() { Buckets = [new() { Windows = [new() { UsedPercent = 64, DurationMinutes = 300 }] }] });
+            }
             if (statisticsCollection)
             {
                 File.WriteAllText(Path.Combine(currentHome, ".quota-test-used-percent"), "20");
@@ -63,9 +72,9 @@ internal static class GuideSmoke
         {
             LayoutVersion = 4, TaskbarVersion = 1, GuideVersion = args.Contains("--installed-guide") ? 1 : 0,
             Language = args.Contains("--screenshots") || args.Contains("--account-hover") ? "zh-CN" : "en", Theme = "dark",
-            DesktopWidgetEnabled = false, TaskbarWidgetEnabled = false,
+            DesktopWidgetEnabled = false, TaskbarWidgetEnabled = startupWidget,
             Material = args.Contains("--visibility-smoke") ? "glass" : "solid",
-            AutoCheckUpdates = !weeklyCycle && !weatherWidgets && !args.Contains("--update-prompt") && !args.Contains("--installed-guide") && !args.Contains("--reconnect-smoke") && !args.Contains("--switching") && !args.Contains("--settings-smoke") && !args.Contains("--compact-pin-smoke") && !args.Contains("--statistics-smoke"),
+            AutoCheckUpdates = !startupWidget && !weeklyCycle && !weatherWidgets && !args.Contains("--update-prompt") && !args.Contains("--installed-guide") && !args.Contains("--reconnect-smoke") && !args.Contains("--switching") && !args.Contains("--settings-smoke") && !args.Contains("--compact-pin-smoke") && !args.Contains("--statistics-smoke"),
             NotifyLowQuota = false, NotifyExhausted = false, NotifyReset = false, NotifyCardExpiry = false,
             CodexPath = demo ? null : Path.GetFullPath(args[fakeIndex + 1])
         });
@@ -79,6 +88,12 @@ internal static class GuideSmoke
             {
                 try
                 {
+                    if (startupWidget)
+                    {
+                        await CheckStartupWidget(app, store, args.Contains("--background"));
+                        result = 0;
+                        return;
+                    }
                     if (args.Contains("--visibility-smoke"))
                     {
                         await WindowVisibilitySmoke.Run((MainWindow)app.MainWindow, args);
@@ -140,6 +155,34 @@ internal static class GuideSmoke
         if (!thread.Join(TimeSpan.FromSeconds(70))) { Console.Error.WriteLine("FAIL guide UI thread did not finish"); return 1; }
         if (result == 0 && statisticsCollection) StatisticsSmoke.CheckSaved(store);
         return result;
+    }
+
+    private static async Task CheckStartupWidget(App app, AccountStore store, bool background)
+    {
+        var main = (MainWindow)app.MainWindow;
+        var home = Path.Combine(store.Root, "current-home");
+        var widget = app.Windows.OfType<TaskbarWidget>().Single();
+        var wait = main.PrepareGuideConnectionAsync(default);
+        try
+        {
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            while (!widget.DockVisible || !File.Exists(Path.Combine(home, ".quota-test-reading")))
+                await Task.Delay(30, deadline.Token);
+            Check(main.IsVisible != background && app.Windows.OfType<GuideWindow>().Any() != background, "tray startup defers only the guide and dashboard");
+            Check(!wait.IsCompleted && store.LoadSettings().GuideVersion == 0, "the strip is visible before onboarding or quota RPC completion");
+            if (background) main.ShowFromTray();
+            var guide = app.Windows.OfType<GuideWindow>().Single();
+            var current = ((AccountGroupViewModel)main.FocusAccount.Content).Sources.Single();
+            Check(guide.IsVisible && current.IsCached && current.FocusWindow?.Percent == "36%", "cached dashboard renders while the CLI is held");
+            guide.Dismiss();
+            Check(widget.DockVisible && app.Windows.OfType<TaskbarWidget>().Single() == widget, "dismissal keeps the same strip");
+        }
+        finally { File.WriteAllText(Path.Combine(home, ".quota-test-release"), ""); }
+        await wait.WaitAsync(TimeSpan.FromSeconds(8));
+        Check(widget.DataContext is AccountGroupViewModel { CurrentTaskbarWindow.Percent: "73%" }, "the live reading reaches the strip");
+        main.SetGuideTaskbar(false, "auto");
+        Check(!app.Windows.OfType<TaskbarWidget>().Any(), "the widget switch still disables the strip");
+        Console.WriteLine("PASS first-run widget, held quota request, guide dismissal, live reading and disable");
     }
 
     private static async Task CheckAccountSwitchingPreference(GuideWindow guide, MainWindow main, AccountStore store, string[] args)
