@@ -142,6 +142,14 @@ internal static class StatisticsSmoke
             ProductScreenshotSmoke.Capture(window.BudgetPanel, output, "budget-resets-detail.png");
         }
         Check(main.CompactPanel.ScrollableHeight == 0, "the projected balance and four accounts fit together");
+        double CenterY(FrameworkElement e) => e.TranslatePoint(new Point(0, e.ActualHeight / 2), main).Y;
+        Check(main.Summary.Text is "4 个账号" or "4 accounts" && main.SummaryButton.ToolTip is string status && status.Contains(main.Summary.Text)
+            && Math.Abs(CenterY(main.Summary) - CenterY((TextBlock)main.DemoBadge.Child)) <= 1
+            && Math.Abs(CenterY(main.StatisticsButton) - CenterY(main.NotificationButton)) <= 1,
+            "the complete count, demo label and toolbar buttons share a centerline during a forecast");
+        Check(withCards.ResetIcon == "globe" && withCards.MeterDetail == "实际 23%" && withCards.MeterCards.Contains("≈56%")
+            && withCards.Hint.Contains(withCards.Countdown) && withCards.Hint.Contains(withCards.Priority),
+            "the short row keeps both balances and the earlier reset; hover retains both clocks and the recommended account");
         current.ResetCreditAvailableCount = null;
         current.ResetCredits.Clear();
         main.ResetStatus.Update(null);

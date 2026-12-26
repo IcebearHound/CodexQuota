@@ -9,6 +9,7 @@ public sealed class ResetStatusViewModel : Observable
 {
     public bool Visible { get; private set; }
     public string Label { get; private set; } = "";
+    public string ToolbarLabel => Current?.Kind == PromotionalResetKind.Global ? L.F("全局重置", "Global reset") : Label;
     public string Tooltip { get; private set; } = "";
     public string AnnouncementTooltip => Visible ? Tooltip : "";
     public string? UpcomingGlobalReset { get; private set; }

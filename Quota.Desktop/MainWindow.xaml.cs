@@ -301,11 +301,13 @@ public partial class MainWindow : Window
         var busy = shown.Count(account => account.IsRefreshing);
         var low = shown.Count(account => account.HasLowQuota);
         var errors = shown.Sum(group => group.Sources.Count(source => source.HasError));
-        Summary.Text = L.F("{0} 个账号", shown.Length == 1 ? "{0} account" : "{0} accounts", shown.Length)
-            + (busy > 0 ? L.F(" · {0} 个同步中", " · {0} updating", busy)
+        Summary.Text = L.F("{0} 个账号", shown.Length == 1 ? "{0} account" : "{0} accounts", shown.Length);
+        SummaryWarning.Visibility = errors > 0 || low > 0 ? Visibility.Visible : Visibility.Collapsed;
+        var status = Summary.Text + (busy > 0 ? L.F(" · {0} 个同步中", " · {0} updating", busy)
                 : errors > 0 ? L.F(" · {0} 个来源需处理", errors == 1 ? " · {0} source issue" : " · {0} source issues", errors)
                 : low > 0 ? L.F(" · {0} 个额度偏低", " · {0} low", low) : L.F(" · 已同步", " · up to date"));
-        Summary.ToolTip = string.Join(Environment.NewLine, shown.SelectMany(group => group.Sources.Where(source => source.HasError).Select(source => group.DisplayName + " · " + AccountGroupViewModel.SourceName(source) + " · " + source.ActionHint)));
+        var issues = string.Join(Environment.NewLine, shown.SelectMany(group => group.Sources.Where(source => source.HasError).Select(source => group.DisplayName + " · " + AccountGroupViewModel.SourceName(source) + " · " + source.ActionHint)));
+        SummaryButton.ToolTip = issues.Length == 0 ? status : status + Environment.NewLine + issues + Environment.NewLine + L.T("查看处理详情");
     }
     private void RebuildAccountGroups()
     {

@@ -50,10 +50,17 @@ internal sealed class QuotaBudgetView(QuotaBudget budget, DateTimeOffset now, Pr
     public string Balance => ActualBalance + (IncludesCards ? " · " + CardBalance : "") + (Coverage.Length == 0 ? "" : " · " + Coverage);
     public string PaceCaption => IncludesCards ? L.F("含卡节奏 {0}", "Pace with cards {0}", Pace)
         : HasPace ? L.F("总额度节奏 {0}", "Quota pace {0}", Pace) : L.F("总额度", "Total quota");
-    public string MeterCaption => HasPace && notice?.Kind == PromotionalResetKind.Global
-        ? L.F(IncludesCards ? "含卡节奏 {0}" : "总节奏 {0}", "Pace {0}", Pace) : PaceCaption;
+    public string MeterCaption => IncludesCards ? L.F("节奏 {0}", "Pace {0}", Pace) : PaceCaption;
+    public string MeterDetail => IncludesCards ? L.F("实际 {0}", "{0} left", Remaining) : Priority;
+    public string MeterCards => IncludesCards
+        ? L.F("含{0}张卡 {1}", budget.ExpiringCards == 1 ? "With 1 card {1}" : "With {0} cards {1}", budget.ExpiringCards, Percent(budget.Available, true))
+        : CardLabel;
+    public string ResetIcon => budget.NextReset?.IsGlobal == true ? "globe" : "rotate-cw";
+    public string MeterCountdown => budget.NextReset is { } next
+        ? (next.IsGlobal ? "≈" : "") + WindowViewModel.CompactCountdown(next.At - now)
+        : L.F("未定", "TBD");
     public string Hint => HasPace
-        ? Priority + Environment.NewLine + Balance + ResetDetails + Environment.NewLine +
+        ? Priority + Environment.NewLine + Balance + Environment.NewLine + Countdown + ResetDetails + Environment.NewLine +
           L.F("中线为均速 100%。点击查看账号额度。", "The center marks an even pace (100%). Click for account quotas.")
         : L.F("暂无有效读数，请刷新额度。", "No live readings. Refresh quota to try again.");
     public string AccessibleName => L.F("查看账号额度：{0}，{1}，{2}，{3}", "View account quotas: {0}, {1}, {2}, {3}", Priority, Action, PaceCaption, Countdown) + Environment.NewLine + Balance + ResetDetails;
