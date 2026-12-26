@@ -15,7 +15,7 @@ public partial class MainWindow
     private void ShowUserGuide()
     {
         deferredStartupGuide = false;
-        if (guideWindow is { } existing) { if (!existing.IsVisible) existing.Show(); existing.ShowPage(0); existing.Activate(); return; }
+        if (guideWindow is { } existing) { existing.ShowPage(0); WindowPlacementGuard.ShowInFront(existing); return; }
         var guide = new GuideWindow(this);
         guideWindow = guide;
         guide.Closed += (_, _) =>
@@ -25,7 +25,7 @@ public partial class MainWindow
             settings.GuideVersion = 1; settings.CcSwitchPromptShown = true;
             SaveSettings();
         };
-        guide.Show();
+        WindowPlacementGuard.ShowInFront(guide);
     }
     internal void SetGuideTaskbar(bool enabled, string position)
     {

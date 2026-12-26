@@ -14,11 +14,11 @@ After connecting a backup account, enable **Switch accounts when quota runs out*
 
 When you switch through CodexQuota, missing local project groups are filled in after Codex closes, as long as the destination already has local sidebar settings. Existing assignments take priority. Choose **Restart now** for the most reliable handoff. Turn this off in **Settings → Accounts**.
 
-Select the bell on the dashboard or widget to open **Notification Center** and see local Codex status, reset announcements, and the latest 200 notifications. A dot marks unread notifications, and an amber diamond marks unread warnings or errors. Use **Notification settings** to change alerts. Frenzy continues across the selected accounts independently of standard automatic switching. While it is active, the taskbar flame also shows the unread badge, and the flyout’s bell still opens Notification Center. Hover over an account card in the flyout to see reset cards, expiry, and quota by window.
+Select the dashboard bell to open **Notification Center**. On the compact widget and taskbar, a blue ring around the status light indicates unread notifications. Amber indicates unread warnings or errors. Hover for the count. Select the light to open Notification Center unless there are session issues, which take priority. In that case, use the context menu for notifications.
 
 When a global reset is announced, account cards show both countdowns on one line. “≈” marks the global estimate. The taskbar strip and simplified widget count down to the earlier reset and identify it when it is global.
 
-The taskbar strip follows the current Codex login and shows a dash until its quota is verified. Open the flyout to see other Codex accounts. Scroll over the separate API section to browse API organizations.
+The taskbar strip follows the current Codex login and shows a dash until its quota is verified. For Plus accounts, the outer ring or left bar shows the five-hour quota, and the inner ring or right bar shows the weekly quota. The five-hour quota takes priority when space is limited. Open the flyout to see other Codex accounts. Scroll over the separate API section to browse API organizations.
 
 Open **Usage statistics** from the chart icon on the dashboard or the tray menu to see working time, average working TPS, quota loss trends, and a heatmap of active hours. The app records these statistics locally starting the first time you run this version.
 

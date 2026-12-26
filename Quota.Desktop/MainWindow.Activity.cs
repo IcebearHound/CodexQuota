@@ -56,11 +56,11 @@ public partial class MainWindow
     internal void ShowSessionIssues()
     {
         if (!demo) _ = ReadActivityAsync();
-        if (sessionIssuesWindow is { } existing) { existing.Show(); existing.Activate(); return; }
+        if (sessionIssuesWindow is { } existing) { WindowPlacementGuard.ShowInFront(existing); return; }
         var dialog = new SessionIssuesWindow(this, OpenSessionThread, AcknowledgeSessionIssue, IgnoreAllSessionIssues);
         sessionIssuesWindow = dialog;
         dialog.Closed += (_, _) => sessionIssuesWindow = null;
-        dialog.SetIssues(CodexStatus.SessionIssues); dialog.Show();
+        dialog.SetIssues(CodexStatus.SessionIssues); WindowPlacementGuard.ShowInFront(dialog);
     }
     private void AcknowledgeSessionIssue(CodexSessionIssue issue, CodexIssueDisposition disposition) => SaveSessionAcknowledgements([issue], disposition);
     private void IgnoreAllSessionIssues() => SaveSessionAcknowledgements(CodexStatus.SessionIssues.Where(issue => !issue.IsRead).ToArray(), CodexIssueDisposition.Ignored);

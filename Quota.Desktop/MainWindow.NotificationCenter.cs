@@ -27,15 +27,14 @@ public partial class MainWindow
         if (exiting) return;
         if (notificationCenter is { } existing)
         {
-            if (existing.WindowState == WindowState.Minimized) existing.WindowState = WindowState.Normal;
-            existing.Activate();
+            WindowPlacementGuard.ShowInFront(existing);
             return;
         }
         var center = new NotificationCenterWindow(Inbox, CodexStatus, ResetStatus, FrenzyStatus,
             () => ShowSettingsPage("通知"), ShowSessionIssues, OpenNotification, OpenSuggestedFrenzyNotification) { Topmost = Topmost };
         notificationCenter = center;
         center.Closed += (_, _) => notificationCenter = null;
-        center.Show();
+        WindowPlacementGuard.ShowInFront(center);
         if (!demo) _ = ReadActivityAsync();
     }
 
@@ -155,6 +154,6 @@ public partial class MainWindow
             body.Children.Add(SettingsControls.Action(EnableFrenzyLabel, "flame", () => { dialog.Close(); OpenSuggestedFrenzy(id); }));
         else if (entry.Destination == NotificationDestination.Frenzy && entry.Occurrence is null)
             body.Children.Add(SettingsControls.Action(L.F("查看狂暴模式", "View Frenzy mode"), "flame", () => { dialog.Close(); ShowFrenzyOptions(); }));
-        dialog.Show();
+        WindowPlacementGuard.ShowInFront(dialog);
     }
 }

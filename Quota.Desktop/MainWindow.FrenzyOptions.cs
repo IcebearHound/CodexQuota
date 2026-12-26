@@ -23,7 +23,7 @@ public partial class MainWindow
 
     internal void ShowFrenzyOptions()
     {
-        if (frenzyDialog is { } existing) { existing.Activate(); return; }
+        if (frenzyDialog is { } existing) { WindowPlacementGuard.ShowInFront(existing); return; }
         var now = DateTimeOffset.UtcNow;
         var displayed = frenzy?.Announcement ?? RecentPromotion(now);
         var canStartAgainst = displayed is { Kind: PromotionalResetKind.Global } ? displayed : null;
@@ -153,7 +153,7 @@ public partial class MainWindow
             };
             actions.Children.Add(cancel); actions.Children.Add(start); root.Children.Add(actions);
         }
-        dialog.Show();
+        WindowPlacementGuard.ShowInFront(dialog);
     }
 
     private static Border FrenzyWarning(string message) => new()

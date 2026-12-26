@@ -174,7 +174,7 @@ public partial class MainWindow
             DialogLayout.Alert(owner, "API", L.F("已显示演示账号。请正常启动应用后连接真实账号。", "The sample account is shown. Launch without demo mode to connect a real account."));
             return;
         }
-        if (apiLoginWindow is not null) { apiLoginWindow.Activate(); return; }
+        if (apiLoginWindow is not null) { WindowPlacementGuard.ShowInFront(apiLoginWindow); return; }
         var pending = reconnect?.Record ?? new();
         var committed = reconnect is not null;
         var title = L.F("连接 OpenAI API 账号", "Connect an OpenAI API account");
@@ -199,7 +199,7 @@ public partial class MainWindow
         apiLoginWindow = window;
         if (reconnect is not null) reconnect.IsRefreshing = true;
 
-        window.Show();
+        WindowPlacementGuard.ShowInFront(window);
         try
         {
             var environment = await ApiBillingBrowser.OpenProfileAsync(store, pending.Id);

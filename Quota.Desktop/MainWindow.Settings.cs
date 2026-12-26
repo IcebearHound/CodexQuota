@@ -34,7 +34,7 @@ public partial class MainWindow
 
     private void SettingsClick(object sender, RoutedEventArgs e)
     {
-        if (settingsWindow is { } existing) { existing.Activate(); return; }
+        if (settingsWindow is { } existing) { WindowPlacementGuard.ShowInFront(existing); return; }
         var dialog = DialogLayout.Create(null, L.T("设置"), 820);
         dialog.SizeToContent = SizeToContent.Manual;
         dialog.Height = Math.Min(700, SystemParameters.WorkArea.Height - 32);
@@ -73,7 +73,7 @@ public partial class MainWindow
             if (settingsPage == "小组件") { QueueSettingsRender(); taskbarWidget?.RefreshPlacement(); }
             else if (settingsPage == "通用") QueueSettingsRender();
         };
-        RenderSettings(); dialog.Show();
+        RenderSettings(); WindowPlacementGuard.ShowInFront(dialog);
     }
 
     private void SettingsLanguageChanged(object? sender, EventArgs args)
@@ -98,7 +98,6 @@ public partial class MainWindow
     {
         OpenSettingsPage(page);
         SettingsClick(this, new RoutedEventArgs());
-        if (settingsWindow is { WindowState: WindowState.Minimized } dialog) { dialog.WindowState = WindowState.Normal; dialog.Activate(); }
     }
 
     private void OpenSettingsPage(string page)

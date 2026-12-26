@@ -377,7 +377,7 @@ public partial class MainWindow : Window
     private void MinimizeWindow(object sender, RoutedEventArgs e) => Hide();
     internal void ShowFromTray()
     {
-        Show(); WindowState = WindowState.Normal; WindowPlacementGuard.EnsureVisible(this); Activate();
+        WindowPlacementGuard.ShowInFront(this);
         if (deferredStartupGuide) ShowUserGuide();
         _ = TryAutoStartWebSocketAsync();
         if (useInstalledWeatherDefault) _ = ApplyFreshInstallWeatherDefaultAsync(AppContext.BaseDirectory);

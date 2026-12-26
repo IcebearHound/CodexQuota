@@ -7,6 +7,29 @@ using Quota.Core;
 namespace Quota.Desktop;
 internal static class WindowPlacementGuard
 {
+    // Explicit user actions only. Hover previews and background refreshes must not take focus.
+    public static void ShowInFront(Window window)
+    {
+        if (!window.IsVisible) window.Show();
+        if (window.WindowState == WindowState.Minimized) window.WindowState = WindowState.Normal;
+        EnsureVisible(window);
+        var handle = new WindowInteropHelper(window).Handle;
+        if (handle == 0 || !window.IsVisible || !window.IsEnabled) return;
+
+        // A click on a non-activating taskbar surface can leave Windows' foreground
+        // lock with another app. Raise the panel even when Activate cannot take focus.
+        var activated = window.Activate();
+        // A desktop-only widget is an Explorer child, not a floating panel.
+        if ((GetWindowLongPtr(handle, -16).ToInt64() & 0x40000000L) != 0) return;
+        const uint noMoveSizeOrOwnerChange = 0x0001 | 0x0002 | 0x0010 | 0x0200;
+        if (!activated && !window.Topmost)
+        {
+            if (SetWindowPos(handle, -1, 0, 0, 0, 0, noMoveSizeOrOwnerChange))
+                SetWindowPos(handle, -2, 0, 0, 0, 0, noMoveSizeOrOwnerChange);
+        }
+        else SetWindowPos(handle, 0, 0, 0, 0, 0, noMoveSizeOrOwnerChange);
+    }
+
     public static bool IsAlive(Window window)
     {
         var handle = new WindowInteropHelper(window).Handle;

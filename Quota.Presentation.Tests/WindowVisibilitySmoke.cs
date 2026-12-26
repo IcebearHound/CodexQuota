@@ -33,6 +33,7 @@ internal static class WindowVisibilitySmoke
         CheckTaskbarIcon(main);
         CheckTaskbarIcon(guide);
         guide.Hide();
+        await CheckPanelOrder(main);
 
         var settings = (WidgetSettings)Field("settings").GetValue(main)!;
         foreach (var material in new[] { "glass", "solid", "glass" })
@@ -69,6 +70,49 @@ internal static class WindowVisibilitySmoke
         main.Show(); await Settle();
         Console.WriteLine("PASS background startup minimize close-to-tray restore and queued-material visibility");
     }
+    private static async Task CheckPanelOrder(MainWindow main)
+    {
+        void OpenSettings() => Method("SettingsClick").Invoke(main, [main, new RoutedEventArgs()]);
+        OpenSettings();
+        await Settle();
+        var settings = (Window)Field("settingsWindow").GetValue(main)!;
+        var cover = new Window { Width = 360, Height = 240, WindowStartupLocation = WindowStartupLocation.CenterScreen };
+        try
+        {
+            cover.Show();
+            await Settle();
+            bool Above(Window first, Window second)
+            {
+                var target = new WindowInteropHelper(first).Handle;
+                for (var h = GetWindow(new WindowInteropHelper(second).Handle, 3); h != 0; h = GetWindow(h, 3))
+                    if (h == target) return true;
+                return false;
+            }
+            Check(Above(cover, settings), "fixture covers settings");
+            main.OpenTaskbarSettings();
+            await Settle();
+            Check(Above(settings, cover) && !settings.Topmost, "taskbar settings rises above other normal windows without pinning");
+            settings.WindowState = WindowState.Minimized;
+            await Settle();
+            OpenSettings();
+            await Settle();
+            Check(settings.IsVisible && settings.WindowState == WindowState.Normal && Above(settings, cover),
+                "the main settings button restores the same minimized panel to the front");
+            main.ShowNotifications();
+            await Settle();
+            var center = (Window)Field("notificationCenter").GetValue(main)!;
+            Check(Above(center, settings), "notification center opens in front of settings");
+            center.Hide();
+            main.ShowNotifications();
+            await Settle();
+            Check(center.IsVisible && Above(center, settings), "a hidden panel reopens in front");
+            center.Close();
+            Console.WriteLine("PASS settings and notification panels restore to the front without permanent pinning");
+        }
+        finally { cover.Close(); settings.Close(); }
+    }
+    [DllImport("user32.dll")] private static extern nint GetWindow(nint handle, uint command);
+
     private static void CheckTaskbarIcon(Window window)
     {
         const int wmGetIcon = 0x007F;
