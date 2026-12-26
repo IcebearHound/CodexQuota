@@ -664,6 +664,30 @@ await Test("browser login completion follows official RPC notifications", async 
     var service = new CodexService(store, (_, profile) => Client(profile: profile), uri => opened = uri.Host == "auth.openai.com");
     Check(await service.LoginAsync("fake", id, _ => { }, default) == "test@example.com"); Check(opened); store.DeleteProfile(id);
 });
+await Test("native sign-in uses the official profile name, then the verified email without requiring input", async () =>
+{
+    var store = new AccountStore(Path.Combine(testRoot, "login-names"));
+    var service = new CodexService(store, (_, profile) => Client(profile: profile), _ => { });
+    var record = new AccountRecord();
+    var profile = store.CreateProfile(record.Id);
+    await service.LoginAccountAsync("fake", record, _ => { }, default);
+    Check(record.Name == "test@example.com" && !record.CustomName);
+    var auth = Path.Combine(profile, "auth.json");
+    File.WriteAllText(auth, JsonSerializer.Serialize(NativeAuth(IdentityToken("one", "workspace", "  Official User  "), "workspace")));
+    await service.LoginAccountAsync("fake", record, _ => { }, default);
+    store.SaveAccounts([record]);
+    var saved = store.LoadAccounts().Single();
+    Check(saved.Name == "Official User" && saved.Email == "test@example.com" && !saved.CustomName);
+    Check(CcSwitchImport.Scan(auth).Accounts.Single().Name == saved.Name);
+    Check(CodexIdentity.LoginDetails(Json("""{"username":"RPC user","email":"test@example.com"}"""), profile).Name == "RPC user");
+    Check(CodexIdentity.LoginDetails(Json("""{"email":"other@example.com"}"""), profile).Name == "other@example.com");
+    File.WriteAllText(auth, "{");
+    Check(CodexIdentity.LoginDetails(Json("""{"name":"  ","email":" test@example.com "}"""), profile).Name == "test@example.com");
+    var longEmail = new string('x', 45) + "@example.com";
+    var details = CodexIdentity.LoginDetails(JsonSerializer.SerializeToElement(new { email = longEmail }), profile);
+    Check(details.Email == longEmail && details.Name.Contains('@') && details.Name.Length <= 40);
+    Check(CodexIdentity.LoginDetails(Json("{}"), profile).Name == "ChatGPT");
+});
 await Test("untrusted login URL is rejected before opening browser", async () =>
 {
     var store = new AccountStore(Path.Combine(testRoot, "evil")); var opened = false; var service = new CodexService(store, (_, profile) => Client("evil", profile), _ => opened = true);
@@ -1534,9 +1558,9 @@ static async Task ThrowsStorageFailure(Func<Task> action)
     catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return; }
     throw new Exception("Expected a storage failure");
 }
-static string IdentityToken(string subject, string workspace)
+static string IdentityToken(string subject, string workspace, string? name = null)
 {
-    var claims = JsonSerializer.SerializeToUtf8Bytes(new Dictionary<string, object> { ["sub"] = subject, ["email"] = "test@example.com", ["https://api.openai.com/auth"] = new { chatgpt_account_id = workspace } });
+    var claims = JsonSerializer.SerializeToUtf8Bytes(new Dictionary<string, object?> { ["sub"] = subject, ["name"] = name, ["email"] = "test@example.com", ["https://api.openai.com/auth"] = new { chatgpt_account_id = workspace } });
     return "eyJhbGciOiJub25lIn0." + Convert.ToBase64String(claims).TrimEnd('=').Replace('+', '-').Replace('/', '_') + ".test";
 }
 static object NativeAuth(string identity, string workspace) => new { auth_mode = "chatgpt", OPENAI_API_KEY = (string?)null, tokens = new { id_token = identity, access_token = "fake-access", refresh_token = "fake-refresh", account_id = workspace }, last_refresh = DateTimeOffset.UtcNow.ToString("O") };

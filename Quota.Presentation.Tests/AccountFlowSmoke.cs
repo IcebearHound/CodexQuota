@@ -57,6 +57,7 @@ internal static class AccountFlowSmoke
         {
             foreach (var scenario in new[]
             {
+                (Name: "native", Subject: "original", Workspace: "workspace-a", Edited: false, Custom: false, Fails: false),
                 (Name: "masked", Subject: "original", Workspace: "workspace-a", Edited: false, Custom: false, Fails: false),
                 (Name: "alias", Subject: "original", Workspace: "workspace-a", Edited: true, Custom: false, Fails: false),
                 (Name: "saved-alias", Subject: "original", Workspace: "workspace-a", Edited: false, Custom: true, Fails: false),
@@ -69,18 +70,24 @@ internal static class AccountFlowSmoke
                 var previous = new AccountRecord { Name = scenario.Custom ? "Saved alias" : "fixture@example.com", Email = "fixture@example.com", CustomName = scenario.Custom };
                 WriteAuthentication(store.CreateProfile(previous.Id), "original", "workspace-a");
                 var scan = CcSwitchImport.Scan(Path.Combine(store.ProfilePath(previous.Id), "auth.json"));
-                previous.ImportKey = scan.Accounts.Single().Key;
+                if (scenario.Name != "native") previous.ImportKey = scan.Accounts.Single().Key;
                 var source = new AccountViewModel(previous) { Privacy = true };
                 source.SetSnapshot(new() { Email = previous.Email, AccountId = "workspace-a" }); accounts.Add(source);
                 store.SaveAccounts(accounts.Select(account => account.Record));
-                var pending = new AccountRecord(); WriteAuthentication(store.CreateProfile(pending.Id), scenario.Subject, scenario.Workspace);
-                var enteredName = scenario.Edited ? "Edited alias" : source.Name;
+                if (scenario.Edited)
+                {
+                    using var group = new AccountGroupViewModel(AccountGroupViewModel.KeyFor(source), [source]);
+                    main.RenameAccountGroup(group, "Edited alias");
+                    Check(store.LoadAccounts().Single(record => record.Id == previous.Id).CustomName, "manual rename persists before relogin");
+                }
+                var pending = new AccountRecord { Name = "Official name", Email = "fixture@example.com" };
+                WriteAuthentication(store.CreateProfile(pending.Id), scenario.Subject, scenario.Workspace);
                 if (scenario.Fails)
                 {
                     var failed = false;
                     using (var locked = new FileStream(Path.Combine(store.Root, "accounts-v2.json"), FileMode.Open, FileAccess.Read, FileShare.Read))
                     {
-                        try { commit.Invoke(main, [source, pending, enteredName, "fixture@example.com"]); }
+                        try { commit.Invoke(main, [source, pending]); }
                         catch (TargetInvocationException error) when (error.InnerException is IOException or UnauthorizedAccessException) { failed = true; }
                     }
                     Check(failed && accounts.Contains(source) && source.Record.Id == previous.Id && source.Snapshot is not null, "failed commit preserves the original UI account");
@@ -88,14 +95,16 @@ internal static class AccountFlowSmoke
                     Console.WriteLine("PASS failed relogin commit preserves the current record and credential profile");
                     continue;
                 }
-                var replacement = (AccountViewModel)commit.Invoke(main, [source, pending, enteredName, "fixture@example.com"])!;
+                var replacement = (AccountViewModel)commit.Invoke(main, [source, pending])!;
                 var saved = store.LoadAccounts().Single(account => account.Id == pending.Id);
                 Check(JsonSerializer.Serialize(saved) == JsonSerializer.Serialize(replacement.Record), "relogin persistence matches the in-memory record");
                 Check(accounts.Contains(replacement) && !accounts.Contains(source) && source.Record.Id == previous.Id && replacement.Snapshot is null, "relogin replaces the source after saving and discards the previous quota");
-                Check(saved.Name == (scenario.Edited ? "Edited alias" : previous.Name) && saved.CustomName == (scenario.Custom || scenario.Edited), "relogin preserves names and explicit aliases");
                 var sameIdentity = scenario.Subject == "original" && scenario.Workspace == "workspace-a";
+                var linked = sameIdentity && previous.ImportKey is not null;
+                var expectedName = scenario.Edited ? "Edited alias" : scenario.Custom ? "Saved alias" : linked ? "fixture@example.com" : "Official name";
+                Check(saved.Name == expectedName && saved.CustomName == (scenario.Custom || scenario.Edited), "relogin preserves aliases and linked names, otherwise using the new official name");
                 Check(saved.ImportKey == (sameIdentity ? previous.ImportKey : null), "CC Switch linkage follows verified subject and workspace");
-                if (sameIdentity)
+                if (linked)
                 {
                     var synchronized = CcSwitchImport.Synchronize(store, accounts.Select(account => account.Record), scan.Accounts);
                     Check(synchronized.Count == originalAccounts.Count(account => account.Managed) + 1, "subsequent sync replaces the same imported account");
@@ -121,8 +130,8 @@ internal static class AccountFlowSmoke
         var owner = (Window)typeof(MainWindow).GetProperty("AccountDialogOwner", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(main)!;
         Check(owner == settings, "account dialogs use the visible settings window as owner");
         var attempts = 0;
-        var login = new LoginDialog(owner, "Fixture account", true, CancellationToken.None, (_, _, _) =>
-            ++attempts == 1 ? Task.FromCanceled<string?>(new CancellationToken(true)) : Task.FromResult<string?>("fixture@example.com"));
+        var login = new LoginDialog(owner, "Fixture account", CancellationToken.None, (_, _, _) =>
+            ++attempts == 1 ? Task.FromCanceled(new CancellationToken(true)) : Task.CompletedTask);
         Exception? failure = null;
         login.Loaded += (_, _) => login.Dispatcher.BeginInvoke(() =>
         {
@@ -135,9 +144,10 @@ internal static class AccountFlowSmoke
                 var close = Descendants<Button>(login).Single(button => Equals(button.ToolTip, L.T("关闭")));
                 Check(AutomationProperties.GetName(close) == L.T("关闭") && close.Style == Application.Current.FindResource("IconButton"), "shared dialog close icons use the accessible icon style");
                 var button = (Button)typeof(LoginDialog).GetField("login", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(login)!;
-                var input = (TextBox)typeof(LoginDialog).GetField("input", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(login)!;
+                Check(!Descendants<TextBox>(login).Any() && Descendants<TextBlock>(login).Any(text => text.Text.Contains("Fixture account")),
+                    "relogin identifies the account without requesting a name");
                 button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                Check(button.IsEnabled && input.IsEnabled && Equals(button.Content, L.T("重新尝试")), "canceled login permits an immediate retry");
+                Check(button.IsEnabled && Equals(button.Content, L.T("重新尝试")), "canceled login permits an immediate retry");
                 button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             }
             catch (Exception error) { failure = error; login.Close(); }
@@ -146,12 +156,12 @@ internal static class AccountFlowSmoke
         {
             var result = login.ShowDialog();
             if (failure is not null) throw failure;
-            Check(result == true && attempts == 2 && login.Email == "fixture@example.com", "retry completes the same modal login");
+            Check(result == true && attempts == 2, "retry completes the same modal login");
             Console.WriteLine("PASS modal login follows settings ownership and recovers from cancellation");
         }
         finally { login.Close(); settings.Close(); }
         var hidden = new Window();
-        var standalone = new LoginDialog(hidden, "Fixture", false, CancellationToken.None, (_, _, _) => Task.FromResult<string?>(null));
+        var standalone = new LoginDialog(hidden, null, CancellationToken.None, (_, _, _) => Task.CompletedTask);
         try { Check(standalone.Owner is null && standalone.WindowStartupLocation == WindowStartupLocation.CenterScreen, "hidden owners use a standalone centered dialog"); }
         finally { standalone.Close(); hidden.Close(); }
         Console.WriteLine("PASS login from a hidden owner uses the shared standalone dialog layout");
@@ -161,16 +171,16 @@ internal static class AccountFlowSmoke
     {
         var url = new Uri("https://auth.openai.com/authorize?state=fixture%2Bstate&client_id=fixture");
         var path = @"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe";
-        var finish = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var attempts = 0;
         string? clipboard = null;
-        var dialog = new LoginDialog(main, "Fixture account", false, CancellationToken.None, (progress, ct, launch) =>
+        var dialog = new LoginDialog(main, null, CancellationToken.None, (progress, ct, launch) =>
         {
             attempts++;
             if (attempts == 1)
             {
                 Check(launch is null, "default login preserves the Windows browser route");
-                return Task.FromException<string?>(new CodexException("Fixture retry"));
+                return Task.FromException(new CodexException("Fixture retry"));
             }
             Check(launch is not null, "private choices supply their own URL handler");
             launch!(url);
@@ -192,6 +202,7 @@ internal static class AccountFlowSmoke
                 RadioButton Choice(string text) => Descendants<RadioButton>(dialog).Single(choice => Equals(choice.Content, L.T(text)));
                 void Click(string text) => FindButton(text).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Check(Choice("默认浏览器").IsChecked == true, "regular login stays the default");
+                Check(!Descendants<TextBox>(dialog).Any(), "adding an account never asks for a name");
                 if (previewDir is not null) GuideSmoke.Capture(dialog, previewDir, "native-login.png");
                 Click("在浏览器中登录");
                 Choice("Edge InPrivate").IsChecked = true;
@@ -205,13 +216,13 @@ internal static class AccountFlowSmoke
                 Click("复制登录链接");
                 Check(clipboard == url.AbsoluteUri && attempts == 3, "copy preserves the verified URL without starting a second login");
                 if (previewDir is not null) { dialog.UpdateLayout(); GuideSmoke.Capture(dialog, previewDir, "native-login-private.png"); }
-                finish.SetResult("fixture@example.com");
+                finish.SetResult();
             }
             catch (Exception error) { failure = error; dialog.Close(); }
         });
         var confirmed = dialog.ShowDialog();
         if (failure is not null) throw failure;
-        Check(confirmed == true && dialog.Email == "fixture@example.com", "manual login closes only after completion");
+        Check(confirmed == true && finish.Task.IsCompletedSuccessfully, "manual login closes only after completion");
         Console.WriteLine("PASS native login follows the default, requests Edge InPrivate, and can recover via manual private sign-in");
     }
 

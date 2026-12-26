@@ -76,6 +76,8 @@ Open the issue list from the main window, a status light or the taskbar menu. Re
 - Choose **Import from CC Switch** to scan existing local Codex accounts, then confirm to sync credentials and account names.
 - Choose **Sign in with Codex** to authenticate through the official browser page. Added accounts use separate credential directories, and you can repeat the flow to connect more accounts.
 
+After sign-in, the app uses your Codex username or, if unavailable, your email address. Hover over the name and click the pencil, or choose **⋯ → Rename account**. Your custom name is kept when you sign in again.
+
 <img src="docs/images/guide-accounts-en.png" alt="First-run accounts guide with CC Switch import, native sign-in, and the automatic switch toggle" width="560">
 
 ### Switch accounts when quota runs out

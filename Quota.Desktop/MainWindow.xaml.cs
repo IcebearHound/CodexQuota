@@ -413,10 +413,9 @@ public partial class MainWindow : Window
         try
         {
             loggingIn = true; store.CreateProfile(record.Id);
-            var dialog = new LoginDialog(AccountDialogOwner, L.T("账号 ") + accounts.Count, false, lifetime.Token,
-                (progress, ct, launch) => service.LoginAsync(cli, record.Id, progress, ct, launch), EdgePrivateBrowser.Find());
+            var dialog = new LoginDialog(AccountDialogOwner, null, lifetime.Token,
+                (progress, ct, launch) => service.LoginAccountAsync(cli, record, progress, ct, launch), EdgePrivateBrowser.Find());
             if (dialog.ShowDialog() != true) return new(AccountConnectionOutcome.Canceled);
-            record.Name = AccountStore.CleanName(dialog.AccountName); record.Email = dialog.Email;
             // Persist before exposing a new account to the UI.
             store.SaveAccounts(accounts.Select(a => a.Record).Append(record));
             committed = true; var account = new AccountViewModel(record); accounts.Add(account); ApplySettings(); await RefreshAccountAsync(cli, account);
@@ -463,10 +462,10 @@ public partial class MainWindow : Window
         try
         {
             loggingIn = true; account.IsRefreshing = true; store.CreateProfile(pending.Id);
-            var dialog = new LoginDialog(AccountDialogOwner, account.Name, true, lifetime.Token, (progress, ct, _) => service.LoginAsync(cli, pending.Id, progress, ct));
+            var dialog = new LoginDialog(AccountDialogOwner, account.Name, lifetime.Token, (progress, ct, _) => service.LoginAccountAsync(cli, pending, progress, ct));
             if (dialog.ShowDialog() == true)
             {
-                var replacement = CommitRelogin(account, pending, dialog.AccountName, dialog.Email); committed = true;
+                var replacement = CommitRelogin(account, pending); committed = true;
                 TryRemoveProfile(account.Record.Id); ApplySettings(); await RefreshAccountAsync(cli, replacement);
             }
         }
@@ -476,13 +475,15 @@ public partial class MainWindow : Window
         }
         finally { if (!committed) TryRemoveProfile(pending.Id); account.IsRefreshing = false; loggingIn = false; }
     }
-    private AccountViewModel CommitRelogin(AccountViewModel account, AccountRecord pending, string name, string? email)
+    private AccountViewModel CommitRelogin(AccountViewModel account, AccountRecord pending)
     {
-        pending.Name = name == account.Name ? account.Record.Name : AccountStore.CleanName(name);
-        pending.Email = email;
-        pending.CustomName = account.Record.CustomName || pending.Name != account.Record.Name;
-        var imported = CcSwitchImport.Scan(Path.Combine(store.ProfilePath(pending.Id), "auth.json")).Accounts;
-        pending.ImportKey = imported.Any(candidate => candidate.Key == account.Record.ImportKey) ? account.Record.ImportKey : null;
+        if (account.Record.ImportKey is { } key)
+        {
+            var imported = CcSwitchImport.Scan(Path.Combine(store.ProfilePath(pending.Id), "auth.json")).Accounts;
+            if (imported.Any(candidate => candidate.Key == key)) pending.ImportKey = key;
+        }
+        pending.CustomName = account.Record.CustomName;
+        if (pending.CustomName || pending.ImportKey is not null) pending.Name = account.Record.Name;
         store.SaveAccounts(accounts.Select(source => source == account ? pending : source.Record));
         var replacement = new AccountViewModel(pending) { Privacy = settings.Privacy, Compact = settings.Compact };
         accounts[accounts.IndexOf(account)] = replacement;

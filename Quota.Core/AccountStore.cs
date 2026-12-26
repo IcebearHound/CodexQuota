@@ -150,7 +150,8 @@ public sealed class AccountStore
         foreach (var child in directory.GetDirectories()) DeleteDirectoryWithoutLinks(child);
         directory.Delete();
     }
-    public static string CleanName(string? name)
+    public static string CleanName(string? name) => TryCleanName(name) ?? "未命名账号";
+    internal static string? TryCleanName(string? name)
     {
         var cleaned = new string((name ?? "").Where(character => !char.IsControl(character)).ToArray()).Trim();
         var result = new StringBuilder(40);
@@ -161,7 +162,7 @@ public sealed class AccountStore
             if (result.Length + element.Length > 40) break;
             foreach (var rune in element.EnumerateRunes()) result.Append(rune.ToString());
         }
-        return result.Length == 0 ? "未命名账号" : result.ToString();
+        return result.Length == 0 ? null : result.ToString();
     }
     private static bool IsManagedId(string? id) => id is not null && Guid.TryParseExact(id, "N", out _);
     private static void ValidateId(string id) { if (id != "current" && !IsManagedId(id)) throw new ArgumentException("无效账号 ID"); }

@@ -19,7 +19,7 @@ public sealed class ImportCandidate
     {
         Key = key; Email = email; Source = source; this.authentication = authentication;
         UpdatedAt = updatedAt; HasAccessToken = hasAccessToken;
-        Name = AccountStore.CleanName(name ?? email ?? "ChatGPT");
+        Name = name ?? CodexIdentity.Label(email) ?? "ChatGPT";
     }
     internal void WriteTo(string profilePath)
     {
@@ -130,7 +130,7 @@ public static class CcSwitchImport
     {
         var identityToken = entry.Str("id_token");
         var refreshToken = entry.Str("refresh_token");
-        var claims = DecodeClaims(identityToken);
+        var claims = CodexIdentity.DecodeClaims(identityToken);
         if (string.IsNullOrWhiteSpace(refreshToken) || claims is null) return null;
         var workspace = entry.Str("chatgpt_account_id") ?? Workspace(claims.Value);
         if (string.IsNullOrWhiteSpace(workspace)) return null;
@@ -144,7 +144,7 @@ public static class CcSwitchImport
     {
         if (auth.ValueKind != JsonValueKind.Object || !auth.TryGetProperty("tokens", out var tokens)) return null;
         var identityToken = tokens.Str("id_token"); var refreshToken = tokens.Str("refresh_token");
-        var claims = DecodeClaims(identityToken);
+        var claims = CodexIdentity.DecodeClaims(identityToken);
         if (string.IsNullOrWhiteSpace(refreshToken) || claims is null) return null;
         var workspace = tokens.Str("account_id") ?? Workspace(claims.Value);
         if (string.IsNullOrWhiteSpace(workspace)) return null;
@@ -160,7 +160,8 @@ public static class CcSwitchImport
         var subject = claims.Str("sub");
         if (string.IsNullOrWhiteSpace(subject)) return null;
         var key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(subject + "\n" + workspace)));
-        return new(key, email ?? claims.Str("email"), source, auth, updated, access, name);
+        return new(key, email ?? claims.Str("email"), source, auth, updated, access,
+            AccountStore.TryCleanName(name) ?? CodexIdentity.UserName(claims));
     }
 
     public static List<AccountRecord> Synchronize(AccountStore store, IEnumerable<AccountRecord> existing, IEnumerable<ImportCandidate> candidates)
@@ -202,21 +203,6 @@ public static class CcSwitchImport
             tokens = new { id_token = identity, access_token = access, refresh_token = refresh, account_id = workspace },
             last_refresh = timestamp
         });
-
-    private static JsonElement? DecodeClaims(string? token)
-    {
-        if (token is null) return null;
-        var segments = token.Split('.');
-        if (segments.Length != 3 || segments[1].Length > 100_000) return null;
-        try
-        {
-            var payload = segments[1].Replace('-', '+').Replace('_', '/');
-            payload = payload.PadRight((payload.Length + 3) / 4 * 4, '=');
-            using var document = JsonDocument.Parse(Convert.FromBase64String(payload));
-            return document.RootElement.ValueKind == JsonValueKind.Object ? document.RootElement.Clone() : null;
-        }
-        catch (Exception error) when (error is FormatException or JsonException) { return null; }
-    }
 
     private static string? Workspace(JsonElement claims)
         => claims.TryGetProperty("https://api.openai.com/auth", out var auth) ? auth.Str("chatgpt_account_id") : null;

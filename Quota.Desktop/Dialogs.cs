@@ -106,7 +106,6 @@ public static class DialogLayout
 }
 public sealed class LoginDialog : Window
 {
-    private readonly TextBox input;
     private readonly TextBlock status;
     private readonly Button login;
     private readonly Button copyLink;
@@ -114,22 +113,21 @@ public sealed class LoginDialog : Window
     private readonly RadioButton? edgeChoice, manualChoice;
     private readonly Action<Uri>? openEdge;
     private readonly CancellationTokenSource cancel;
-    private readonly Func<Action<string>, CancellationToken, Action<Uri>?, Task<string?>> action;
+    private readonly Func<Action<string>, CancellationToken, Action<Uri>?, Task> action;
     private Uri? manualLink;
     private bool completed, working, closingRequested;
-    public string AccountName => input.Text.Trim();
-    public string? Email { get; private set; }
     internal Action<string> WriteClipboard { private get; set; } = Clipboard.SetText;
-    internal LoginDialog(Window owner, string name, bool relogin, CancellationToken lifetime,
-        Func<Action<string>, CancellationToken, Action<Uri>?, Task<string?>> action, Action<Uri>? openEdge = null)
+    internal LoginDialog(Window owner, string? reconnectName, CancellationToken lifetime,
+        Func<Action<string>, CancellationToken, Action<Uri>?, Task> action, Action<Uri>? openEdge = null)
     {
         this.action = action; this.openEdge = openEdge; cancel = CancellationTokenSource.CreateLinkedTokenSource(lifetime);
+        var relogin = reconnectName is not null;
         DialogLayout.Configure(this, owner, relogin ? L.T("重新登录") : L.T("添加账号"), 420);
         var root = new StackPanel { Margin = new Thickness(26, 10, 26, 26) }; DialogLayout.Frame(this, root);
         root.Children.Add(DialogLayout.Text(relogin ? L.T("重新连接账号") : L.T("连接一个新账号"), 23));
-        root.Children.Add(DialogLayout.Text(L.T("通过 Codex 官方页面登录。每个账号独立保存，登录完成后即可同时查看额度。"), 12, true));
-        root.Children.Add(DialogLayout.Text(L.T("账号名称"), 12));
-        input = new TextBox { Text = name, MaxLength = 40, Margin = new Thickness(0, 0, 0, 18) }; root.Children.Add(input);
+        root.Children.Add(DialogLayout.Text(relogin
+            ? L.F("请在 Codex 官方页面重新登录“{0}”。", "Sign in to “{0}” again on the official Codex page.", reconnectName!)
+            : L.T("登录后自动使用 Codex 用户名或邮箱。你可以在账号列表中改名。"), 12, true));
         if (!relogin)
         {
             var label = DialogLayout.Text("登录方式", 12);
@@ -148,7 +146,7 @@ public sealed class LoginDialog : Window
             root.Children.Add(browserChoices);
             foreach (RadioButton choice in browserChoices.Children) choice.Checked += (_, _) => UpdateBrowserChoice();
         }
-        status = DialogLayout.Text(L.T("浏览器中请选择你要添加的账号。"), 12, true); root.Children.Add(status);
+        status = DialogLayout.Text(relogin ? "" : L.T("浏览器中请选择你要添加的账号。"), 12, true); root.Children.Add(status);
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 8, 0, 0) };
         var back = new Button { Content = L.T("取消"), Margin = new Thickness(0, 0, 8, 0), IsCancel = true }; back.Click += (_, _) => Close();
         login = new Button { Content = L.T("在浏览器中登录"), IsDefault = true }; login.Click += LoginClick;
@@ -160,7 +158,7 @@ public sealed class LoginDialog : Window
             if (!completed) cancel.Cancel();
         };
         Closed += (_, _) => { cancel.Cancel(); cancel.Dispose(); };
-        Loaded += (_, _) => { input.Focus(); input.SelectAll(); };
+        Loaded += (_, _) => login.Focus();
     }
 
     private void UpdateBrowserChoice()
@@ -184,9 +182,8 @@ public sealed class LoginDialog : Window
     private async void LoginClick(object sender, RoutedEventArgs e)
     {
         if (working || cancel.IsCancellationRequested) return;
-        if (string.IsNullOrWhiteSpace(input.Text)) { status.Text = L.T("请先输入账号名称。"); input.Focus(); return; }
         var manual = manualChoice?.IsChecked == true;
-        working = true; login.IsEnabled = false; input.IsEnabled = false; status.Text = L.T("正在连接 Codex…");
+        working = true; login.IsEnabled = false; status.Text = L.T("正在连接 Codex…");
         if (browserChoices is not null) browserChoices.IsEnabled = false;
         try
         {
@@ -200,7 +197,7 @@ public sealed class LoginDialog : Window
                 copyLink.Focus();
                 status.Text = L.T("请复制链接并在无痕窗口中登录；此窗口会自动继续。");
             });
-            Email = await action(message => Dispatcher.Invoke(() => { if (!manual && !closingRequested) status.Text = L.T(message); }), cancel.Token, launch);
+            await action(message => Dispatcher.Invoke(() => { if (!manual && !closingRequested) status.Text = L.T(message); }), cancel.Token, launch);
             cancel.Token.ThrowIfCancellationRequested();
             working = false; completed = true; DialogResult = true;
         }
@@ -214,7 +211,7 @@ public sealed class LoginDialog : Window
             else if (!completed && !cancel.IsCancellationRequested)
             {
                 copyLink.Visibility = Visibility.Collapsed; login.Visibility = Visibility.Visible;
-                login.IsEnabled = true; input.IsEnabled = true;
+                login.IsEnabled = true;
                 if (browserChoices is not null) browserChoices.IsEnabled = true;
             }
         }

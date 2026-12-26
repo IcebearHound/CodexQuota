@@ -42,6 +42,17 @@ public sealed class CodexService(AccountStore store, Func<string, string?, Codex
     }
     public async Task<string?> LoginAsync(string cli, string profileId, Action<string> progress, CancellationToken ct,
         Action<Uri>? launchBrowser = null)
+        => (await LoginCoreAsync(cli, profileId, progress, ct, launchBrowser)).Str("email");
+
+    public async Task LoginAccountAsync(string cli, AccountRecord pending, Action<string> progress, CancellationToken ct,
+        Action<Uri>? launchBrowser = null)
+    {
+        var data = await LoginCoreAsync(cli, pending.Id, progress, ct, launchBrowser);
+        (pending.Name, pending.Email) = CodexIdentity.LoginDetails(data, store.ProfilePath(pending.Id));
+    }
+
+    private async Task<JsonElement> LoginCoreAsync(string cli, string profileId, Action<string> progress, CancellationToken ct,
+        Action<Uri>? launchBrowser)
     {
         var path = store.ProfilePath(profileId);
         await using var client = CreateClient(cli, path);
@@ -77,7 +88,7 @@ public sealed class CodexService(AccountStore store, Func<string, string?, Codex
             if (loginId is not null && result.Str("loginId") != loginId) throw new CodexException("登录会话不匹配，请重新尝试。");
             var account = await client.RequestAsync("account/read", new { refreshToken = false }, ct);
             if (account.ValueKind != JsonValueKind.Object || !account.TryGetProperty("account", out var data) || data.Str("type") != "chatgpt") throw new CodexException("未能验证登录账号，请重试。");
-            return data.Str("email");
+            return data;
         }
         catch
         {
