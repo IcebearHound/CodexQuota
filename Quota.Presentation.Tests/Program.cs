@@ -10,6 +10,7 @@ if (args is ["--setup-ui", var setupEngine, ""])
 
 if (args.FirstOrDefault() == "--external-parent") { ExternalHostSmoke.RunParent(); return; }
 if (args.FirstOrDefault() == "--taskbar-lifecycle") { Environment.ExitCode = TaskbarLifecycleSmoke.Run(args); return; }
+if (args is ["--startup-strip", var desktop, var fakeCli, ..]) { await TaskbarLifecycleSmoke.CheckStartup(desktop, fakeCli, args.Contains("--background")); return; }
 if (args.FirstOrDefault() == "--guide-smoke") { Environment.ExitCode = GuideSmoke.Run(args); return; }
 if (args is ["--startup-registration"]) { StartupRegistrationSmoke.Run(); return; }
 

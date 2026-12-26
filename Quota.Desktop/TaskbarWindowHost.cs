@@ -100,6 +100,9 @@ internal sealed class TaskbarWindowHost : IDisposable
     }
 
     public bool Dock(Window window, bool detailed, string position, bool includeMetrics, bool includeApi, bool includeBudget, bool includeQuotaPair)
+        => DockHandle(new WindowInteropHelper(window).Handle, window, detailed, position, includeMetrics, includeApi, includeBudget, includeQuotaPair);
+
+    internal bool DockHandle(nint widget, Window? window, bool detailed, string position, bool includeMetrics, bool includeApi, bool includeBudget, bool includeQuotaPair)
     {
         IsDocked = false;
         LayoutReady = false;
@@ -112,7 +115,6 @@ internal sealed class TaskbarWindowHost : IDisposable
             taskbar = shell;
             InvalidateLayout();
         }
-        var widget = new WindowInteropHelper(window).Handle;
         if (shell == 0 || widget == 0 || !IsWindow(widget)) { Hide(); return false; }
         if (!GetWindowRect(shell, out var nativeBounds) || !GetClientRect(shell, out var client)) { Hide(); return false; }
         if (client.Right <= 0 || client.Bottom <= 0 || client.Bottom > client.Right) { Hide(); return false; }
@@ -120,7 +122,7 @@ internal sealed class TaskbarWindowHost : IDisposable
         {
             // Explorer supplies geometry only. A cross-process owner or parent
             // implicitly joins the input queues, so either UI thread can stall the other.
-            if (!window.ShowInTaskbar)
+            if (window?.ShowInTaskbar != true)
             {
                 var extended = GetWindowLongPtr(widget, GwlExStyle).ToInt64();
                 var previous = SetWindowLongPtr(widget, GwlExStyle, (nint)(extended | WsExNoActivate));
@@ -151,8 +153,11 @@ internal sealed class TaskbarWindowHost : IDisposable
             detailed ? weatherWidth : 44, detailed, includeMetrics, position, includeApi, includeBudget, includeQuotaPair);
         if (placement is null) { Hide(); return false; }
         var target = placement.Value;
-        if (Math.Abs(window.Width - target.Width / scale) > 0.1) window.Width = target.Width / scale;
-        if (Math.Abs(window.Height - target.Height / scale) > 0.1) window.Height = target.Height / scale;
+        if (window is not null)
+        {
+            if (Math.Abs(window.Width - target.Width / scale) > 0.1) window.Width = target.Width / scale;
+            if (Math.Abs(window.Height - target.Height / scale) > 0.1) window.Height = target.Height / scale;
+        }
         GetWindowRect(handle, out var current);
         var moved = current.Left != target.Left || current.Top != target.Top;
         var resized = current.Right - current.Left != target.Width || current.Bottom - current.Top != target.Height;

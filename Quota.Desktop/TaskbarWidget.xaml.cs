@@ -198,6 +198,8 @@ public partial class TaskbarWidget : Window
         }
         visibilityCheck.IsEnabled = host.IsDocked || host.Suppressed;
         UpdateStatus();
+        if ((host.LayoutReady || host.Suppressed) && Application.Current is App app && app.EarlyStrip is { } early)
+            early.TransferTo(this);
     }
     private void AccountsChanged(object? sender, NotifyCollectionChangedEventArgs args)
     {

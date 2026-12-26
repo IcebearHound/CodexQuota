@@ -8,12 +8,10 @@ namespace Quota.Desktop;
 public partial class App : System.Windows.Application
 {
     public App() { WindowSurface.Register(); SmoothScroll.Register(); }
-    private Mutex? instance;
-    private EventWaitHandle? wake;
+    internal StartupStrip? EarlyStrip { get; init; }
+    internal DesktopInstance? Instance { get; set; }
     private RegisteredWaitHandle? wakeRegistration;
-    private EventWaitHandle? refresh;
     private RegisteredWaitHandle? refreshRegistration;
-    private NotificationWake? notificationWake;
     private RegisteredWaitHandle? notificationWakeRegistration;
     private DispatcherTimer? desktopRecovery;
     private bool shuttingDown;
@@ -31,7 +29,7 @@ public partial class App : System.Windows.Application
     private void ReceiveNotification()
     {
         if (shuttingDown || Dispatcher.HasShutdownStarted) return;
-        if (notificationWake?.Take() is not { } id) return;
+        if (Instance?.Notifications.Take() is not { } id) return;
         pendingNotification = id;
         ShowPendingNotifications();
     }
@@ -127,38 +125,26 @@ public partial class App : System.Windows.Application
         CodexAppIdentity.Apply();
         var demo = Array.IndexOf(args, "--demo") >= 0;
         var background = notificationActivation || Array.IndexOf(args, "--background") >= 0;
-        var instanceName = demo ? "Local\\CodexQuotaWidget.Demo.v2" : "Local\\CodexQuotaWidget.v2";
-        var profileSuffix = "";
-        var dataIndex = Array.IndexOf(args, "--data-dir");
-        var dataDirectory = demo ? System.IO.Path.Combine(System.IO.Path.GetTempPath(), "CodexQuotaDemo") : AccountStore.DefaultDirectory;
-        if (dataIndex >= 0 && args.Length > dataIndex + 1)
-        {
-            dataDirectory = System.IO.Path.GetFullPath(args[dataIndex + 1]);
-            var directory = dataDirectory.TrimEnd(System.IO.Path.DirectorySeparatorChar).ToUpperInvariant();
-            profileSuffix = "." + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(directory)))[..16];
-            instanceName += profileSuffix;
-        }
+        var profileInfo = Instance?.Profile ?? DesktopProfile.From(args, demo);
+        var (dataDirectory, profileSuffix, _) = profileInfo;
         if (notificationActivation)
         {
             if (!QuotaToast.TryReadId(notificationUri, profileSuffix, out var id)) { Shutdown(); return; }
             pendingNotification = id;
         }
-        notificationWake = new(instanceName + ".Notifications");
-        instance = new Mutex(true, instanceName, out var created);
-        wake = new EventWaitHandle(false, EventResetMode.AutoReset, instanceName + ".Wake");
-        refresh = new EventWaitHandle(false, EventResetMode.AutoReset, instanceName + ".Refresh");
-        if (!created)
+        var instance = Instance ??= new DesktopInstance(profileInfo);
+        if (!instance.IsOwner)
         {
-            if (pendingNotification is { } id) notificationWake.Send(id);
-            else if (background) refresh.Set();
-            else wake.Set();
+            if (pendingNotification is { } id) instance.Notifications.Send(id);
+            else if (background) instance.Refresh.Set();
+            else instance.Wake.Set();
             Shutdown();
             return;
         }
         if (!demo) QuotaNotifications = new(dataDirectory, profileSuffix);
-        wakeRegistration = ThreadPool.RegisterWaitForSingleObject(wake, (_, _) => Dispatcher.BeginInvoke(WakeWindow), null, Timeout.Infinite, false);
-        notificationWakeRegistration = ThreadPool.RegisterWaitForSingleObject(notificationWake.Signal, (_, _) => Dispatcher.BeginInvoke(ReceiveNotification), null, Timeout.Infinite, false);
-        refreshRegistration = ThreadPool.RegisterWaitForSingleObject(refresh, (_, _) => Dispatcher.BeginInvoke(async () => { if (MainWindow is MainWindow { IsLoaded: true } window) await window.RefreshFromWidgetAsync(); }), null, Timeout.Infinite, false);
+        wakeRegistration = ThreadPool.RegisterWaitForSingleObject(instance.Wake, (_, _) => Dispatcher.BeginInvoke(WakeWindow), null, Timeout.Infinite, false);
+        notificationWakeRegistration = ThreadPool.RegisterWaitForSingleObject(instance.Notifications.Signal, (_, _) => Dispatcher.BeginInvoke(ReceiveNotification), null, Timeout.Infinite, false);
+        refreshRegistration = ThreadPool.RegisterWaitForSingleObject(instance.Refresh, (_, _) => Dispatcher.BeginInvoke(async () => { if (MainWindow is MainWindow { IsLoaded: true } window) await window.RefreshFromWidgetAsync(); }), null, Timeout.Infinite, false);
         DispatcherUnhandledException += (_, args) =>
         {
             args.Handled = true;
@@ -214,5 +200,12 @@ public partial class App : System.Windows.Application
         window.Show();
     }
     protected override void OnSessionEnding(SessionEndingCancelEventArgs e) { base.OnSessionEnding(e); shuttingDown = !e.Cancel; if (shuttingDown) desktopRecovery?.Stop(); }
-    protected override void OnExit(ExitEventArgs e) { shuttingDown = true; updateStopRegistration?.Unregister(null); updateStop?.Dispose(); desktopRecovery?.Stop(); refreshRegistration?.Unregister(null); refresh?.Dispose(); wakeRegistration?.Unregister(null); wake?.Dispose(); notificationWakeRegistration?.Unregister(null); notificationWake?.Dispose(); instance?.Dispose(); base.OnExit(e); }
+    protected override void OnExit(ExitEventArgs e)
+    {
+        shuttingDown = true;
+        updateStopRegistration?.Unregister(null); updateStop?.Dispose(); desktopRecovery?.Stop();
+        refreshRegistration?.Unregister(null); wakeRegistration?.Unregister(null); notificationWakeRegistration?.Unregister(null);
+        EarlyStrip?.Dispose(); Instance?.Dispose();
+        base.OnExit(e);
+    }
 }

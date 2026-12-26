@@ -88,6 +88,7 @@ public partial class MainWindow
     private void UpdateTaskbarWidget()
     {
         if (exiting) return;
+        if (!settings.TaskbarWidgetEnabled && Application.Current is App app) app.EarlyStrip?.Dispose();
         if (!settings.TaskbarWidgetEnabled) { taskbarWidget?.Close(); taskbarHiddenSince = null; taskbarFailureShown = false; return; }
         if (taskbarWidget is { NativeWindowAlive: false } stale)
         {

@@ -50,6 +50,7 @@ public partial class MainWindow : Window
         useInstalledWeatherDefault = !demo && dataIndex < 0 && Array.IndexOf(arguments, "--update-health") < 0;
         var root = dataIndex >= 0 && arguments.Length > dataIndex + 1 ? arguments[dataIndex + 1] : demo ? Path.Combine(Path.GetTempPath(), "CodexQuotaDemo") : AccountStore.DefaultDirectory;
         store = new(root); settings = store.LoadSettings(); service = new(store, proxy: settings.ReadCodexProxy);
+        var first = BeginStartupRead();
         // Populate dynamic resources before XAML attaches hundreds of resource consumers.
         L.Apply(settings.Language);
         ThemeService.ApplyAppearance(settings.Theme, ActivePalette, settings.Material);
@@ -107,7 +108,7 @@ public partial class MainWindow : Window
             if (startupRefresh is not null) return;
             WindowPlacementGuard.EnsureVisible(this); ApplySettings();
             if (demo) LoadDemo();
-            startupRefresh = StartServicesAsync(background);
+            startupRefresh = StartServicesAsync(background, first);
             await startupRefresh;
         };
         Microsoft.Win32.SystemEvents.DisplaySettingsChanged += DisplaySettingsChanged;
@@ -208,7 +209,10 @@ public partial class MainWindow : Window
         return path;
     }
     private Task RefreshAllAsync() => Task.WhenAll(RefreshApiAccountsAsync(), RefreshQuotasAsync(unsyncedOnly: false));
-    private async Task RefreshQuotasAsync(bool unsyncedOnly, bool frenzyOnly = false)
+    private Task RefreshQuotasAsync(bool unsyncedOnly, bool frenzyOnly = false)
+        => RefreshBatchAsync(unsyncedOnly, frenzyOnly, null);
+
+    private async Task RefreshBatchAsync(bool unsyncedOnly, bool frenzyOnly, StartupRead? first)
     {
         if (demo || refreshing || switching || exiting || appUpdateState.Phase == "installing") return;
         if (!unsyncedOnly && !frenzyOnly) nextRefresh = DateTimeOffset.UtcNow.AddMinutes(settings.RefreshMinutes);
@@ -222,7 +226,7 @@ public partial class MainWindow : Window
         refreshing = true; UpdateRefreshStatus();
         try
         {
-            cli = await Task.Run(() => CliLocator.Find(preferred));
+            cli = await (first?.Cli ?? Task.Run(() => CliLocator.Find(preferred)));
             if (exiting || switching || appUpdateState.Phase == "installing" || settings.CodexPath != preferred) return;
             targets = targets.Where(account => accounts.Contains(account) && !account.IsRefreshing).ToArray();
             ReportCli(cli);
@@ -231,7 +235,7 @@ public partial class MainWindow : Window
                 foreach (var account in targets) account.SetError("未找到 Codex，请在设置中选择 codex.exe。");
                 return;
             }
-            await Task.WhenAll(targets.Select(account => RefreshAccountAsync(cli, account)));
+            await Task.WhenAll(targets.Select(account => RefreshAccountTrackedAsync(cli, account, account.Record.IsCurrent ? first?.Quota : null)));
         }
         finally
         {
@@ -249,11 +253,11 @@ public partial class MainWindow : Window
         await RefreshAccountTrackedAsync(cli, account);
         if (!refreshing && ReferenceEquals(watch, frenzy)) await TryAutomaticSwitchAsync(cli);
     }
-    private async Task RefreshAccountTrackedAsync(string cli, AccountViewModel account)
+    private async Task RefreshAccountTrackedAsync(string cli, AccountViewModel account, Task<UsageSnapshot>? started = null)
     {
         if (lifetime.IsCancellationRequested) return;
         if (accountRefreshes.TryGetValue(account, out var pending) && !pending.IsCompleted) { await pending; return; }
-        var operation = RefreshAccountCoreAsync(cli, account);
+        var operation = RefreshAccountCoreAsync(cli, account, started);
         accountRefreshes[account] = operation;
         try { await operation; }
         finally
@@ -261,7 +265,7 @@ public partial class MainWindow : Window
             if (accountRefreshes.TryGetValue(account, out var tracked) && ReferenceEquals(operation, tracked)) accountRefreshes.Remove(account);
         }
     }
-    private async Task RefreshAccountCoreAsync(string cli, AccountViewModel account)
+    private async Task RefreshAccountCoreAsync(string cli, AccountViewModel account, Task<UsageSnapshot>? started)
     {
         if (account.IsRefreshing || lifetime.IsCancellationRequested) return;
         account.IsRefreshing = true; UpdateSummary();
@@ -269,7 +273,7 @@ public partial class MainWindow : Window
         {
             await concurrency.WaitAsync(lifetime.Token);
             UsageSnapshot snapshot;
-            try { snapshot = await service.RefreshAsync(cli, account.Record, lifetime.Token); }
+            try { snapshot = await (started ?? service.RefreshAsync(cli, account.Record, lifetime.Token)); }
             finally { concurrency.Release(); }
             if (lifetime.IsCancellationRequested || !accounts.Contains(account)) return;
             var attempt = quotaRecovery.Observe(snapshot, settings.AutoStartWeeklyCycle, settings.AutoRefreshScheduledReset, CanRunQuotaPrompt(account));

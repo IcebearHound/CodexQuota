@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
@@ -14,6 +15,78 @@ using Forms = System.Windows.Forms;
 
 internal static class TaskbarLifecycleSmoke
 {
+    // Run the packaged entry point, not an already-warm test Application. Requires
+    // an unobscured Explorer taskbar with room for the strip.
+    public static async Task CheckStartup(string desktop, string fakeCli, bool background)
+    {
+        if (!File.Exists(desktop) || !File.Exists(fakeCli)) throw new ArgumentException("Supply the desktop and fake CLI executables.");
+        var root = Directory.CreateTempSubdirectory("Quota-first-frame-");
+        var home = root.CreateSubdirectory("current");
+        var store = new Quota.Core.AccountStore(root.FullName);
+        store.SaveSettings(new() { CodexPath = Path.GetFullPath(fakeCli), CloseToTray = false,
+            AutoCheckUpdates = false, TaskbarPlacement = "right", GuideVersion = background ? 1 : 0 });
+        SwitchingSmoke.WriteAuthentication(home.FullName, "old-current");
+        void Mark(string key, string value = "") => File.WriteAllText(Path.Combine(home.FullName, ".quota-test-" + key), value);
+        Mark("scenario", "switch-race"); Mark("hold"); Mark("used-percent", "27");
+        var start = new ProcessStartInfo(Path.GetFullPath(desktop)) { UseShellExecute = false };
+        start.Environment["CODEX_HOME"] = home.FullName;
+        start.Environment["DOTNET_BUNDLE_EXTRACT_BASE_DIR"] = Path.Combine(root.FullName, "bundle");
+        start.ArgumentList.Add("--data-dir"); start.ArgumentList.Add(root.FullName);
+        if (background) start.ArgumentList.Add("--background");
+        var watch = Stopwatch.StartNew();
+        using var process = Process.Start(start)!;
+        nint Find(string title)
+        {
+            nint found = 0;
+            EnumWindows((handle, _) =>
+            {
+                GetWindowThreadProcessId(handle, out var pid);
+                if (pid != process.Id || !IsWindowVisible(handle)) return true;
+                var name = new StringBuilder(100);
+                GetWindowText(handle, name, name.Capacity);
+                if (name.ToString() != title || !GetWindowRect(handle, out var area)) return true;
+                if (WindowFromPoint(new((area.Left + area.Right) / 2, (area.Top + area.Bottom) / 2)) != handle) return true;
+                found = handle;
+                return false;
+            }, 0);
+            return found;
+        }
+        try
+        {
+            nint strip;
+            while ((strip = Find("Codex Quota Start")) == 0)
+            {
+                if (process.HasExited || watch.ElapsedMilliseconds > 5000) throw new InvalidOperationException("No clickable startup strip.");
+                await Task.Delay(7);
+            }
+            var elapsed = watch.ElapsedMilliseconds;
+            Console.WriteLine($"MEASURE process launch to clickable strip: {elapsed} ms");
+            PostMessage(strip, 0x0201, 1, 0xA000A);
+            PostMessage(strip, 0x0202, 0, 0xA000A);
+            await WaitFor(() => !IsWindowVisible(strip) && Find("Codex Quota Taskbar") != 0 &&
+                Find("Codex Quota Accounts") != 0 && File.Exists(Path.Combine(home.FullName, ".quota-test-reading")),
+                "The early click must open the full flyout while the quota request is still held.");
+            Mark("release");
+            await WaitFor(() => store.LoadCache("current")?.Buckets.FirstOrDefault()?.Windows.FirstOrDefault()?.Remaining == 73,
+                "The verified reading was not published.");
+            if (elapsed >= 1000) throw new InvalidOperationException("Startup exceeded the one-second budget.");
+            Console.WriteLine("PASS cold launch, early click, flyout handoff and verified quota");
+        }
+        finally
+        {
+            if (!process.HasExited) { process.Kill(entireProcessTree: true); process.WaitForExit(); }
+            root.Delete(recursive: true);
+        }
+    }
+
+    private delegate bool Enumerate(nint handle, nint data);
+    [DllImport("user32.dll")] private static extern bool EnumWindows(Enumerate callback, nint data);
+    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(nint handle, out int pid);
+    [DllImport("user32.dll")] private static extern bool IsWindowVisible(nint handle);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetWindowText(nint handle, StringBuilder name, int size);
+    [DllImport("user32.dll")] private static extern bool GetWindowRect(nint handle, out MonitorGeometry.Rect area);
+    [DllImport("user32.dll")] private static extern bool PostMessage(nint handle, int message, nint w, nint l);
+
     public static async Task CheckRecovery(MainWindow main, string[] args)
     {
         var screen = Forms.Screen.PrimaryScreen ?? throw new InvalidOperationException("No primary display available.");

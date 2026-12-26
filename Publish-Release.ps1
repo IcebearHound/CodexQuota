@@ -16,7 +16,8 @@ if ($InstallerCompiler) {
 }
 if (Test-Path -LiteralPath $payload) { throw 'Use a fresh output directory; existing releases are never overwritten.' }
 New-Item -ItemType Directory -Force -Path $payload | Out-Null
-& $Dotnet publish $project -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:PublishReferencesDocumentationFiles=false -p:DebugType=None -p:DebugSymbols=false -p:IncludeSourceRevisionInInformationalVersion=false -o $payload
+# Compress the ZIP and installer, not the assemblies mapped on every launch.
+& $Dotnet publish $project -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=false -p:IncludeNativeLibrariesForSelfExtract=true -p:PublishReferencesDocumentationFiles=false -p:DebugType=None -p:DebugSymbols=false -p:IncludeSourceRevisionInInformationalVersion=false -o $payload
 if ($LASTEXITCODE) { throw 'Desktop publish failed' }
 $deps = Get-Content -LiteralPath (Join-Path $PSScriptRoot "Quota.Desktop/bin/Release/$framework/win-x64/CodexQuota.deps.json") -Raw | ConvertFrom-Json
 $runtimeVersion = (($deps.libraries.PSObject.Properties.Name | Where-Object { $_ -like 'runtimepack.Microsoft.NETCore.App.Runtime.win-x64/*' }) -split '/')[-1]

@@ -3,6 +3,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Threading;
+using Quota.Core;
 
 namespace Quota.Desktop;
 
@@ -10,8 +11,29 @@ public partial class MainWindow
 {
     private Task startupRegistration = Task.CompletedTask;
 
-    private async Task StartServicesAsync(bool background)
+    private sealed record StartupRead(Task<string?> Cli, Task<UsageSnapshot> Quota);
+
+    private StartupRead? BeginStartupRead()
     {
+        // Keep the original launch order when a tunnel needs to start first.
+        if (demo || !settings.TaskbarWidgetEnabled || Application.Current is not App { EarlyStrip: { Active: true } strip }
+            || settings.LaunchCodexWithTun || settings.WebSocketTunnelAutoStart && settings.WebSocketTunnelExecutable is not null) return null;
+        var preferred = settings.CodexPath;
+        var cli = Task.Run(() => CliLocator.Find(preferred));
+        async Task<UsageSnapshot> Read()
+        {
+            var path = await cli.ConfigureAwait(false);
+            if (path is null) throw new OperationCanceledException(); // The batch reports the missing CLI.
+            var snapshot = await service.RefreshAsync(path, new() { Id = "current" }, lifetime.Token).ConfigureAwait(false);
+            strip.ShowQuota(snapshot);
+            return snapshot;
+        }
+        return new(cli, Read());
+    }
+
+    private async Task StartServicesAsync(bool background, StartupRead? first)
+    {
+        var batch = first is null ? null : RefreshBatchAsync(false, false, first);
         startupRegistration = RefreshStartupRegistrationAsync();
         // Let WPF paint the cached panel and process Explorer's layout callback first.
         // ContentRendered alone isn't a startup signal: tray launches hide the main window.
@@ -33,7 +55,7 @@ public partial class MainWindow
         if (store.RecoveryNotice is { } notice) ShowNotice(notice);
         StartMonitoringQuotaConnection();
         _ = RefreshApiAccountsAsync();
-        await RefreshQuotasAsync(unsyncedOnly: false);
+        await (batch ?? RefreshQuotasAsync(unsyncedOnly: false));
     }
 
     private async Task RefreshStartupRegistrationAsync()

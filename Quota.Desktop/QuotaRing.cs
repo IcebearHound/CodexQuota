@@ -22,10 +22,15 @@ public sealed class QuotaRing : FrameworkElement
         var radius = Math.Max(0, Math.Min(ActualWidth, ActualHeight) / 2 - (explicitStroke ? StrokeThickness / 2 + 1 : 6));
         var center = new Point(ActualWidth / 2, ActualHeight / 2);
         var thickness = explicitStroke ? StrokeThickness : Math.Max(5, radius * 0.095);
-        drawing.DrawEllipse(null, new Pen(Track, thickness), center, radius, radius);
-        var value = double.IsFinite(Value) ? Math.Clamp(Value, 0, 100) : 0;
+        Draw(drawing, center, radius, thickness, Track, Foreground, Value);
+    }
+
+    internal static void Draw(DrawingContext drawing, Point center, double radius, double thickness, Brush track, Brush foreground, double percent)
+    {
+        drawing.DrawEllipse(null, new Pen(track, thickness), center, radius, radius);
+        var value = double.IsFinite(percent) ? Math.Clamp(percent, 0, 100) : 0;
         if (value <= 0 || radius <= 0) return;
-        if (value >= 100) { drawing.DrawEllipse(null, new Pen(Foreground, thickness), center, radius, radius); return; }
+        if (value >= 100) { drawing.DrawEllipse(null, new Pen(foreground, thickness), center, radius, radius); return; }
         var angle = value / 100 * Math.PI * 2;
         var start = new Point(center.X, center.Y - radius);
         var end = new Point(center.X + radius * Math.Sin(angle), center.Y - radius * Math.Cos(angle));
@@ -35,7 +40,7 @@ public sealed class QuotaRing : FrameworkElement
             context.BeginFigure(start, false, false);
             context.ArcTo(end, new Size(radius, radius), 0, value > 50, SweepDirection.Clockwise, true, false);
         }
-        var pen = new Pen(Foreground, thickness) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
+        var pen = new Pen(foreground, thickness) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
         drawing.DrawGeometry(null, pen, geometry);
     }
 }
