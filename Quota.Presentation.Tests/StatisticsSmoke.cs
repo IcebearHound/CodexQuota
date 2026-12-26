@@ -128,11 +128,20 @@ internal static class StatisticsSmoke
             && revised.Pace.StartsWith('≈') && revised.Remaining == "23%" && revised.Countdown.StartsWith("全局 ≈")
             && revised.Countdown.Contains("自然") && revised.CardLabel == "重置卡 ×2" && revised.Hint.Contains("到期")
             && revised.Comparisons.All(w => w.TimeText.StartsWith('≈')), "a live announcement updates the main and open detail views together");
+        current.ResetCredits.Add(new() { Id = "expiring", ExpiryKnown = true, ExpiresAt = now.AddHours(1).ToUnixTimeSeconds() });
+        main.ResetStatus.Update(new("forecast", PromotionalResetKind.Global, now, now.AddMinutes(110), null), now);
+        await Settle(host);
+        var withCards = (QuotaBudgetView)main.BudgetSummary.Content;
+        Check(withCards is { IncludesCards: true, Remaining: "23%", PaceValue: > 175 and < 180 }
+            && withCards.CardBalance.Contains("1 张临期卡") && withCards.Balance.Contains("≈56%")
+            && withCards.Guidance.Contains("≈178%") && withCards.Guidance.Contains("≈153%")
+            && ReferenceEquals(window.BudgetPanel.DataContext, withCards), "only the card before the forecast affects cumulative pace and balance");
         if (output != null)
         {
             ProductScreenshotSmoke.Capture(main, output, "budget-resets.png");
             ProductScreenshotSmoke.Capture(window.BudgetPanel, output, "budget-resets-detail.png");
         }
+        Check(main.CompactPanel.ScrollableHeight == 0, "the projected balance and four accounts fit together");
         current.ResetCreditAvailableCount = null;
         current.ResetCredits.Clear();
         main.ResetStatus.Update(null);

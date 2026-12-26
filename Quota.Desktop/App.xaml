@@ -101,6 +101,10 @@
        <local:QuotaMeter Height="12" Margin="6,0" IsPace="True" Value="{Binding PaceValue}" Foreground="{Binding Color}"
                          Background="{DynamicResource Track}" BorderBrush="{DynamicResource Muted}" Focusable="False"/>
       </DockPanel>
+      <DockPanel Margin="0,2,0,0" Visibility="{Binding IncludesCards,Converter={StaticResource Visible}}">
+       <TextBlock Text="{Binding ActualBalance}" Style="{StaticResource PanelCaption}" Margin="0,0,6,0"/>
+       <TextBlock Text="{Binding CardBalance}" FontSize="11" Foreground="{DynamicResource Accent}" TextAlignment="Right" TextWrapping="Wrap"/>
+      </DockPanel>
      </StackPanel>
     </DataTemplate>
    </Setter.Value></Setter>

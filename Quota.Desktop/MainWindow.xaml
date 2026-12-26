@@ -97,11 +97,16 @@
      <ItemsControl x:Name="AccountList" HorizontalAlignment="Stretch" VerticalAlignment="Top" ItemTemplate="{StaticResource CompactAccount}">
       <ItemsControl.ItemsPanel>
        <ItemsPanelTemplate>
-        <WrapPanel ItemHeight="{x:Static core:CompactLayout.Cell}">
+        <WrapPanel>
          <WrapPanel.Style>
           <Style TargetType="WrapPanel">
            <Setter Property="ItemWidth" Value="{x:Static core:CompactLayout.Cell}"/>
+           <Setter Property="ItemHeight" Value="{x:Static core:CompactLayout.Cell}"/>
            <Style.Triggers>
+            <!-- Share the height of the optional card projection across the two default rows. -->
+            <DataTrigger Binding="{Binding Content.IncludesCards,ElementName=BudgetSummary}" Value="True">
+             <Setter Property="ItemHeight" Value="156"/>
+            </DataTrigger>
             <DataTrigger Binding="{Binding Items.Count,RelativeSource={RelativeSource AncestorType=ItemsControl}}" Value="1">
              <Setter Property="ItemWidth" Value="{x:Static core:CompactLayout.DefaultGridWidth}"/>
             </DataTrigger>

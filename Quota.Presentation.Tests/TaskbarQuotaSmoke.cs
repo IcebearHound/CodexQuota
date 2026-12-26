@@ -126,6 +126,10 @@ internal static class TaskbarQuotaSmoke
                 "a narrow strip keeps the 5-hour value and its own countdown, not the lower weekly or additional quota");
             host.GetType().GetProperty("ShowsQuotaPair")!.SetValue(host, true);
             host.GetType().GetProperty("ShowsBudget")!.SetValue(host, true);
+            main.BudgetSummary.Content = QuotaBudgetView.Create(groups, now, 5, reset.Current);
+            await Settle(strip);
+            Check(strip.StripPaceGauge.Value is >= 160 and < 161, "without an expiring card the gauge tracks the unsaturated pace");
+            plus.ResetCredits = [new() { Id = "expiring", ExpiryKnown = true, ExpiresAt = now.AddMinutes(30).ToUnixTimeSeconds() }];
             var overall = QuotaBudgetView.Create(groups, now, 5, reset.Current);
             main.BudgetSummary.Content = overall;
             var notice = main.Inbox.Record("Fixture", "Unread quota warning", NotificationCategory.Quota, NotificationTone.Warning);
@@ -140,13 +144,14 @@ internal static class TaskbarQuotaSmoke
                 body.Background = new SolidColorBrush(Color.FromRgb(24, 31, 43));
                 await Settle(flyout);
                 body.Measure(new Size(width, 48)); body.Arrange(new Rect(0, 0, width, 48)); body.UpdateLayout();
-                Check(strip.StripPaceGauge.Maximum == 200 && strip.StripPaceGauge.Value == overall.PaceValue &&
+                Check(strip.StripPaceGauge.Maximum == 200 && overall.PaceValue is > 382 and < 383 && strip.StripPaceGauge.Value == 200 &&
                     strip.StripPaceValue.Text == overall.Pace && !Descendants<TextBlock>(strip.StripBudget).Any(t => t.Text.Contains(overall.PriorityName)),
                     "the compact gauge uses the overall pace, separate from both current-account cycles");
                 CheckVerticalFill(strip.StripPaceGauge);
                 CheckVerticalFill(Descendants<ProgressBar>(flyout.FlyoutBudget).Single());
                 var labels = Descendants<TextBlock>(flyout.FlyoutBudget).Where(t => t.IsVisible).Select(t => t.Text).ToArray();
-                Check(labels.Contains(overall.CardLabel) && labels.Contains(overall.Countdown) && overall.Pace.StartsWith('≈')
+                Check(labels.Contains(overall.CardLabel) && labels.Contains(overall.Countdown) && labels.Contains(overall.ActualBalance)
+                    && labels.Contains(overall.CompactCardBalance) && overall.IncludesCards && overall.Pace.StartsWith('≈')
                     && strip.StripBudget.ToolTip as string == overall.StripHint, "flyout and strip share the forecast and manual card count");
                 var card = Descendants<Border>(flyout).Single(b => b.Name == "FlyoutAccountCard" && ReferenceEquals(b.DataContext, loginGroup));
                 var cardPair = Descendants<StackPanel>(card).Single(p => p.Name == (bar ? "FlyoutPairBars" : "FlyoutPairRings"));

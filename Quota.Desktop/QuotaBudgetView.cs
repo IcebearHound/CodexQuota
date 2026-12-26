@@ -40,26 +40,36 @@ internal sealed class QuotaBudgetView(QuotaBudget budget, DateTimeOffset now, Pr
         > 0 and < 1 => "<1%", > 0 when estimated => $"≈{value:0}%", _ => $"{value:0}%"
     };
     private static string Window(int minutes) => minutes == 300 ? L.F("5 小时", "5-hour") : L.F("周", "weekly");
-    public string Balance => L.F("实际剩余 {0}", "{0} left", Remaining) + (Coverage.Length == 0 ? "" : " · " + Coverage);
-    public string PaceCaption => HasPace ? L.F("总额度节奏 {0}", "Quota pace {0}", Pace) : L.F("总额度", "Total quota");
-    public string MeterCaption => HasPace && notice?.Kind == PromotionalResetKind.Global ? $"{PaceLabel} {Pace}" : PaceCaption;
+    public bool IncludesCards => budget.ExpiringCards > 0;
+    public string ActualBalance => L.F("实际剩余 {0}", "{0} left", Remaining);
+    public string CardBalance => FormatCardBalance("含 {0} 张临期卡累计可用 {1}");
+    public string CompactCardBalance => FormatCardBalance("含{0}张临期卡累计 {1}");
+    private string FormatCardBalance(string format) => IncludesCards
+        ? L.F(format, budget.ExpiringCards == 1 ? "Total with {0} expiring card: {1}" : "Total with {0} expiring cards: {1}",
+            budget.ExpiringCards, Percent(budget.Available, true)) : "";
+    public string Balance => ActualBalance + (IncludesCards ? " · " + CardBalance : "") + (Coverage.Length == 0 ? "" : " · " + Coverage);
+    public string PaceCaption => IncludesCards ? L.F("含卡节奏 {0}", "Pace with cards {0}", Pace)
+        : HasPace ? L.F("总额度节奏 {0}", "Quota pace {0}", Pace) : L.F("总额度", "Total quota");
+    public string MeterCaption => HasPace && notice?.Kind == PromotionalResetKind.Global
+        ? L.F(IncludesCards ? "含卡节奏 {0}" : "总节奏 {0}", "Pace {0}", Pace) : PaceCaption;
     public string Hint => HasPace
         ? Priority + Environment.NewLine + Balance + ResetDetails + Environment.NewLine +
           L.F("中线为均速 100%。点击查看账号额度。", "The center marks an even pace (100%). Click for account quotas.")
         : L.F("暂无有效读数，请刷新额度。", "No live readings. Refresh quota to try again.");
-    public string AccessibleName => L.F("查看账号额度：{0}，{1}，{2}，{3}", "View account quotas: {0}, {1}, {2}, {3}", Priority, Action, PaceCaption, Countdown) + ResetDetails;
+    public string AccessibleName => L.F("查看账号额度：{0}，{1}，{2}，{3}", "View account quotas: {0}, {1}, {2}, {3}", Priority, Action, PaceCaption, Countdown) + Environment.NewLine + Balance + ResetDetails;
     public bool HasPace => budget.Pace.HasValue;
     public double PaceValue => budget.Pace ?? 0;
     public string Remaining => Percent(budget.Remaining);
-    public string Pace => Percent(budget.Pace, budget.UsesForecast);
+    public string Pace => Percent(budget.Pace, budget.UsesForecast || IncludesCards);
     public string Coverage => budget.Included == budget.Total ? "" :
         L.F("计入 {0}/{1}", "{0}/{1} counted", budget.Included, budget.Total);
-    private bool LowBalance => budget.FirstChoice?.Remaining <= WindowViewModel.AlertThreshold;
+    private bool LowBalance => budget.Remaining == 0 || budget.FirstChoice?.Remaining <= WindowViewModel.AlertThreshold;
     public string Action => budget.Pace switch
     {
         null => L.F("等待读数", "Awaiting data"),
-        0 when budget.CardCount > 0 => L.F("可手动重置", "Use a reset card"),
+        _ when budget.Remaining == 0 && budget.CardCount > 0 => L.F("可手动重置", "Use a reset card"),
         0 => L.F("等待重置", "Wait for reset"),
+        _ when LowBalance && budget.FirstChoice?.ExpiringCards > 0 => L.F("留意用卡时间", "Check card expiry"),
         _ when LowBalance => L.F("只做短任务", "Small tasks only"),
         < 90 => L.F("放慢使用", "Slow down"),
         > 110 => L.F("可多用一些", "Room to spare"),
@@ -67,12 +77,12 @@ internal sealed class QuotaBudgetView(QuotaBudget budget, DateTimeOffset now, Pr
     };
     public string Color => budget.Pace switch
     {
-        null => ThemeService.SecondaryColor, 0 => ThemeService.DangerColor,
+        null => ThemeService.SecondaryColor, _ when budget.Remaining == 0 => ThemeService.DangerColor,
         < 90 => ThemeService.WarningColor, _ => LowBalance ? ThemeService.WarningColor : ThemeService.AccentColor
     };
     public string Priority => budget.FirstChoice is { } first ? L.F("先用「{0}」", "Use {0} first", first.Name)
-        : budget.Included == 0 ? L.F("请刷新额度", "Refresh quota") : L.F("可用额度已耗尽", "No quota left");
-    public string PaceLabel => L.F("总节奏", "Pace");
+        : budget.Included == 0 ? L.F("请刷新额度", "Refresh quota") : L.F("当前额度已耗尽", "No quota left");
+    public string PaceLabel => IncludesCards ? L.F("含卡", "+ cards") : L.F("总节奏", "Pace");
     public string StripHint => HasPace
         ? $"{PaceCaption} · {Action}{Environment.NewLine}{Priority}{Environment.NewLine}{Balance}{ResetDetails}{Environment.NewLine}" +
           L.F("中线为均速 100%，顶端为 200% 或更高。", "The midpoint is an even pace (100%); the top is 200% or more.")
@@ -119,16 +129,20 @@ internal sealed class QuotaBudgetView(QuotaBudget budget, DateTimeOffset now, Pr
             }
             if (budget.FirstCards is { } cards)
             {
-                details += Environment.NewLine + L.F("重置卡 {0} 张 · 在 Codex 手动使用", "Reset cards: {0} · Redeem manually in Codex", budget.CardCount);
+                details += Environment.NewLine + L.F("重置卡 {0} 张", "Reset cards: {0}", budget.CardCount);
                 details += cards.FirstExpiry is { } expiry
-                    ? Environment.NewLine + L.F("最早到期：{0:MM-dd HH:mm} · {1}", "First expiry: {0:MMM d HH:mm} · {1}", expiry.ToLocalTime(), cards.Name)
+                    ? L.F(" · 最早到期 {0:MM-dd HH:mm}（{1}）", " · First expiry: {0:MMM d HH:mm} ({1})", expiry.ToLocalTime(), cards.Name)
                     : L.F(" · {0} 可用", " · Available on {0}", cards.Name);
+                details += Environment.NewLine + (IncludesCards
+                    ? L.F("累计可用按每次用完再手动重置估算，提前用卡会损失余量。",
+                        "Totals assume you spend each allowance before manually resetting. Resetting early forfeits the rest.")
+                    : L.F("请在 Codex 手动使用，本周期未计入节奏。", "Redeem manually in Codex. Not counted toward this cycle’s pace."));
             }
             return details;
         }
     }
     public bool HasChoice => budget.FirstChoice is not null;
-    public string QuotaLegend => L.F("剩余额度", "Quota left");
+    public string QuotaLegend => IncludesCards ? L.F("实际剩余", "Left now") : L.F("剩余额度", "Quota left");
     public string TimeLegend => L.F("剩余时间", "Time left");
     public IEnumerable<WindowComparison> Comparisons => budget.FirstChoice?.Windows.OrderBy(w => w.Minutes)
         .Select(w => new WindowComparison(w)) ?? [];
@@ -140,6 +154,7 @@ internal sealed class QuotaBudgetView(QuotaBudget budget, DateTimeOffset now, Pr
         public double Time => 100 * window.TimeLeft.TotalMinutes / window.Minutes;
         public bool Behind => Remaining < Time;
         public string QuotaText => Percent(Remaining);
+        public string CardText => window.ExpiringCards > 0 ? $"{Label} {Percent(window.Available, true)}" : "";
         public string TimeText => Percent(Time, window.UsesForecast);
     }
     private string CycleGuidance
@@ -170,10 +185,20 @@ internal sealed class QuotaBudgetView(QuotaBudget budget, DateTimeOffset now, Pr
                 : L.F("此前建议为「{0}」至少保留{1}。", " Until then, keep at least {1} on {0}.", first.Name, amounts));
         }
     }
-    public string Guidance => CycleGuidance + ResetDetails;
+    public string Guidance
+    {
+        get
+        {
+            var projection = string.Join(" · ", Comparisons.Select(w => w.CardText).Where(text => text.Length > 0));
+            return (projection.Length == 0 ? "" : L.F("含卡累计可用：{0}", "Total with cards: {0}", projection) + Environment.NewLine)
+                + CycleGuidance + ResetDetails;
+        }
+    }
     public string Explanation => Guidance + Environment.NewLine +
-        L.F("节奏 = 剩余额度比例 ÷ 剩余时间比例。中线为均速 100%，最右端为 200% 或更高。",
-            "Pace = quota left ÷ time left, both as percentages. The center marks 100% (even pace), the right end 200% or more.") + Environment.NewLine +
+        (IncludesCards ? L.F("含卡节奏 =（实际剩余 + 本周期内到期的卡数 × 100%）÷ 剩余时间比例。",
+            "Pace with cards = (quota left + 100% per card expiring within the window) ÷ fraction of time left.")
+            : L.F("节奏 = 剩余额度比例 ÷ 剩余时间比例。中线为均速 100%，最右端为 200% 或更高。",
+            "Pace = quota left ÷ time left, both as percentages. The center marks 100% (even pace), the right end 200% or more.")) + Environment.NewLine +
         L.F("每个账号的剩余和节奏各取 5 小时与周额度中的较低值，再按账号等权平均。",
             "Take the lower balance and the lower pace across each account’s limits, then average accounts equally.") +
         (budget.Included == budget.Total ? "" : Environment.NewLine +

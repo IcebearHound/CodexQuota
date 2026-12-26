@@ -33,13 +33,15 @@ The **quota card** at the top of the main panel shows which account to use first
 
 **Hover** for the full account name and remaining balance. **Click the card** to open **Usage statistics → Account quotas**. For each window, compare quota left (bar) against time left (tick). A bar that falls short of the tick indicates a tight budget. Below the chart, see which window resets next and how much to keep in windows that reset later.
 
-Among accounts at or above 100%, the panel favors the earliest reset. If all are behind, it suggests the highest pace. Suggestions do not switch accounts.
+Among accounts with quota left and a pace of at least 100%, the panel favors the earliest reset or card expiration. If all are behind, it suggests the highest pace. Suggestions never switch accounts or redeem cards.
 
-Each window’s pace is the percentage of quota left divided by the percentage of time left. For each account, the panel takes the lower pace and lower balance across the 5-hour and weekly windows, then averages accounts equally, regardless of plan price. Duplicate sign-ins for the same workspace count once. Exhausted accounts count as zero. API credits, cached or failed readings and expired windows awaiting refresh are excluded. Partial coverage appears as a count, such as “3/4 counted”.
+Each window’s pace is its cumulative available percentage divided by the percentage of time left. Without expiring cards, cumulative capacity equals the current balance. For each account, the panel takes the lower pace and lower balance across the 5-hour and weekly windows, then averages accounts equally, regardless of plan price. Duplicate sign-ins for the same workspace count once. Exhausted accounts have zero actual balance and are not recommended until replenished. API credits, cached or failed readings and expired windows awaiting refresh are excluded. Partial coverage appears as a count, such as “3/4 counted”.
 
 When a **global reset** is announced, the bar shows both countdowns, earliest first. Each active window uses the earlier reset to estimate pace. “≈” marks an estimate. If the forecast has no time or its target has passed, pace uses the normal cycle. Refresh to confirm the actual balance.
 
-**Reset cards** appear as a separate count. Hover for the earliest known expiration and its account. If quota runs out, the bar suggests manual redemption when a card is available. Neither a grant announcement nor an unused card increases the balance or pace.
+**Expiring reset cards** count toward pace. Each active window counts one full allowance per available card expiring between now and its next reset, including the deadline. Cards with no known expiration, permanent cards and announced grants do not count. A card can affect both windows but counts only once in the total number of cards.
+
+**Left** is the current reading. **Total with expiring cards** estimates cumulative capacity if you spend each allowance before manually resetting. For example, 30% left in a single window plus one expiring card gives up to 130% over the cycle. Resetting early forfeits the unused portion. Hover for the earliest known expiration and its account.
 
 ## Explore recent usage
 

@@ -34,6 +34,10 @@
        <TextBlock Text="{Binding PriorityLabel}" FontSize="10.5" Foreground="{DynamicResource Muted}" Visibility="{Binding HasChoice,Converter={StaticResource Visible}}"/>
        <TextBlock Text="{Binding Countdown}" FontSize="10.5" Foreground="{DynamicResource Muted}" TextAlignment="Right"/>
       </DockPanel>
+      <DockPanel Margin="0,2,0,0" Visibility="{Binding IncludesCards,Converter={StaticResource Visible}}">
+       <TextBlock Text="{Binding ActualBalance}" FontSize="10.5" Foreground="{DynamicResource Muted}" Margin="0,0,6,0"/>
+       <TextBlock Text="{Binding CompactCardBalance}" FontSize="10.5" TextAlignment="Right" TextWrapping="Wrap"/>
+      </DockPanel>
      </StackPanel>
     </Border>
    </DockPanel>

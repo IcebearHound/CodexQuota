@@ -58,12 +58,31 @@ internal static class QuotaBudgetRegression
             new() { Id = "next", ExpiryKnown = true, ExpiresAt = global.ToUnixTimeSeconds() },
             new() { Id = "permanent", ExpiryKnown = true }];
         var cards = AccountBudget.Measure("C", depleted, false, now);
-        Check(new QuotaBudget([cards]) is { CardCount: 2, Remaining: 0, Pace: 0, FirstChoice: null } &&
-            cards!.Cards!.FirstExpiry == global, "manual cards exclude expired grants and never refill quota automatically");
+        Check(new QuotaBudget([cards]) is { CardCount: 2, ExpiringCards: 1, Remaining: 0, Available: 100, Pace: 250, FirstChoice: null } &&
+            cards!.Cards!.FirstExpiry == global, "expiring cards affect planning but never make a depleted account spendable");
         depleted.ResetCreditAvailableCount = 1;
         depleted.ResetCredits.Clear();
         Check(new QuotaBudget([cards, AccountBudget.Measure("D", depleted, false, now)])
-            is { CardCount: 3, FirstCards.Name: "C" }, "include counts without details but prefer the earliest known expiry");
+            is { CardCount: 3, ExpiringCards: 1, Remaining: 0, Available: 50, Pace: 125, FirstCards.Name: "C" },
+            "counts without details do not affect the planned allowance");
+
+        var dual = Reading(Window(30, 2.5), Window(10, 84, 10080));
+        ResetCredit Card(string id, double hours) => new() { Id = id, ExpiryKnown = true, ExpiresAt = now.AddHours(hours).ToUnixTimeSeconds() };
+        dual.ResetCreditAvailableCount = 5;
+        dual.ResetCredits = [Card("weekly", 24), Card("both", 2.5), Card("later", 90), Card("expired", -1), new() { Id = "unknown" }];
+        var projected = AccountBudget.Measure("dual", dual, false, now)!;
+        Check(projected is { Remaining: 10, Available: 130, Pace: 260, ExpiringCards: 2, Cards.Count: 4,
+            Windows: [{ Available: 130 }, { Available: 210 }] }, "apply the cutoff independently, never sum the two window counts");
+        Check(new QuotaBudget([a, projected]) is { Remaining: 20, Available: 80, Pace: 160, ExpiringCards: 2, FirstChoice.Name: "dual" },
+            "average actual and projected balances separately across workspaces");
+        Check(AccountBudget.Measure("dual", dual, false, now, global) is { ExpiringCards: 0, Available: 10, Pace: 150 },
+            "earlier global reset removes later cards from both windows");
+        dual.ResetCredits = [Card("weekly", 24)];
+        dual.ResetCreditAvailableCount = 1;
+        Check(AccountBudget.Measure("dual", dual, false, now) is { Available: 30, Pace: 60, Windows: [{ ExpiringCards: 0 }, { ExpiringCards: 1 }] },
+            "a card after the short reset can relieve the weekly limit only");
+        idle.ResetCredits = dual.ResetCredits;
+        Check(AccountBudget.Measure("idle", idle, true, now) is { ExpiringCards: 0, Available: 100 }, "no invented cutoff for pending windows");
         half.OrdinaryUsageAllowed = false;
         Check(AccountBudget.Measure("blocked", half, false, now) is null, "blocked quota is not spendable");
         Check(Measure("bad", Window(50, 2), Window(60, 3)) is null &&

@@ -529,6 +529,11 @@ var cases = new (string Name, Action Verify)[]
             var manual = QuotaBudgetView.Create(groups, now, 5, notice);
             Check(manual is { Pace: "0%", Remaining: "0%", Action: "Use a reset card", CardLabel: "Cards ×1" }
                 && manual.StripHint.Contains("manually") && !manual.AccessibleName.Contains("private@"));
+            primary.Snapshot.ResetCredits = [new() { Id = "soon", ExpiryKnown = true, ExpiresAt = now.AddMinutes(10).ToUnixTimeSeconds() }];
+            var planned = QuotaBudgetView.Create(groups, now, 5);
+            Check(planned is { Action: "Use a reset card", Pace: "≈125%", Remaining: "0%", HasChoice: false, Caution: true }
+                && planned.Balance.Contains("≈50%") && planned.StripHint.Contains("1 expiring card") && planned.AccessibleName.Contains(planned.Balance));
+            Check(QuotaBudgetView.Create(groups, now.AddMinutes(10), 5) is { IncludesCards: false, Pace: "0%", HasCardLabel: false });
             var untimed = notice with { Kind = PromotionalResetKind.Global, ExpectedAt = null };
             Check(QuotaBudgetView.Create(groups, now, 5, untimed).Countdown.Contains("Global TBD"));
             Check(!QuotaBudgetView.Create(groups, now, 5, untimed with { ExpectedAt = now }).Countdown.Contains("Global"));
