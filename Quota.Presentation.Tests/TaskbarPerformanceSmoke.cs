@@ -16,6 +16,10 @@ internal static class TaskbarPerformanceSmoke
     public static async Task Run(MainWindow main)
     {
         Application.Current.Windows.OfType<GuideWindow>().Single().Dismiss();
+        PixelRect[] buttons = [new(100, 900, 60, 48)];
+        Check(TaskbarWindowHost.ShouldDeferRefresh(buttons, TimeSpan.FromSeconds(6), 130, 924), "defer periodic UIA and screen reads over a taskbar button");
+        Check(!TaskbarWindowHost.ShouldDeferRefresh(buttons, TimeSpan.FromSeconds(6), 160, 924), "resume refresh away from Explorer buttons");
+        Check(!TaskbarWindowHost.ShouldDeferRefresh(buttons, TimeSpan.FromSeconds(10), 130, 924), "a parked pointer cannot starve layout refresh");
         var groups = (ObservableCollection<AccountGroupViewModel>)typeof(MainWindow).GetField("visibleAccounts", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(main)!;
         var settings = (WidgetSettings)typeof(MainWindow).GetField("settings", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(main)!;
         var hostType = typeof(MainWindow).Assembly.GetType("Quota.Desktop.TaskbarWindowHost", true)!;
@@ -73,9 +77,9 @@ internal static class TaskbarPerformanceSmoke
                 }
             }
             finally { pulse.Stop(); }
-            Check(opens.Max() < 100, "prepared click handlers complete within the responsiveness regression budget");
             Console.WriteLine($"MEASURE open handlers {string.Join(", ", opens.Select(value => value.ToString("0.0")))} ms");
             Console.WriteLine($"MEASURE dispatcher largest gap {gaps.Max():0.0} ms");
+            Check(opens.Max() < 100, "prepared click handlers complete within the responsiveness regression budget");
             var menu = (ContextMenu)typeof(MainWindow).GetMethod("CreateWidgetMenu", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(main, null)!;
             menu.PlacementTarget = widget; menu.IsOpen = true;
             await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
@@ -160,16 +164,27 @@ internal static class TaskbarPerformanceSmoke
             var overlayHandle = new WindowInteropHelper(overlay).Handle;
             Check(SetWindowPos(overlayHandle, -1, center.X - 20, center.Y - 20, 40, 40, noActivate), "fixture covers the widget with another window");
             Check(WindowFromPoint(center) == overlayHandle, "fixture overlay is above the widget");
-            await Task.Delay(100);
-            Check(WindowFromPoint(center) == overlayHandle, "window reorder notifications do not raise the widget over another overlay");
+            await Task.Delay(300);
+            Check(WindowFromPoint(center) == overlayHandle, "visibility checks do not raise the widget over another overlay");
             widget.Align();
             Check(WindowFromPoint(center) == overlayHandle, "widget does not raise over an unrelated overlay");
         }
         finally { overlay.Close(); }
 
+        // Pause only the widget's clock. Shell reorders (e.g. opening a jump list)
+        // must not trigger any competing z-order writes from an event callback.
+        var timer = (DispatcherTimer)typeof(TaskbarWidget).GetField("visibilityCheck", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(widget)!;
+        Check(timer.IsEnabled, "docked widget checks visibility on its own clock");
         var foreground = GetForegroundWindow();
-        Check(SetWindowPos(handle, taskbar, 0, 0, 0, 0, keepBounds | noActivate | noOwnerZOrder), "fixture puts the widget behind Explorer");
-        Check(IsWindowVisible(handle) && GetAncestor(WindowFromPoint(center), 2) == taskbar, "Explorer covers the widget while it still reports visible");
+        timer.Stop();
+        try
+        {
+            Check(SetWindowPos(handle, taskbar, 0, 0, 0, 0, keepBounds | noActivate | noOwnerZOrder), "fixture puts the widget behind Explorer");
+            Check(IsWindowVisible(handle) && GetAncestor(WindowFromPoint(center), 2) == taskbar, "Explorer covers the widget while it still reports visible");
+            await Task.Delay(200);
+            Check(GetAncestor(WindowFromPoint(center), 2) == taskbar, "shell reorder must not immediately raise the widget while its timer is stopped");
+        }
+        finally { timer.Start(); }
         var watch = Stopwatch.StartNew();
         while (WindowFromPoint(center) != handle && watch.ElapsedMilliseconds < 500) await Task.Delay(15);
         Check(WindowFromPoint(center) == handle, "a shell z-order change restores the covered widget without a focus change or manual alignment");

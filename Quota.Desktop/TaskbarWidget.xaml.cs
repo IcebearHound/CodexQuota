@@ -150,15 +150,17 @@ public partial class TaskbarWidget : Window
         accounts.CollectionChanged += AccountsChanged;
         openTimer.Tick += (_, _) => ShowAccounts(false);
         closeTimer.Tick += (_, _) => { closeTimer.Stop(); if (!flyoutPinned && !Bar.IsMouseOver && flyout is { IsMouseOver: false }) flyout.HideAnimated(); };
-        // Some fullscreen transitions finish after the last shell event, in either direction.
-        visibilityCheck.Tick += (_, _) => CheckVisibility();
+        // Use one bounded check for fullscreen and stacking. Don't react to each
+        // foreground/reorder event while Explorer is opening a jump list.
+        visibilityCheck.Tick += (_, _) =>
+        {
+            if (closed) return;
+            if (host.VisibilityChanged()) Align();
+            else host.RestoreIfCovered();
+        };
         host.LayoutAvailable += Align;
-        Loaded += (_, _) => { ObserveAccounts(); host.WatchWindowChanges(CheckVisibility); Align(); Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, WarmFlyout); };
+        Loaded += (_, _) => { ObserveAccounts(); Align(); Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, WarmFlyout); };
         Closed += (_, _) => { closed = true; queuedAlignment?.Abort(); visibilityCheck.Stop(); host.Dispose(); flyout?.Close(); openTimer.Stop(); closeTimer.Stop(); accounts.CollectionChanged -= AccountsChanged; foreach (var account in observed) account.PropertyChanged -= AccountChanged; };
-    }
-    private void CheckVisibility()
-    {
-        if (!closed && host.VisibilityChanged()) Align();
     }
     internal void QueueAlignment()
     {

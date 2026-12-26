@@ -17,7 +17,6 @@ namespace Quota.Desktop;
 internal sealed class TaskbarWindowHost : IDisposable
 {
     private const uint GaRoot = 2;
-    private const uint EventSystemForeground = 0x0003, EventObjectReorder = 0x8004, EventObjectLocationChange = 0x800B;
     private const uint SwpNoSize = 0x0001, SwpNoMove = 0x0002, SwpNoActivate = 0x0010, SwpShowWindow = 0x0040, SwpNoOwnerZOrder = 0x0200;
     private const int GwlExStyle = -20;
     private const long WsExNoActivate = 0x08000000, WsExLayered = 0x00080000;
@@ -29,10 +28,6 @@ internal sealed class TaskbarWindowHost : IDisposable
     private int layoutRevision;
     private double weatherWidth = 152;
     private LayoutSnapshot? snapshot;
-    private nint foregroundHook;
-    private nint reorderHook;
-    private nint locationHook;
-    private WinEventCallback? windowCallback;
     private sealed record LayoutSnapshot(nint Taskbar, PixelRect Bounds, PixelRect[] Occupied, PixelRect? Widgets, PixelRect? Tray, bool StartAlignedLeft, long ReadAt);
 
     public bool IsDocked { get; private set; }
@@ -63,32 +58,9 @@ internal sealed class TaskbarWindowHost : IDisposable
     }
     public void InvalidateLayout() { layoutRevision++; lastProbe = 0; snapshot = null; }
 
-    public void WatchWindowChanges(Action checkVisibility)
-    {
-        if (windowCallback is not null) return;
-        var desktop = GetDesktopWindow();
-        windowCallback = (_, type, window, objectId, child, _, _) =>
-        {
-            if (type == EventSystemForeground || (type == EventObjectLocationChange && objectId == 0 && child == 0
-                && window != handle && window != flyoutHandle && (window == taskbar || window == GetForegroundWindow())))
-                checkVisibility();
-            // Top-level z-order changes are reported against the desktop.
-            // Ignore reorders within applications, including Explorer's own controls.
-            else if (type == EventObjectReorder && window == desktop && child == 0) RestoreAfterReorder();
-        };
-        // Out-of-context hooks run on this dispatcher; no injected code or shared input queue.
-        foregroundHook = SetWinEventHook(EventSystemForeground, EventSystemForeground, 0, windowCallback, 0, 0, 0);
-        reorderHook = SetWinEventHook(EventObjectReorder, EventObjectReorder, 0, windowCallback, 0, 0, 0);
-        locationHook = SetWinEventHook(EventObjectLocationChange, EventObjectLocationChange, 0, windowCallback, 0, 0, 0);
-    }
-
     public void Dispose()
     {
-        if (foregroundHook != 0) UnhookWinEvent(foregroundHook);
-        if (reorderHook != 0) UnhookWinEvent(reorderHook);
-        if (locationHook != 0) UnhookWinEvent(locationHook);
-        foregroundHook = reorderHook = locationHook = 0;
-        windowCallback = null;
+        InvalidateLayout();
         LayoutAvailable = null;
     }
 
@@ -155,8 +127,12 @@ internal sealed class TaskbarWindowHost : IDisposable
             Suppressed = true; Hide(); return false;
         }
         var measured = snapshot;
-        LayoutReady = measured is not null && measured.Taskbar == shell && measured.Bounds == TaskbarBounds && Stopwatch.GetElapsedTime(measured.ReadAt) <= TimeSpan.FromSeconds(15);
-        ProbeLayout(shell, TaskbarBounds);
+        var age = measured is null ? TimeSpan.MaxValue : Stopwatch.GetElapsedTime(measured.ReadAt);
+        LayoutReady = measured is not null && measured.Taskbar == shell && measured.Bounds == TaskbarBounds && age <= TimeSpan.FromSeconds(15);
+        // Let Explorer handle input over its buttons before refreshing cached data.
+        // Leave five seconds for a new measurement even if the pointer stays put.
+        var deferRefresh = LayoutReady && GetCursorPos(out var mouse) && ShouldDeferRefresh(measured!.Occupied, age, mouse.X, mouse.Y);
+        if (!deferRefresh) ProbeLayout(shell, TaskbarBounds);
         if (!LayoutReady) { Hide(); return false; }
         OccupiedBounds = measured!.Occupied;
         if (measured.Widgets is { Width: > 0 } widgets && widgets.Width / scale >= 96) weatherWidth = widgets.Width / scale;
@@ -178,7 +154,8 @@ internal sealed class TaskbarWindowHost : IDisposable
             throw new Win32Exception(Marshal.GetLastPInvokeError());
         GetWindowRect(handle, out var actual);
         Bounds = new(actual.Left, actual.Top, actual.Right - actual.Left, actual.Bottom - actual.Top);
-        BackgroundColor = newBackground ?? SampleBackground(Bounds) ?? BackgroundColor;
+        if (!deferRefresh || moved || resized || BackgroundColor is null)
+            BackgroundColor = newBackground ?? SampleBackground(Bounds) ?? BackgroundColor;
         IsDocked = Visible;
         ShowsMetrics = IsDocked && showsMetrics;
         ShowsApi = IsDocked && showsApi;
@@ -187,12 +164,15 @@ internal sealed class TaskbarWindowHost : IDisposable
         return IsDocked;
     }
 
-    private void RestoreAfterReorder()
+    internal static bool ShouldDeferRefresh(PixelRect[] occupied, TimeSpan age, int x, int y)
+        => age < TimeSpan.FromSeconds(10) && occupied.Any(button =>
+            x >= button.Left && x < button.Right && y >= button.Top && y < button.Bottom);
+
+    public void RestoreIfCovered()
     {
-        // Clicking the taskbar can raise it over the strip without another foreground change.
-        // Repair only the stacking order here, without a layout probe or compositor readback.
-        if (!IsDocked || !CoveredByTaskbar(taskbar, Bounds) || !Visible) return;
-        if (!VisibilityChanged())
+        // Explorer may have risen above the strip without any change in focus or geometry.
+        // Leave other overlays alone and avoid a full alignment (UIA and screen readback).
+        if (IsDocked && Visible && CoveredByTaskbar(taskbar, Bounds))
             RaiseWithoutActivation(handle); // Normal alignment can retry and report a native failure.
     }
 
@@ -365,10 +345,7 @@ internal sealed class TaskbarWindowHost : IDisposable
     [DllImport("gdi32.dll")] private static extern bool DeleteObject(nint value);
     [DllImport("gdi32.dll")] private static extern bool DeleteDC(nint context);
     [StructLayout(LayoutKind.Sequential)] private struct NativePoint { public int X, Y; }
-    private delegate void WinEventCallback(nint hook, uint eventType, nint window, int objectId, int childId, uint threadId, uint time);
-    [DllImport("user32.dll")] private static extern nint SetWinEventHook(uint firstEvent, uint lastEvent, nint module, WinEventCallback callback, uint processId, uint threadId, uint flags);
-    [DllImport("user32.dll")] private static extern bool UnhookWinEvent(nint hook);
-    [DllImport("user32.dll")] private static extern nint GetDesktopWindow();
+    [DllImport("user32.dll")] private static extern bool GetCursorPos(out NativePoint point);
     [DllImport("user32.dll")] private static extern nint GetForegroundWindow();
     [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(nint window, int attribute, out int value, int size);
     [DllImport("user32.dll")] private static extern bool IsIconic(nint window);
