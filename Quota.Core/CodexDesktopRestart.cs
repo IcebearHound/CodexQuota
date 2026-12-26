@@ -100,7 +100,8 @@ public static class CodexDesktopRestart
             var applicationId = FindApplicationId(executable);
             if (applicationId is null) return CodexRestartOutcome.Unavailable;
             return await RestartPreparedAsync(captureSession, () => CloseDesktopAsync(targets, allowForce, cancellationToken),
-                switchAuthentication, session => Launch(applicationId, session), cancellationToken);
+                switchAuthentication, session => LaunchAsync(session, () => ActivateApplication(applicationId),
+                    WaitForDesktopWindowAsync, OpenSession), cancellationToken);
         }
         finally { foreach (var process in processes) process.Dispose(); }
     }
@@ -132,7 +133,7 @@ public static class CodexDesktopRestart
     }
 
     internal static async Task<CodexRestartOutcome> RestartPreparedAsync(Func<CancellationToken, Task<string?>>? captureSession,
-        Func<Task<bool>> close, Func<CancellationToken, Task>? switchAuthentication, Func<Uri?, CodexRestartOutcome> launch, CancellationToken cancellationToken)
+        Func<Task<bool>> close, Func<CancellationToken, Task>? switchAuthentication, Func<Uri?, Task<CodexRestartOutcome>> launch, CancellationToken cancellationToken)
     {
         var session = captureSession is null ? null : CodexThreadLink.Create(await captureSession(cancellationToken));
         cancellationToken.ThrowIfCancellationRequested();
@@ -144,24 +145,71 @@ public static class CodexDesktopRestart
         {
             if (switchAuthentication is not null) await switchAuthentication(cancellationToken);
         }
-        finally { outcome = launch(session); }
+        finally { outcome = await launch(session); }
         return outcome;
     }
 
-    private static CodexRestartOutcome Launch(string applicationId, Uri? session)
+    internal static async Task<CodexRestartOutcome> LaunchAsync(Uri? session, Action activate,
+        Func<Task<bool>> waitForWindow, Action<Uri> openSession)
     {
-        if (session is not null)
+        // A cold codex: activation can start only the background host. Open the registered
+        // desktop first, and don't let session or Frenzy wake links race window creation.
+        for (var attempt = 0; attempt < 2; attempt++)
         {
+            try { activate(); }
+            catch (Exception error) when (attempt == 0 && error is Win32Exception or COMException or InvalidOperationException)
+            {
+                await Task.Delay(500);
+                continue;
+            }
+            if (!await waitForWindow()) continue;
+            if (session is null) return CodexRestartOutcome.Restarted;
             try
             {
-                // The registered codex: handler can cold-start the desktop directly on the chat.
-                using var launched = Process.Start(new ProcessStartInfo(session.AbsoluteUri) { UseShellExecute = true });
+                openSession(session);
                 return CodexRestartOutcome.SessionRequested;
             }
-            catch (Exception error) when (error is Win32Exception or InvalidOperationException) { }
+            catch (Exception error) when (error is Win32Exception or InvalidOperationException)
+            { return CodexRestartOutcome.SessionUnavailable; }
         }
-        ActivateApplication(applicationId);
-        return session is null ? CodexRestartOutcome.Restarted : CodexRestartOutcome.SessionUnavailable;
+        throw new InvalidOperationException("Codex did not show a desktop window after activation.");
+    }
+
+    private static void OpenSession(Uri session)
+    {
+        using var launched = Process.Start(new ProcessStartInfo(session.AbsoluteUri) { UseShellExecute = true });
+    }
+
+    private static async Task<bool> WaitForDesktopWindowAsync()
+    {
+        using var current = Process.GetCurrentProcess();
+        var sessionId = current.SessionId;
+        var elapsed = Stopwatch.StartNew();
+        do
+        {
+            if (HasDesktopWindow(sessionId)) return true;
+            await Task.Delay(250).ConfigureAwait(false);
+        } while (elapsed.Elapsed < TimeSpan.FromSeconds(10));
+        return false;
+    }
+
+    internal static bool HasDesktopWindow(int sessionId)
+    {
+        var processes = Process.GetProcessesByName("ChatGPT");
+        try
+        {
+            foreach (var process in processes)
+            {
+                try
+                {
+                    if (process.SessionId == sessionId && process.MainWindowHandle != 0
+                        && IsDesktopExecutable(UpdateMaintenance.ProcessImage(process))) return true;
+                }
+                catch (Exception error) when (error is Win32Exception or InvalidOperationException) { }
+            }
+            return false;
+        }
+        finally { foreach (var process in processes) process.Dispose(); }
     }
 
     internal static string? FindApplicationId(string executable)

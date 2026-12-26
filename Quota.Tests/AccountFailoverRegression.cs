@@ -72,11 +72,11 @@ internal static class AccountFailoverRegression
         Task<string?> Capture(CancellationToken _) { order.Add("capture"); return Task.FromResult(monitor.ReadSince(start).RestartThreadId); }
         Task<bool> Close() { order.Add("close"); return Task.FromResult(true); }
         Task Commit(CancellationToken _) { order.Add("commit"); return Task.CompletedTask; }
-        CodexRestartOutcome Launch(Uri? link)
+        Task<CodexRestartOutcome> Launch(Uri? link)
         {
             order.Add("launch");
             Check(link?.AbsoluteUri == "codex://threads/" + latest, "launch the latest visible running chat by ID");
-            return CodexRestartOutcome.SessionRequested;
+            return Task.FromResult(CodexRestartOutcome.SessionRequested);
         }
         var outcome = await CodexDesktopRestart.RestartPreparedAsync(Capture, Close, Commit, Launch, CancellationToken.None);
         Check(outcome == CodexRestartOutcome.SessionRequested && order.SequenceEqual(["capture", "close", "commit", "launch"]),
@@ -91,6 +91,7 @@ internal static class AccountFailoverRegression
             throw new InvalidOperationException("commit failure must propagate");
         }
         catch (IOException) { Check(order.SequenceEqual(["capture", "close", "launch"]), "the old desktop relaunches if writing credentials fails"); }
+        await CheckDesktopActivation(CodexThreadLink.Create(latest)!);
         if (OperatingSystem.IsWindows())
         {
             // The fixture has no window and stays alive reading stdin. Never enumerate or stop the user's desktop.
@@ -128,6 +129,41 @@ internal static class AccountFailoverRegression
         File.AppendAllLines(Rollout(quotaError), [Event(now, new { type = "turn_aborted", turn_id = "turn" })]);
         var afterAbort = monitor.ReadSince(start);
         Check(afterAbort.RestartThreadId is null && afterAbort.QuotaBlockedThreadId is null, "do not reopen old errors, archived sessions, or internal workers");
+    }
+
+    private static async Task CheckDesktopActivation(Uri session)
+    {
+        var events = new List<string>();
+        void Activate() => events.Add("activate");
+        void Open(Uri uri) { Check(uri == session, "request the captured chat"); events.Add("chat"); }
+        var visible = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var launch = CodexDesktopRestart.LaunchAsync(session, Activate, () => visible.Task, Open);
+        Check(events.SequenceEqual(["activate"]) && !launch.IsCompleted, "a background process alone must not signal restart or open the chat");
+        visible.SetResult(true);
+        Check(await launch == CodexRestartOutcome.SessionRequested && events.SequenceEqual(["activate", "chat"]),
+            "open the original chat once the window is visible");
+
+        events.Clear();
+        var windows = new Queue<bool>([false, true]);
+        var outcome = await CodexDesktopRestart.LaunchAsync(session, Activate, () => Task.FromResult(windows.Dequeue()), Open);
+        Check(outcome == CodexRestartOutcome.SessionRequested && events.SequenceEqual(["activate", "activate", "chat"]),
+            "retry a windowless activation without duplicating the chat request");
+
+        events.Clear();
+        outcome = await CodexDesktopRestart.LaunchAsync(null, Activate, () => Task.FromResult(true), Open);
+        Check(outcome == CodexRestartOutcome.Restarted && events.SequenceEqual(["activate"]), "restart without a chat");
+        outcome = await CodexDesktopRestart.LaunchAsync(session, Activate, () => Task.FromResult(true), _ => throw new System.ComponentModel.Win32Exception());
+        Check(outcome == CodexRestartOutcome.SessionUnavailable && events.SequenceEqual(["activate", "activate"]),
+            "a missing protocol handler leaves the visible desktop running");
+
+        events.Clear();
+        try { await CodexDesktopRestart.LaunchAsync(session, Activate, () => Task.FromResult(false), Open); }
+        catch (InvalidOperationException)
+        {
+            Check(events.SequenceEqual(["activate", "activate"]), "bound retries and do not send a chat to a windowless host");
+            return;
+        }
+        throw new Exception("A windowless host must not be reported as restarted.");
     }
 
     private static void Check(bool condition, string message) { if (!condition) throw new InvalidOperationException(message); }
