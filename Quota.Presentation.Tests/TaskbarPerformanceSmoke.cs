@@ -16,6 +16,11 @@ internal static class TaskbarPerformanceSmoke
     public static async Task Run(MainWindow main)
     {
         Application.Current.Windows.OfType<GuideWindow>().Single().Dismiss();
+        var bar = new PixelRect(0, 900, 1440, 48);
+        var fast = TaskbarWindowHost.CheckInterval(bar, 130, 924, 20);
+        Check(fast.TotalMilliseconds <= 16 && TaskbarWindowHost.CheckInterval(bar, 130, 890, 20) == fast, "approaching and using the taskbar shortens the overlay recovery interval");
+        Check(TaskbarWindowHost.CheckInterval(bar, 130, 924, 1500) == TaskbarWindowHost.IdleInterval
+            && TaskbarWindowHost.CheckInterval(bar, 130, 400, 20) == TaskbarWindowHost.IdleInterval, "a parked pointer or activity elsewhere leaves the clock at idle speed");
         PixelRect[] buttons = [new(100, 900, 60, 48)];
         Check(TaskbarWindowHost.ShouldDeferRefresh(buttons, TimeSpan.FromSeconds(6), 130, 924), "defer periodic UIA and screen reads over a taskbar button");
         Check(!TaskbarWindowHost.ShouldDeferRefresh(buttons, TimeSpan.FromSeconds(6), 160, 924), "resume refresh away from Explorer buttons");
@@ -37,7 +42,7 @@ internal static class TaskbarPerformanceSmoke
             Check(!panel.IsVisible && !IsWindowVisible(new WindowInteropHelper(panel).Handle), "idle preparation leaves its native flyout hidden");
             var host = typeof(TaskbarWidget).GetField("host", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(widget)!;
             var bounds = (PixelRect)hostType.GetProperty("Bounds")!.GetValue(host)!;
-            await CheckTaskbarZOrder(widget, bounds);
+            await CheckTaskbarZOrder(widget, bounds, fast);
             await CheckClickAboveOverlay(widget, panel);
             var sample = hostType.GetMethod("SampleBackground", BindingFlags.Static | BindingFlags.NonPublic)!;
             var watch = new Stopwatch();
@@ -137,7 +142,7 @@ internal static class TaskbarPerformanceSmoke
         finally { overlay.Close(); }
     }
 
-    private static async Task CheckTaskbarZOrder(TaskbarWidget widget, PixelRect bounds)
+    private static async Task CheckTaskbarZOrder(TaskbarWidget widget, PixelRect bounds, TimeSpan activeInterval)
     {
         const uint noActivate = 0x0010, noOwnerZOrder = 0x0200, keepBounds = 0x0001 | 0x0002;
         var handle = new WindowInteropHelper(widget).Handle;
@@ -184,7 +189,11 @@ internal static class TaskbarPerformanceSmoke
             await Task.Delay(200);
             Check(GetAncestor(WindowFromPoint(center), 2) == taskbar, "shell reorder must not immediately raise the widget while its timer is stopped");
         }
-        finally { timer.Start(); }
+        finally
+        {
+            timer.Interval = activeInterval;
+            timer.Start();
+        }
         var watch = Stopwatch.StartNew();
         while (WindowFromPoint(center) != handle && watch.ElapsedMilliseconds < 500) await Task.Delay(15);
         Check(WindowFromPoint(center) == handle, "a shell z-order change restores the covered widget without a focus change or manual alignment");

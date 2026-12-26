@@ -30,7 +30,7 @@ public partial class TaskbarWidget : Window
     private readonly TaskbarWindowHost host;
     private readonly DispatcherTimer openTimer = new() { Interval = TimeSpan.FromMilliseconds(350) };
     private readonly DispatcherTimer closeTimer = new() { Interval = TimeSpan.FromMilliseconds(550) };
-    private readonly DispatcherTimer visibilityCheck = new(DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(125) };
+    private readonly DispatcherTimer visibilityCheck = new(DispatcherPriority.Input) { Interval = TaskbarWindowHost.IdleInterval };
     private AccountGroupViewModel[] observed = [];
     private string? selectedApiKey;
     private bool quotaPairRequested;
@@ -161,6 +161,7 @@ public partial class TaskbarWidget : Window
             if (closed) return;
             if (host.VisibilityChanged()) Align();
             else host.RestoreIfCovered();
+            visibilityCheck.Interval = host.CheckInterval();
         };
         host.LayoutAvailable += () => { if (IsLoaded) Align(); };
         Loaded += (_, _) => { ObserveAccounts(); Align(); Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, WarmFlyout); };
