@@ -32,7 +32,15 @@ public partial class MainWindow
         if (!exiting) ShowSettingsPage(StatisticsPage);
     }
 
-    private QuotaBudgetView ReadQuotaBudget() => QuotaBudgetView.Create(visibleAccounts, DateTimeOffset.UtcNow, settings.RefreshMinutes);
+    private QuotaBudgetView ReadQuotaBudget() =>
+        QuotaBudgetView.Create(visibleAccounts, DateTimeOffset.UtcNow, settings.RefreshMinutes, ResetStatus.Current);
+
+    private void UpdateBudget()
+    {
+        var budget = ReadQuotaBudget();
+        BudgetSummary.Content = budget;
+        statisticsDashboard?.RefreshBudget(budget);
+    }
 
     private StatisticsDashboard GetStatisticsDashboard() =>
         statisticsDashboard ??= new(usageStatistics, demo, () => settings.ShowTokenRate, () => statisticsSaveFailed, accountQuotaHistory, StatisticsAccounts,

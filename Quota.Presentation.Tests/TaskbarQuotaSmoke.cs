@@ -114,6 +114,7 @@ internal static class TaskbarQuotaSmoke
             Console.WriteLine("PASS Widgets preference keeps advice off by default and persists both states");
 
             var plus = Snapshot("active", "shared@example.test", 65, 90);
+            plus.ResetCreditAvailableCount = 2;
             plus.Buckets[0].Plan = "plus";
             plus.Buckets[0].Windows.Insert(0, new() { DurationMinutes = 300, UsedPercent = 28, ResetsAt = now.AddMinutes(45).ToUnixTimeSeconds() });
             plus.Buckets.Add(new() { LimitId = "additional", Plan = "plus", Windows = [new() { DurationMinutes = 300, UsedPercent = 100 }] });
@@ -125,7 +126,7 @@ internal static class TaskbarQuotaSmoke
                 "a narrow strip keeps the 5-hour value and its own countdown, not the lower weekly or additional quota");
             host.GetType().GetProperty("ShowsQuotaPair")!.SetValue(host, true);
             host.GetType().GetProperty("ShowsBudget")!.SetValue(host, true);
-            var overall = QuotaBudgetView.Create(groups, now, 5);
+            var overall = QuotaBudgetView.Create(groups, now, 5, reset.Current);
             main.BudgetSummary.Content = overall;
             var notice = main.Inbox.Record("Fixture", "Unread quota warning", NotificationCategory.Quota, NotificationTone.Warning);
             foreach (var bar in new[] { false, true })
@@ -144,6 +145,9 @@ internal static class TaskbarQuotaSmoke
                     "the compact gauge uses the overall pace, separate from both current-account cycles");
                 CheckVerticalFill(strip.StripPaceGauge);
                 CheckVerticalFill(Descendants<ProgressBar>(flyout.FlyoutBudget).Single());
+                var labels = Descendants<TextBlock>(flyout.FlyoutBudget).Where(t => t.IsVisible).Select(t => t.Text).ToArray();
+                Check(labels.Contains(overall.CardLabel) && labels.Contains(overall.Countdown) && overall.Pace.StartsWith('≈')
+                    && strip.StripBudget.ToolTip as string == overall.StripHint, "flyout and strip share the forecast and manual card count");
                 var card = Descendants<Border>(flyout).Single(b => b.Name == "FlyoutAccountCard" && ReferenceEquals(b.DataContext, loginGroup));
                 var cardPair = Descendants<StackPanel>(card).Single(p => p.Name == (bar ? "FlyoutPairBars" : "FlyoutPairRings"));
                 Check(stripPair.Visibility == Visibility.Visible && cardPair.IsVisible, "both taskbar surfaces show the Plus pair in the selected layout");

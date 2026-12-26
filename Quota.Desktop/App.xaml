@@ -86,12 +86,17 @@
      <StackPanel>
       <DockPanel>
        <TextBlock DockPanel.Dock="Right" Text="{Binding Action}" FontWeight="SemiBold" FontSize="12" Foreground="{Binding Color}" VerticalAlignment="Center" Margin="8,0,0,0"/>
+       <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="6,0,0,0"
+                   Visibility="{Binding HasCardLabel,Converter={StaticResource Visible}}">
+        <local:AppIcon Kind="ticket" Width="13" Height="13" Foreground="{DynamicResource Accent}" Margin="0,0,4,0"/>
+        <TextBlock Text="{Binding CardLabel}" Style="{StaticResource PanelCaption}"/>
+       </StackPanel>
        <TextBlock Text="{Binding PriorityLabel}" Foreground="{DynamicResource Muted}" FontSize="12" VerticalAlignment="Center" Margin="0,0,6,0"
                   Visibility="{Binding HasChoice,Converter={StaticResource Visible}}"/>
        <TextBlock x:Name="PriorityAccount" Text="{Binding PriorityName}" TextTrimming="CharacterEllipsis" FontSize="13" FontWeight="SemiBold"/>
       </DockPanel>
       <DockPanel Margin="0,3,0,0" Visibility="{Binding HasPace,Converter={StaticResource Visible}}">
-       <TextBlock Style="{StaticResource PanelCaption}" Text="{Binding PaceCaption}"/>
+       <TextBlock Style="{StaticResource PanelCaption}" Text="{Binding MeterCaption}"/>
        <TextBlock DockPanel.Dock="Right" Style="{StaticResource PanelCaption}" Text="{Binding Countdown}"/>
        <local:QuotaMeter Height="12" Margin="6,0" IsPace="True" Value="{Binding PaceValue}" Foreground="{Binding Color}"
                          Background="{DynamicResource Track}" BorderBrush="{DynamicResource Muted}" Focusable="False"/>

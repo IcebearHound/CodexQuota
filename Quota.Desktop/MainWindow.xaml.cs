@@ -83,6 +83,7 @@ public partial class MainWindow : Window
             if (store.LoadCache(account.Record.Id) is { } cached && (!account.Record.IsApi || cached.AccountId == account.Record.ApiOrganizationId))
                 account.SetSnapshot(cached, fromCache: true);
         accounts.CollectionChanged += (_, _) => RebuildAccountGroups();
+        ResetStatus.PropertyChanged += (_, _) => UpdateBudget();
         RebuildAccountGroups();
         AccountList.ItemsSource = mainAccounts;
         SimplifiedAccounts.ItemsSource = simplifiedAccounts;
@@ -296,9 +297,7 @@ public partial class MainWindow : Window
         UpdateCodexStatus();
         UpdateActiveQuotaPace();
         var shown = mainAccounts.OfType<AccountGroupViewModel>().ToArray();
-        var budget = ReadQuotaBudget();
-        BudgetSummary.Content = budget;
-        statisticsDashboard?.RefreshBudget(budget);
+        UpdateBudget();
         var busy = shown.Count(account => account.IsRefreshing);
         var low = shown.Count(account => account.HasLowQuota);
         var errors = shown.Sum(group => group.Sources.Count(source => source.HasError));

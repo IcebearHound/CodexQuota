@@ -26,6 +26,8 @@
      <StackPanel VerticalAlignment="Center">
       <DockPanel>
        <TextBlock Text="{Binding Action}" DockPanel.Dock="Right" FontSize="11" Foreground="{Binding Color}" FontWeight="SemiBold" Margin="6,0,0,0" VerticalAlignment="Center"/>
+       <TextBlock DockPanel.Dock="Right" Text="{Binding CardLabel}" Margin="6,0,0,0" Style="{StaticResource PanelCaption}"
+                  VerticalAlignment="Center" Visibility="{Binding HasCardLabel,Converter={StaticResource Visible}}"/>
        <TextBlock Text="{Binding PriorityName}" FontWeight="SemiBold" FontSize="12" TextTrimming="CharacterEllipsis"/>
       </DockPanel>
       <DockPanel Margin="0,2,0,0">

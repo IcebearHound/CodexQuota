@@ -523,6 +523,15 @@ var cases = new (string Name, Action Verify)[]
             Check(QuotaBudgetView.Create(groups, now, 5).PriorityName.Contains("workspace 2"));
             second.Snapshot!.Buckets[0].Windows[0].UsedPercent = 100;
             Check(QuotaBudgetView.Create(groups, now, 5) is { HasChoice: false, PriorityName: "No quota left", Action: "Wait for reset" });
+            var notice = new PromotionalReset("test", PromotionalResetKind.Banked, now, now.AddHours(1), null);
+            Check(QuotaBudgetView.Create(groups, now, 5, notice) is { Pace: "0%", Action: "Wait for reset", HasCardLabel: true });
+            foreach (var account in new[] { primary, mirror, cached }) account.Snapshot!.ResetCreditAvailableCount = 1;
+            var manual = QuotaBudgetView.Create(groups, now, 5, notice);
+            Check(manual is { Pace: "0%", Remaining: "0%", Action: "Use a reset card", CardLabel: "Cards ×1" }
+                && manual.StripHint.Contains("manually") && !manual.AccessibleName.Contains("private@"));
+            var untimed = notice with { Kind = PromotionalResetKind.Global, ExpectedAt = null };
+            Check(QuotaBudgetView.Create(groups, now, 5, untimed).Countdown.Contains("Global TBD"));
+            Check(!QuotaBudgetView.Create(groups, now, 5, untimed with { ExpectedAt = now }).Countdown.Contains("Global"));
         }
         finally { foreach (var group in groups) group.Dispose(); L.Apply("zh-CN"); }
     }),

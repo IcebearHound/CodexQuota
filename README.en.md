@@ -37,6 +37,10 @@ Among accounts at or above 100%, the panel favors the earliest reset. If all are
 
 Each window’s pace is the percentage of quota left divided by the percentage of time left. For each account, the panel takes the lower pace and lower balance across the 5-hour and weekly windows, then averages accounts equally, regardless of plan price. Duplicate sign-ins for the same workspace count once. Exhausted accounts count as zero. API credits, cached or failed readings and expired windows awaiting refresh are excluded. Partial coverage appears as a count, such as “3/4 counted”.
 
+When a **global reset** is announced, the bar shows both countdowns, earliest first. Each active window uses the earlier reset to estimate pace. “≈” marks an estimate. If the forecast has no time or its target has passed, pace uses the normal cycle. Refresh to confirm the actual balance.
+
+**Reset cards** appear as a separate count. Hover for the earliest known expiration and its account. If quota runs out, the bar suggests manual redemption when a card is available. Neither a grant announcement nor an unused card increases the balance or pace.
+
 ## Explore recent usage
 
 Open **Settings → Usage statistics**. The chart icon and the compact panel, taskbar, and tray menus open the same tab. Pick today, 7 days or 30 days, then select a metric to chart. Hover to inspect a period; the heatmap shows which local hours were busiest.

@@ -118,6 +118,25 @@ internal static class StatisticsSmoke
         Check(window.BudgetPanel.DataContext is QuotaBudgetView { Action: "放慢使用", Coverage: "计入 3/4" },
             "the open budget follows the selected language");
         if (output != null) ProductScreenshotSmoke.Capture(host, output, "statistics-accounts.png");
+        var current = main.AccountList.Items.OfType<AccountGroupViewModel>().SelectMany(g => g.Workspaces).Single(a => a.Record.IsCurrent).Snapshot!;
+        var now = DateTimeOffset.UtcNow;
+        current.ResetCreditAvailableCount = 2;
+        current.ResetCredits = [new() { Id = "first", ExpiryKnown = true, ExpiresAt = now.AddDays(2).ToUnixTimeSeconds() }];
+        main.ResetStatus.Update(new("forecast", PromotionalResetKind.Global, now, now.AddMinutes(90), null), now);
+        await Settle(host);
+        Check(main.BudgetSummary.Content is QuotaBudgetView revised && ReferenceEquals(revised, window.BudgetPanel.DataContext)
+            && revised.Pace.StartsWith('≈') && revised.Remaining == "23%" && revised.Countdown.StartsWith("全局 ≈")
+            && revised.Countdown.Contains("自然") && revised.CardLabel == "重置卡 ×2" && revised.Hint.Contains("到期")
+            && revised.Comparisons.All(w => w.TimeText.StartsWith('≈')), "a live announcement updates the main and open detail views together");
+        if (output != null)
+        {
+            ProductScreenshotSmoke.Capture(main, output, "budget-resets.png");
+            ProductScreenshotSmoke.Capture(window.BudgetPanel, output, "budget-resets-detail.png");
+        }
+        current.ResetCreditAvailableCount = null;
+        current.ResetCredits.Clear();
+        main.ResetStatus.Update(null);
+        Check(main.BudgetSummary.Content is QuotaBudgetView { Pace: "46%", HasCardLabel: false }, "withdrawn forecasts restore natural pace");
         window.ConsumptionTab.IsChecked = true;
         await Settle(host);
         Check(window.ConsumptionPage.IsVisible && !window.OverviewPage.IsVisible && !window.AccountsPage.IsVisible &&

@@ -40,6 +40,30 @@ internal static class QuotaBudgetRegression
 
         var idle = Reading(Window(100, 167, 10080));
         Check(AccountBudget.Measure("idle", idle, true, now) is { Pace: 100, NextReset: null }, "moving weekly timer is not a deadline");
+        var global = now.AddHours(1);
+        var early = AccountBudget.Measure("A", half, false, now, global)!;
+        Check(early is { Pace: 150, Remaining: 30, NextReset.IsGlobal: true } && early.NextReset.At == global &&
+            early.NextScheduledReset!.At == now.AddHours(2.5), "global forecast shortens the planning horizon, not the actual balance");
+        var mixed = AccountBudget.Measure("B", Reading(Window(20, .5), Window(40, 84, 10080)), false, now, global)!;
+        Check(mixed is { Pace: 200, NextReset.IsGlobal: false, Windows: [{ UsesForecast: false }, { UsesForecast: true }] } &&
+            mixed.Windows[1].ReserveAfter(TimeSpan.FromMinutes(30)) == 20, "a natural reset can precede a global weekly refill");
+        Check(AccountBudget.Measure("A", half, false, now, now) is { Pace: 60, NextReset.IsGlobal: false } &&
+            AccountBudget.Measure("idle", idle, true, now, global) is { Pace: 100, NextReset: null } &&
+            AccountBudget.Measure("stale", half, false, now.AddHours(3), now.AddHours(4)) is null,
+            "a forecast cannot revive stale readings, start a pending timer or stand in for delivery");
+
+        var depleted = Reading(Window(0, 2));
+        depleted.ResetCreditAvailableCount = 3;
+        depleted.ResetCredits = [new() { Id = "expired", ExpiryKnown = true, ExpiresAt = now.ToUnixTimeSeconds() },
+            new() { Id = "next", ExpiryKnown = true, ExpiresAt = global.ToUnixTimeSeconds() },
+            new() { Id = "permanent", ExpiryKnown = true }];
+        var cards = AccountBudget.Measure("C", depleted, false, now);
+        Check(new QuotaBudget([cards]) is { CardCount: 2, Remaining: 0, Pace: 0, FirstChoice: null } &&
+            cards!.Cards!.FirstExpiry == global, "manual cards exclude expired grants and never refill quota automatically");
+        depleted.ResetCreditAvailableCount = 1;
+        depleted.ResetCredits.Clear();
+        Check(new QuotaBudget([cards, AccountBudget.Measure("D", depleted, false, now)])
+            is { CardCount: 3, FirstCards.Name: "C" }, "include counts without details but prefer the earliest known expiry");
         half.OrdinaryUsageAllowed = false;
         Check(AccountBudget.Measure("blocked", half, false, now) is null, "blocked quota is not spendable");
         Check(Measure("bad", Window(50, 2), Window(60, 3)) is null &&
