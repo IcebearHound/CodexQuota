@@ -22,6 +22,7 @@ public sealed record CodexActivitySnapshot(CodexActivityKind Kind, int Running =
     public string? RestartThreadId { get; init; }
     public string? QuotaBlockedThreadId { get; init; }
     public IReadOnlyList<CodexObservedTurn> Turns { get; init; } = [];
+    public IReadOnlySet<string>? PendingInputKeys { get; init; }
 }
 
 public sealed class CodexActivityCheckpoint
@@ -205,12 +206,15 @@ public sealed class CodexSessionActivity(string? threadId = null)
             : waiting > 0 ? CodexActivityKind.NeedsInput
             : running > 0 ? CodexActivityKind.Working
             : states.Length > 0 ? CodexActivityKind.Completed : CodexActivityKind.Unknown;
-        var pending = string.Join("\n", observations.SelectMany(session => session.inputs.Keys).Order());
-        var attention = waiting > 0 ? Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(pending))) : "";
+        // Only a new request needs an alert. Answering part of a batch also changes the aggregate token.
+        var pending = waiting == 0 ? null : observations.SelectMany(session =>
+            session.inputs.Keys.Select(id => $"{session.ThreadId}/{id}")).ToHashSet(StringComparer.Ordinal);
+        var attention = pending is null ? "" : Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join("\n", pending.Order(StringComparer.Ordinal)))));
         var interrupted = observations.Where(session => session.Kind == CodexActivityKind.Paused && session.ThreadId is not null)
             .Select(session => new CodexInterruptedTask(session.ThreadId!, session.InterruptedAt))
             .OrderByDescending(task => task.InterruptedAt).DistinctBy(task => task.ThreadId).ToArray();
-        var snapshot = new CodexActivitySnapshot(kind, running, waiting, states.Length, attention, interrupted.Length > 0 ? interrupted : null);
+        var snapshot = new CodexActivitySnapshot(kind, running, waiting, states.Length, attention, interrupted.Length > 0 ? interrupted : null)
+        { PendingInputKeys = pending };
         if (restartSince is null) return snapshot;
         var visible = observations.Where(session => session.ThreadId is not null && !session.IsInternal && session.AttachedParentId is null);
         return snapshot with

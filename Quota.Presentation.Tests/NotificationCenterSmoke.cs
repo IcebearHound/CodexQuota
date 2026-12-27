@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.IO;
 using System.Reflection;
+using System.Text.Json;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -141,6 +142,54 @@ internal static class NotificationCenterSmoke
         Check(restored.Entries.Count == 6 && !restored.HasUnread && Find<ItemsControl>("HistoryList").Items.Count == 6
             && restored.Entries.Single(entry => entry.Id == quota.Id).Targets!.SequenceEqual([key]),
             "Restarted inbox restores history, order, and read state");
+
+        var activity = Field("activity");
+        var original = (CodexActivitySnapshot)activity.GetValue(main)!;
+        var savedIds = main.Inbox.Entries.Select(entry => entry.Id).ToArray();
+        var first = new CodexSessionActivity(Guid.NewGuid().ToString());
+        var second = new CodexSessionActivity(Guid.NewGuid().ToString());
+        void Observe()
+        {
+            activity.SetValue(main, CodexSessionActivity.Aggregate([first, second], DateTimeOffset.MinValue, null));
+            Call("UpdateCodexStatus");
+        }
+        static void Input(CodexSessionActivity chat, string id, bool answered = false) =>
+            chat.Apply(JsonSerializer.SerializeToElement(new { type = "response_item",
+                payload = new { type = answered ? "function_call_output" : "function_call", name = "request_user_input", call_id = id } }));
+        Input(first, "one"); Observe();
+        Input(second, "two"); Observe();
+        await Settle();
+        var pending = main.Inbox.Entries[0];
+        Check(history.Items.Count == savedIds.Length + 1 && main.Inbox.UnreadCount == 1 && pending.Targets?.Length == 2
+            && NotificationGlyph.GetState(bell) == NotificationBadge.Important, "Two waiting chats share one actionable input alert");
+        Capture("notification-center-waiting");
+        notification.Dismiss();
+        main.Inbox.MarkRead(pending.Id);
+        Input(first, "one", answered: true); Observe();
+        restored.Load(store);
+        Check(!notification.IsVisible && restored.Entries[0].Id == pending.Id && restored.Entries[0].IsRead
+            && restored.Entries[0].Targets is [var remaining] && remaining == second.ThreadId,
+            "A partial reply updates only the remaining chat without replaying the alert or undoing read status");
+        Input(second, "next"); Observe();
+        Check(notification.IsVisible && main.Inbox.UnreadCount == 1 && main.Inbox.Entries[0].Id != pending.Id,
+            "A new question in the remaining chat alerts again");
+        Input(second, "two", answered: true); Observe();
+        Input(second, "next", answered: true); Observe();
+        await Settle();
+        Check(history.Items.Count == savedIds.Length && NotificationGlyph.GetState(bell) == NotificationBadge.None
+            && store.LoadNotificationHistory().Select(entry => entry.Id).SequenceEqual(savedIds),
+            "The last answer retires the input row and badge without disturbing saved history");
+        Capture("notification-center-answered");
+        activity.SetValue(main, original); Call("UpdateCodexStatus");
+
+        var legacy = new NotificationEntry(Guid.NewGuid(), DateTimeOffset.UtcNow, "需要你的输入", "Legacy",
+            NotificationCategory.Session, NotificationTone.Warning, NotificationDestination.Thread);
+        store.SaveNotificationHistory([legacy, legacy with { Id = Guid.NewGuid(), Title = "Your input is needed",
+            Destination = NotificationDestination.None, IsRead = true }, .. main.Inbox.Entries]);
+        restored.Load(store);
+        Check(restored.Entries.Select(entry => entry.Id).SequenceEqual(savedIds)
+            && store.LoadNotificationHistory().Select(entry => entry.Id).SequenceEqual(savedIds),
+            "Upgrading retires both read and unread legacy input alerts in either language");
 
         var waiting = new CodexActivitySnapshot(CodexActivityKind.NeedsInput, Waiting: 1);
         var banked = reset with { Kind = PromotionalResetKind.Banked };

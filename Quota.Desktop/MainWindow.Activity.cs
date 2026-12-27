@@ -21,7 +21,7 @@ public partial class MainWindow
     private bool activityStarted;
     private bool activityReading;
     private readonly SemaphoreSlim activityObservation = new(1);
-    private string lastAttention = "";
+    private IReadOnlySet<string>? lastInputKeys;
     private NotificationEntry? inputNotification;
     private readonly HashSet<string> lastSessionAttention = [];
     private string? activityPersistenceNotice;
@@ -165,18 +165,44 @@ public partial class MainWindow
             OpenNotification(entry with { Targets = WaitingThreads(activity) });
     }
 
+    private bool UpdateInputNotification(CodexActivitySnapshot display)
+    {
+        if (!CodexStatus.NeedsInput)
+        {
+            // Neither the startup placeholder nor a failed read confirms that a request was answered.
+            if (display.Kind == CodexActivityKind.Unknown && display.ReadIssue != CodexActivityReadIssue.NoSessionEvents) return false;
+            inputNotification = null;
+            lastInputKeys = null;
+            Inbox.SetPendingInput(null);
+            return false;
+        }
+        var key = "input/" + display.AttentionToken;
+        if (inputNotification?.Occurrence == key) return false;
+        var targets = WaitingThreads(display);
+        var partialReply = lastInputKeys is not null && display.PendingInputKeys?.IsProperSubsetOf(lastInputKeys) == true;
+        lastInputKeys = display.PendingInputKeys;
+        if ((Inbox.PendingInput ?? inputNotification) is { } previous && (previous.Occurrence == key || partialReply))
+        {
+            inputNotification = previous with { Occurrence = key, Targets = targets };
+            // Keep the flyout actionable without restoring a manually cleared history row.
+            if (Inbox.PendingInput is not null) Inbox.SetPendingInput(inputNotification);
+            return false;
+        }
+        inputNotification = new(Guid.NewGuid(), DateTimeOffset.UtcNow, L.F("需要你的输入", "Your input is needed"),
+            CodexStatus.InputMessage, NotificationCategory.Session, NotificationTone.Warning,
+            NotificationDestination.Thread, Occurrence: key, Targets: targets);
+        Inbox.SetPendingInput(inputNotification);
+        PresentAttentionNotification(key, inputNotification, "bell", CodexStatusViewModel.WarningColor, open: OpenWaitingInput);
+        return true;
+    }
+
     private void UpdateActivityNotification(CodexActivitySnapshot display)
     {
-        var inputKey = CodexStatus.NeedsInput ? "input/" + display.AttentionToken : "";
-        if (!CodexStatus.NeedsInput) inputNotification = null;
+        if (exiting) return;
+        var newInput = UpdateInputNotification(display);
         var unread = CodexStatus.SessionIssues.Where(issue => !issue.IsRead).ToArray();
         var fresh = unread.Where(issue => !lastSessionAttention.Contains(issue.Key + "/" + issue.Occurrence)).ToArray();
-        if (inputKey.Length > 0 && inputKey != lastAttention)
-        {
-            inputNotification = ShowAttentionNotification(inputKey, L.F("需要你的输入", "Your input is needed"), CodexStatus.InputMessage,
-                "bell", CodexStatusViewModel.WarningColor, NotificationDestination.Thread, WaitingThreads(display));
-        }
-        else if (fresh.Length > 0 && display.Kind != CodexActivityKind.Offline)
+        if (!newInput && fresh.Length > 0 && display.Kind != CodexActivityKind.Offline)
         {
             var issue = fresh[0];
             ShowAttentionNotification("session/" + issue.Key + "/" + issue.Occurrence,
@@ -188,11 +214,10 @@ public partial class MainWindow
                 issue.ThreadId is { } id ? [id] : null);
         }
         else if (attentionNotification is { IsVisible: true } notification
-            && (notification.NotificationKey.StartsWith("input/", StringComparison.Ordinal) && inputKey.Length == 0
+            && (notification.NotificationKey.StartsWith("input/", StringComparison.Ordinal) && !CodexStatus.NeedsInput
                 || notification.NotificationKey.StartsWith("session/", StringComparison.Ordinal)
                     && (display.Kind == CodexActivityKind.Offline || !unread.Any(issue => notification.NotificationKey == "session/" + issue.Key + "/" + issue.Occurrence))))
             notification.Dismiss();
-        lastAttention = inputKey;
         lastSessionAttention.Clear();
         lastSessionAttention.UnionWith(unread.Select(issue => issue.Key + "/" + issue.Occurrence));
     }
