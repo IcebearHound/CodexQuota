@@ -82,11 +82,11 @@ After sign-in, the app uses your Codex username or, if unavailable, your email a
 
 ### Switch accounts when quota runs out
 
-After connecting a backup account, enable **Switch accounts when quota runs out** under **Connect accounts** in the first-run guide or under **Settings → Accounts**. It is off by default. When a refresh confirms the active account's Codex quota is exhausted, Codex Quota rechecks the backup before switching. It leaves the account unchanged if no backup has quota, the desktop app cannot close normally, or Codex is running only in the CLI.
+After connecting a backup, enable **Switch accounts when quota runs out** under **Connect accounts** in the guide or **Settings → Accounts**. It is off by default. Once Codex Quota verifies that the active account is out of quota and a backup has quota, it asks the desktop app to quit. If it is still running after 8 seconds, Codex Quota forces it to quit, switches accounts, restarts the app and reopens the chat. It leaves the login unchanged if no backup has quota or only the CLI is running.
 
-If Codex keeps running after you close its window, quit it from the menu or system tray. The widget retries on later refreshes and warns only once for consecutive failures with the same cause on the same account. The warning clears when the switch succeeds or quota recovers.
+To continue work automatically, also enable **Resume tasks after automatic switching** (off by default). The backup receives the context of running and recently quota-blocked desktop tasks. Codex Quota restores goals or uses queued messages first. Only chats with neither get one “继续” (Continue) message. Tasks awaiting input or approval stay pending. With this option off, resume work manually in the reopened chat.
 
-When Codex Quota restarts the desktop app, it reopens the most recently running chat. Standard automatic switching also looks for a recent chat interrupted by a quota error so you can continue manually.
+If the desktop app still cannot quit, Codex Quota keeps the original login, tries to show the window again and retries on later refreshes. It warns only once for consecutive failures with the same cause on the same account. The warning clears when the switch succeeds or quota recovers.
 
 ### Start the weekly window after quota recovers
 

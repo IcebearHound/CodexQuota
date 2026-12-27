@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Diagnostics;
 using System.IO;
 using System.Reflection;
 using System.Text.Json;
@@ -671,10 +672,11 @@ internal static class SwitchingSmoke
         Func<Func<CancellationToken, Task<string?>>?, Func<CancellationToken, Task>?, bool, CancellationToken, Task<CodexRestartOutcome>> restart =
             async (capture, commit, force, token) =>
             {
-                Check(capture is not null && commit is not null && !force, "automatic restart captures a chat and does not force-quit Codex");
+                Check(capture is not null && commit is not null && force, "verified exhaustion allows the tray timeout fallback");
                 Check(ReadAccount(home) == "old-current", "credentials remain unchanged until the old desktop stops");
                 attempts++;
                 if (blocked is { } reason) return reason;
+                await capture!(token);
                 if (differentLogin) WriteAuthentication(home, "external-change");
                 await commit!(token);
                 Check(ReadAccount(home) == "healthy", "the best still-usable different account is committed before relaunch");
@@ -738,6 +740,7 @@ internal static class SwitchingSmoke
             Check(attempts == 6 && Field("automaticSwitchNotice").GetValue(main) is null && banner.IsVisible && notice.Text.Contains("Project groups"),
                 "successful switching clears only its own warning and does not retrigger");
             Console.WriteLine("PASS opt-in failover rechecks quota, preserves changed auth, and serializes restart and commit");
+            await CheckAutomaticContinuation(main, settings, targets[1], current, Refresh);
         }
         finally
         {
@@ -745,6 +748,83 @@ internal static class SwitchingSmoke
             syncField.SetValue(main, originalSync);
             settings.AutoSwitchOnExhaustion = false;
             foreach (var target in targets) { accounts.Remove(target); store.DeleteProfile(target.Record.Id); }
+        }
+    }
+
+    private static async Task CheckAutomaticContinuation(MainWindow main, WidgetSettings settings, AccountViewModel backup,
+        AccountViewModel current, Func<Task> refresh)
+    {
+        var home = AccountSwitcher.CurrentHome;
+        var saved = new[] { "restartCodex", "queueFrenzy", "openThread", "frenzyActivityReader" }.ToDictionary(key => key, key => Field(key).GetValue(main));
+        var now = DateTimeOffset.UtcNow;
+        var blocked = new CodexObservedTurn(Guid.NewGuid().ToString(), "blocked", now.AddMinutes(-4), now, CodexActivityKind.Error, true) { IsDesktop = true };
+        var goal = blocked with { ThreadId = Guid.NewGuid().ToString(), Kind = CodexActivityKind.Working, QuotaBlocked = false };
+        var terminal = goal with { ThreadId = Guid.NewGuid().ToString(), IsDesktop = false };
+        var snapshot = new CodexActivitySnapshot(CodexActivityKind.Error)
+        {
+            RestartThreadId = terminal.ThreadId,
+            QuotaBlockedThreadId = blocked.ThreadId,
+            Turns = [goal, blocked, terminal, blocked with { ThreadId = Guid.NewGuid().ToString(), WaitingForInput = true }],
+            FrenzyGoals = new Dictionary<string, string> { [goal.ThreadId] = "existing-goal" }
+        };
+        var events = new List<string>();
+        var wakes = new List<string>();
+        // Simulate a window closing into the tray: this isolated process has no window and stays alive on stdin.
+        using var tray = Process.Start(new ProcessStartInfo(settings.CodexPath!, "--fake normal")
+            { UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true })!;
+        try
+        {
+            WriteAuthentication(home, "old-current");
+            SetQuota(home, 100, now);
+            settings.ResumeAfterAutoSwitch = true;
+            Field("frenzyActivityReader").SetValue(main, (Func<CancellationToken, Task<CodexActivitySnapshot>>)(_ =>
+            {
+                Check(!tray.HasExited && ReadAccount(home) == "old-current", "capture work while the old desktop owns it");
+                events.Add("capture");
+                return Task.FromResult(snapshot);
+            }));
+            Field("restartCodex").SetValue(main, (Func<Func<CancellationToken, Task<string?>>?, Func<CancellationToken, Task>?, bool, CancellationToken, Task<CodexRestartOutcome>>)Restart);
+            Field("queueFrenzy").SetValue(main, (Func<string, string, IReadOnlyList<FrenzyChat>, DateTimeOffset, Func<UsageSnapshot, bool>, CancellationToken, Task<FrenzyDelivery>>)Queue);
+            Field("openThread").SetValue(main, (Action<Uri>)(uri => { events.Add("wake"); wakes.Add(uri.Segments.Last()); }));
+            await refresh();
+            Check(events.SequenceEqual(["capture", "close", "queue", "launch", "wake", "wake"])
+                && wakes.Count == 2 && wakes.ToHashSet().SetEquals([blocked.ThreadId, goal.ThreadId])
+                && current.Snapshot?.AccountId == "healthy" && !current.AwaitingRestart && !main.FrenzyStatus.Visible,
+                "ordinary exhaustion switches, restarts and wakes only eligible desktop work without enabling Frenzy");
+            Console.WriteLine("PASS a tray-resident desktop exits on timeout, switches accounts and resumes the blocked chat and active goal");
+        }
+        finally
+        {
+            tray.StandardInput.Close();
+            if (!tray.HasExited) tray.Kill();
+            settings.ResumeAfterAutoSwitch = false;
+            foreach (var pair in saved) Field(pair.Key).SetValue(main, pair.Value);
+            ((System.Collections.IDictionary)Field("frenzyAwaiting").GetValue(main)!).Clear();
+        }
+
+        Task<CodexRestartOutcome> Restart(Func<CancellationToken, Task<string?>>? capture, Func<CancellationToken, Task>? commit,
+            bool force, CancellationToken token) => CodexDesktopRestart.RestartPreparedAsync(capture, () =>
+            {
+                events.Add("close");
+                return CodexDesktopRestart.CloseAsync([tray], force, token);
+            }, commit, link =>
+            {
+                Check(link == CodexThreadLink.Create(blocked.ThreadId) && ReadAccount(home) == "healthy", "launch the original chat under the replacement login");
+                events.Add("launch");
+                SetQuota(home, 36, now);
+                return Task.FromResult(CodexRestartOutcome.SessionRequested);
+            }, token);
+        Task<FrenzyDelivery> Queue(string cli, string identity, IReadOnlyList<FrenzyChat> work, DateTimeOffset cutoff,
+            Func<UsageSnapshot, bool> canStart, CancellationToken token)
+        {
+            Check(tray.HasExited && identity == "healthy" && ReadAccount(home) == identity && canStart(backup.Snapshot!)
+                && work.Count == 2 && work.All(chat => chat.InterruptedAt == cutoff)
+                && work.Single(chat => chat.ThreadId == goal.ThreadId).GoalId == "existing-goal", "prepare work only after exit and commit");
+            settings.ResumeAfterAutoSwitch = false;
+            Check(!canStart(backup.Snapshot!), "revoking task transfer during verification prevents submission");
+            settings.ResumeAfterAutoSwitch = true;
+            events.Add("queue");
+            return Task.FromResult(new FrenzyDelivery(work.Select(chat => chat.ThreadId).ToArray(), []));
         }
     }
 

@@ -410,10 +410,10 @@ public partial class MainWindow
     }
 
     private Task<FrenzyDelivery> QueueSwitchWorkAsync(string cli, string identity, IReadOnlyList<FrenzyChat> work, DateTimeOffset cutoff,
-        AccountViewModel? current, FrenzyWatch? watch, CancellationToken token) =>
+        AccountViewModel? current, FrenzyWatch? watch, CancellationToken token, Func<bool>? stillEnabled = null) =>
         queueFrenzy(cli, identity, work, cutoff, reading =>
         {
-            if (reading.AccountId != identity) return false;
+            if (reading.AccountId != identity || stillEnabled?.Invoke() == false) return false;
             if (watch is null) return QuotaFailover.Capacity(reading, DateTimeOffset.UtcNow, FrenzyQuotaAge) is not null;
             if (!SameWatch(watch) || frenzyExpectedCurrent != identity) return false;
             if (current is not null) ObserveFrenzyQuota(current, reading);

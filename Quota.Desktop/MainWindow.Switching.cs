@@ -42,26 +42,34 @@ public partial class MainWindow
     {
         var section = inGuide ? new StackPanel() : SettingsControls.Section(parent, L.F("账号切换", "Account switching"), "arrow-right-left");
         if (inGuide) parent.Children.Add(SettingsControls.Card(section));
+        void SaveOptions()
+        {
+            SaveSettings();
+            if (inGuide && settingsPage == "账号") QueueSettingsRender();
+            if (!inGuide) guideWindow?.RefreshAccountSwitchingOptions();
+        }
+        var resume = SettingsControls.CreateToggle(L.F("换号后自动续跑", "Resume tasks after automatic switching"), "play",
+            settings.ResumeAfterAutoSwitch, L.F("备用账号会收到运行中或因额度中断的桌面任务上下文。无目标且无排队消息时发送一次「继续」。等待输入或审批的任务不续跑。",
+                "The backup receives the context of running or quota-blocked desktop tasks. Only chats without a goal or queued input get one “继续” (Continue) message. Tasks awaiting input or approval stay pending."));
+        resume.IsEnabled = settings.AutoSwitchOnExhaustion;
+        resume.Checked += (_, _) => { settings.ResumeAfterAutoSwitch = true; SaveOptions(); };
+        resume.Unchecked += (_, _) => { settings.ResumeAfterAutoSwitch = false; SaveOptions(); };
         SettingsControls.Toggle(section, L.F("额度耗尽时自动切换账号", "Switch accounts when quota runs out"), "arrow-right-left",
             settings.AutoSwitchOnExhaustion, enabled =>
             {
                 settings.AutoSwitchOnExhaustion = enabled;
+                resume.IsEnabled = enabled;
                 ClearAutomaticSwitchNotice(SwitchReason.Exhaustion);
-                SaveSettings();
-                if (inGuide && settingsPage == "账号") QueueSettingsRender();
-                if (!inGuide) guideWindow?.RefreshAccountSwitchingOptions();
-            }, inGuide ? L.F("需要有额度的备用账号。桌面端会重启并打开原会话，任务需手动续跑。",
-                "Requires a backup with quota. The desktop app restarts and reopens the chat; resume work manually.") :
-                L.F("此开关只控制普通自动换号，与狂暴模式的选账号设置独立。需有已连接且有额度的备用账号。换号会重启运行中的 Codex 桌面端并打开原会话，任务需手动继续。",
-                "This controls ordinary switching only, independently of Frenzy's account selection. Requires a connected backup with quota. A running Codex desktop app restarts and reopens the previous chat so you can continue manually."));
+                SaveOptions();
+            }, L.F("核实备用账号有额度后，重启桌面端并打开原会话。8 秒内未退出会强制关闭。与狂暴模式的选账号设置独立。",
+                "After verifying backup quota, restart the desktop app and reopen the chat. Force quit if it hasn't exited after 8 seconds. Independent of Frenzy's account selection."));
+        section.Children.Add(resume);
         SettingsControls.Toggle(section, L.F("换号时保留本地项目分组", "Keep local project groups when switching"), "layers",
             settings.SyncSidebarProjectGroups, enabled =>
             {
                 settings.SyncSidebarProjectGroups = enabled;
                 if (!enabled) deferredSidebarSync?.Cancel();
-                SaveSettings();
-                if (inGuide && settingsPage == "账号") QueueSettingsRender();
-                if (!inGuide) guideWindow?.RefreshAccountSwitchingOptions();
+                SaveOptions();
             }, inGuide ? L.F("补齐缺失的分组，不复制聊天或云端项目。", "Fill in missing groups without copying chats or cloud projects.") :
                 L.F("退出 Codex 后，将缺失的本地项目分组补到目标账号。保留已有分组，不复制聊天或云端项目。",
                 "After Codex closes, fill in missing local project groups for the destination account. Existing groups, chats, and cloud projects stay unchanged."));
@@ -105,23 +113,55 @@ public partial class MainWindow
                 if (FreshSnapshot(target) is not { } verified || QuotaFailover.Available(loginSnapshot, verified, verifiedAt, maxAge) is null) continue;
                 var name = visibleAccounts.First(group => group.Sources.Contains(target)).Name;
                 var switcher = new AccountSwitcher(store);
+                bool CanSwitch(DateTimeOffset at) => settings.AutoSwitchOnExhaustion && !exiting && accounts.Contains(target)
+                    && QuotaFailover.IsExhausted(loginSnapshot, at, maxAge)
+                    && QuotaFailover.Available(loginSnapshot, verified, at, maxAge) is not null;
+                bool CanResume() => settings.AutoSwitchOnExhaustion && settings.ResumeAfterAutoSwitch && !exiting;
+                bool CanDeliver() => CanResume() && verified.AccountId is { Length: > 0 } id && AccountSwitcher.IsCurrentAccount(id);
+                IReadOnlyList<FrenzyChat> work = [];
+                FrenzyDelivery? delivery = null;
+                var cutoff = default(DateTimeOffset);
                 var outcome = await restartCodex(async cancellationToken =>
                 {
-                    var session = await CaptureRestartSessionAsync(cancellationToken, includeQuotaBlocked: true);
-                    if (!settings.AutoSwitchOnExhaustion) throw new OperationCanceledException();
+                    string? session;
+                    if (CanResume() && loginSnapshot.AccountId is { Length: > 0 } && verified.AccountId is { Length: > 0 })
+                    {
+                        var since = DateTimeOffset.UtcNow;
+                        var observed = await ReadFrenzyActivityAsync(cancellationToken, since);
+                        work = CaptureSwitchWork(observed, since, includeParked: false);
+                        // The most recent turn may belong to an independent CLI, not this desktop.
+                        session = work.FirstOrDefault(chat => chat.ThreadId == observed.RestartThreadId)?.ThreadId
+                            ?? work.FirstOrDefault(chat => chat.ThreadId == observed.QuotaBlockedThreadId)?.ThreadId
+                            ?? PreferredSwitchThread(work);
+                    }
+                    else session = await CaptureRestartSessionAsync(cancellationToken, includeQuotaBlocked: true);
+                    if (!CanSwitch(DateTimeOffset.UtcNow)) throw new OperationCanceledException();
+                    if (loginSnapshot.AccountId is { Length: > 0 } id && !AccountSwitcher.IsCurrentAccount(id))
+                        throw new CodexException("读取时账号发生变化，请刷新后重试。");
                     return session;
                 }, async cancellationToken =>
                 {
-                    var commitTime = DateTimeOffset.UtcNow;
-                    if (!settings.AutoSwitchOnExhaustion || !QuotaFailover.IsExhausted(loginSnapshot, commitTime, maxAge)
-                        || QuotaFailover.Available(loginSnapshot, verified, commitTime, maxAge) is null) return;
+                    cutoff = DateTimeOffset.UtcNow;
+                    if (!CanSwitch(cutoff)) return;
                     await switcher.CommitVerifiedAsync(target.Record, verified, cancellationToken, loginSnapshot.AccountId);
                     committed = true;
                     SetPendingRestart(current, DateTimeOffset.UtcNow);
                     deferredSidebarSync?.Cancel();
                     if (SidebarTransfer(loginSnapshot.AccountId, verified.AccountId) is { } transfer)
                         await SyncSidebarAfterCloseAsync(transfer, false, cancellationToken);
-                }, false, lifetime.Token);
+                    if (work.Count == 0 || !CanResume() || verified.AccountId is not { } identity) return;
+                    work = MarkSwitchInterruption(work, cutoff);
+                    try
+                    {
+                        delivery = await QueueSwitchWorkAsync(cli, identity, work, cutoff, current, null, cancellationToken, CanDeliver);
+                    }
+                    catch (Exception error) when (error is CodexException or IOException or UnauthorizedAccessException
+                        or JsonException or System.ComponentModel.Win32Exception or InvalidOperationException)
+                    {
+                        // A failed queue check must not turn a successful desktop restart into a failed switch.
+                        delivery = new([], work.Select(chat => chat.ThreadId).ToArray());
+                    }
+                }, true, lifetime.Token);
 
                 if (RestartBlockedMessage(outcome) is { } blocked)
                 {
@@ -130,10 +170,17 @@ public partial class MainWindow
                 else if (committed)
                 {
                     ConfirmSwitch(current, verified, outcome);
+                    var requestedResume = false;
+                    if (delivery is not null && !current.AwaitingRestart && verified.AccountId is { } identity && CanDeliver())
+                    {
+                        WakeSwitchWork(delivery, work, cutoff, identity, null, reportDeferred: true);
+                        requestedResume = delivery.Wake.Count > 0;
+                    }
                     await RefreshAccountTrackedAsync(cli, current);
                     var detail = outcome switch
                     {
                         CodexRestartOutcome.SwitchedWhileOffline => L.F("下次打开 Codex 时将使用新账号。", "The new account will be used the next time Codex opens."),
+                        _ when requestedResume => L.F("Codex 已重启，已请求续跑原任务。", "Codex restarted. Requested resumption of the original tasks."),
                         CodexRestartOutcome.SessionRequested => L.F("已请求打开重启前的会话。", "Requested to reopen the previous chat."),
                         CodexRestartOutcome.SessionUnavailable => L.F("Codex 已重启，请从异常会话列表打开原会话。", "Codex restarted. Open the previous chat from Session Issues."),
                         _ => L.F("Codex 已重启。", "Codex restarted.")
@@ -148,7 +195,7 @@ public partial class MainWindow
                 return;
             }
         }
-        catch (OperationCanceledException) when (exiting || lifetime.IsCancellationRequested || !settings.AutoSwitchOnExhaustion) { }
+        catch (OperationCanceledException) { }
         catch (Exception error) when (error is CodexException or IOException or UnauthorizedAccessException or System.Text.Json.JsonException
             or System.ComponentModel.Win32Exception or System.Runtime.InteropServices.COMException or InvalidOperationException)
         {

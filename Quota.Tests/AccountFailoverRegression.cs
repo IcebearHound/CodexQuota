@@ -82,8 +82,17 @@ internal static class AccountFailoverRegression
         Check(outcome == CodexRestartOutcome.SessionRequested && order.SequenceEqual(["capture", "close", "commit", "launch"]),
             "capture the chat before stopping and commit before relaunch");
         order.Clear();
-        outcome = await CodexDesktopRestart.RestartPreparedAsync(Capture, () => Task.FromResult(false), Commit, Launch, CancellationToken.None);
+        outcome = await CodexDesktopRestart.RestartPreparedAsync(Capture, () => Task.FromResult(false), Commit, Launch, CancellationToken.None, () => false);
         Check(outcome == CodexRestartOutcome.StillRunning && order.SequenceEqual(["capture"]), "no credentials change and no launch when the desktop stays running");
+        order.Clear();
+        outcome = await CodexDesktopRestart.RestartPreparedAsync(Capture, () => Task.FromResult(false), Commit, link =>
+        {
+            Check(link is null, "never hand a chat to the exhausted login on a failed shutdown");
+            order.Add("restore");
+            return Task.FromResult(CodexRestartOutcome.Restarted);
+        }, CancellationToken.None, () => true);
+        Check(outcome == CodexRestartOutcome.StillRunning && order.SequenceEqual(["capture", "restore"]),
+            "a failed switch restores a tray-hidden window without changing credentials or reporting a successful restart");
         order.Clear();
         try
         {

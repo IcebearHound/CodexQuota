@@ -70,6 +70,8 @@ public static class CodexDesktopRestart
     private static async Task<CodexRestartOutcome> OpenOrRestartCoreAsync(Func<CancellationToken, Task<string?>>? captureSession,
         Func<CancellationToken, Task>? switchAuthentication, bool allowForce, CancellationToken cancellationToken, DateTime? readySinceUtc)
     {
+        using var current = Process.GetCurrentProcess();
+        var sessionId = current.SessionId;
         var processes = Process.GetProcessesByName("ChatGPT").Concat(Process.GetProcessesByName("Codex")).ToArray();
         var targets = new List<Process>();
         string? executable = null;
@@ -78,7 +80,12 @@ public static class CodexDesktopRestart
             foreach (var process in processes)
             {
                 string? path;
-                try { path = UpdateMaintenance.ProcessImage(process); } catch (Exception error) when (error is Win32Exception or InvalidOperationException) { continue; }
+                try
+                {
+                    if (process.SessionId != sessionId) continue;
+                    path = UpdateMaintenance.ProcessImage(process);
+                }
+                catch (Exception error) when (error is Win32Exception or InvalidOperationException) { continue; }
                 if (!IsDesktopExecutable(path)) continue;
                 executable = path; targets.Add(process);
             }
@@ -101,7 +108,7 @@ public static class CodexDesktopRestart
             if (applicationId is null) return CodexRestartOutcome.Unavailable;
             return await RestartPreparedAsync(captureSession, () => CloseDesktopAsync(targets, allowForce, cancellationToken),
                 switchAuthentication, session => LaunchAsync(session, () => ActivateApplication(applicationId),
-                    WaitForDesktopWindowAsync, OpenSession), cancellationToken);
+                    WaitForDesktopWindowAsync, OpenSession), cancellationToken, () => !HasDesktopWindow(sessionId));
         }
         finally { foreach (var process in processes) process.Dispose(); }
     }
@@ -123,7 +130,13 @@ public static class CodexDesktopRestart
         catch (OperationCanceledException)
         {
             if (!allowForce || cancellationToken.IsCancellationRequested) return false;
-            foreach (var process in owners) { try { if (!process.HasExited) process.Kill(true); } catch (InvalidOperationException) { } }
+            // Only the captured desktop processes and their app servers own this restart.
+            // A recursive kill can also terminate independent tools launched from the desktop.
+            foreach (var process in owners)
+            {
+                try { if (!process.HasExited) process.Kill(); }
+                catch (Exception error) when (error is InvalidOperationException or Win32Exception) { }
+            }
             // Bound the forced shutdown too, without leaving a fully closed desktop unlaunched on cancellation.
             using var forcedDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(8));
             try { await Task.WhenAll(owners.Select(process => process.WaitForExitAsync(forcedDeadline.Token))); }
@@ -133,11 +146,18 @@ public static class CodexDesktopRestart
     }
 
     internal static async Task<CodexRestartOutcome> RestartPreparedAsync(Func<CancellationToken, Task<string?>>? captureSession,
-        Func<Task<bool>> close, Func<CancellationToken, Task>? switchAuthentication, Func<Uri?, Task<CodexRestartOutcome>> launch, CancellationToken cancellationToken)
+        Func<Task<bool>> close, Func<CancellationToken, Task>? switchAuthentication, Func<Uri?, Task<CodexRestartOutcome>> launch,
+        CancellationToken cancellationToken, Func<bool>? windowMissing = null)
     {
         var session = captureSession is null ? null : CodexThreadLink.Create(await captureSession(cancellationToken));
         cancellationToken.ThrowIfCancellationRequested();
-        if (!await close()) return CodexRestartOutcome.StillRunning;
+        if (!await close())
+        {
+            // CloseMainWindow may only hide Codex in the tray. Bring the original
+            // login back into view without sending it a chat or committing a switch.
+            if (windowMissing?.Invoke() == true) await launch(null);
+            return CodexRestartOutcome.StillRunning;
+        }
 
         // Once the old desktop is closed, reopen it even if committing new credentials fails.
         CodexRestartOutcome outcome;

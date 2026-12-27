@@ -143,6 +143,7 @@ public sealed class WidgetSettings
     public bool AutoSwitchForIdleWeek { get; set; }
     public bool AutoRefreshScheduledReset { get; set; }
     public bool AutoSwitchOnExhaustion { get; set; }
+    public bool ResumeAfterAutoSwitch { get; set; }
     public DateTimeOffset? PendingCodexRestartAt { get; set; }
     public string[] FrenzyProfiles { get; set; } = [];
     public string? LastPromotionalResetNotice { get; set; }

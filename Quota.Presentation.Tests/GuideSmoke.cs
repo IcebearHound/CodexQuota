@@ -190,10 +190,12 @@ internal static class GuideSmoke
     private static async Task CheckAccountSwitchingPreference(GuideWindow guide, MainWindow main, AccountStore store, string[] args)
     {
         const string label = "Switch accounts when quota runs out";
+        const string resumeLabel = "Resume tasks after automatic switching";
         const string groupsLabel = "Keep local project groups when switching";
         CheckBox Toggle(Window window, string name = label) => Descendants<CheckBox>(window).Single(box => AutomationProperties.GetName(box) == name);
         guide.ShowPage(1); await Settle(guide);
         Check(Toggle(guide).IsChecked == false && !store.LoadSettings().AutoSwitchOnExhaustion, "first-run guide defaults to manual switching");
+        Check(!Toggle(guide, resumeLabel).IsEnabled && !store.LoadSettings().ResumeAfterAutoSwitch, "automatic task transfer requires a separate opt-in");
         Check(Toggle(guide, groupsLabel).IsChecked == true && store.LoadSettings().SyncSidebarProjectGroups, "sidebar groups are kept by default");
         Toggle(guide).IsChecked = true;
         Check(store.LoadSettings().AutoSwitchOnExhaustion, "the guide persists opt-in");
@@ -202,6 +204,10 @@ internal static class GuideSmoke
         Descendants<RadioButton>(settings).Single(tab => AutomationProperties.GetName(tab) == "Accounts").IsChecked = true;
         await Settle(settings);
         Check(Toggle(settings).IsChecked == true, "Settings → Accounts reflects the guide choice");
+        Check(Toggle(settings, resumeLabel).IsEnabled && Toggle(settings, resumeLabel).IsChecked == false
+            && AutomationProperties.GetHelpText(Toggle(settings, resumeLabel)).Contains("context"), "switching alone grants no permission to resume tasks");
+        Toggle(settings, resumeLabel).IsChecked = true; await Settle(guide);
+        Check(Toggle(guide, resumeLabel).IsChecked == true && store.LoadSettings().ResumeAfterAutoSwitch, "resumption preference persists and is shared with the guide");
         Toggle(settings, groupsLabel).IsChecked = false; await Settle(guide);
         Check(Toggle(guide, groupsLabel).IsChecked == false && !store.LoadSettings().SyncSidebarProjectGroups, "group sync can be disabled independently");
         var preview = Array.IndexOf(args, "--preview-dir");
@@ -210,6 +216,7 @@ internal static class GuideSmoke
             Toggle(settings, groupsLabel).BringIntoView(); await Settle(settings);
             Capture(settings, args[preview + 1], "settings-auto-switch-en.png");
         }
+        Toggle(settings, resumeLabel).IsChecked = false;
         Toggle(settings).IsChecked = false; await Settle(guide);
         Check(Toggle(guide).IsChecked == false && !store.LoadSettings().AutoSwitchOnExhaustion, "settings opt-out stays in sync with the guide");
         settings.Close();
