@@ -541,6 +541,39 @@ var cases = new (string Name, Action Verify)[]
         }
         finally { foreach (var group in groups) group.Dispose(); L.Apply("zh-CN"); }
     }),
+    ("the next reset follows its live workspace when the recommended account starts a new week", () =>
+    {
+        var now = DateTimeOffset.FromUnixTimeSeconds(1_800_000_000);
+        var preferred = Source("daily@example.test", "Daily", "daily", 19);
+        var backup = Source("backup@example.test", "Backup", "backup", 100);
+        var later = now.AddDays(6);
+        UsageSnapshot Reading(AccountViewModel account, int minutes, DateTimeOffset due, double used) => new()
+        {
+            FetchedAt = now, Email = account.Record.Email, AccountId = account.Snapshot!.AccountId,
+            Buckets = [new() { Windows = [new() { DurationMinutes = minutes, ResetsAt = due.ToUnixTimeSeconds(), UsedPercent = used }] }]
+        };
+        preferred.SetSnapshot(Reading(preferred, 10080, now.AddHours(3), 70), fromCache: true);
+        backup.SetSnapshot(Reading(backup, 300, now.AddHours(3), 100));
+        var groups = AccountGroupViewModel.Build([preferred, backup]);
+        QuotaBudgetView Read(PromotionalReset? notice = null) => QuotaBudgetView.Create(groups, now, 5, notice);
+        try
+        {
+            Check(Read() is { HasChoice: false, MeterResetOwner: "Backup" });
+            preferred.SetSnapshot(Reading(preferred, 10080, later, 19));
+            var budget = Read();
+            Check(budget is { PriorityName: "Daily", MeterResetOwner: "Backup", MeterCountdown: "3h0m", FlyoutDetail: "Backup · 5 小时" });
+            foreach (var text in new[] { budget.Hint, budget.StripHint, budget.AccessibleName })
+                Check(text.Contains("「Backup」的5 小时额度") && text.Contains("Daily（周）") && text.Contains(later.ToLocalTime().ToString("MM-dd HH:mm")));
+            L.Apply("en");
+            var forecast = Read(new("forecast", PromotionalResetKind.Global, now, now.AddHours(1), null));
+            Check(forecast is { ResetIcon: "globe", MeterResetOwner: null, FlyoutDetail: "Backup · 5-hour" }
+                && forecast.Hint.Contains("Backup (5-hour)") && forecast.Hint.Contains("Daily (weekly)"));
+            backup.SetError("offline");
+            Check(Read() is { MeterResetOwner: null, MeterCountdown: "6d0h", FlyoutDetail: "Use first" } current
+                && !current.Hint.Contains("Backup") && !current.Hint.Contains("3h0m"));
+        }
+        finally { foreach (var group in groups) group.Dispose(); L.Apply("zh-CN"); }
+    }),
     ("group disposal detaches source notifications", () =>
     {
         var one = Source("same@example.com", "one", "w", 20);

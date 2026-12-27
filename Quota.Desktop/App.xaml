@@ -99,10 +99,12 @@
         <local:AppIcon Kind="ticket" Width="13" Height="13" Foreground="{DynamicResource Muted}" Margin="0,0,4,0"/>
         <TextBlock Text="{Binding MeterCards}" Style="{StaticResource PanelCaption}"/>
        </StackPanel>
-       <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-        <local:AppIcon Kind="{Binding ResetIcon}" Width="12" Height="12" Foreground="{DynamicResource Muted}" Margin="0,0,4,0"/>
-        <TextBlock Text="{Binding MeterCountdown}" Style="{StaticResource PanelCaption}"/>
-       </StackPanel>
+       <DockPanel Grid.Column="2" Margin="6,0,0,0" VerticalAlignment="Center" LastChildFill="False">
+        <TextBlock DockPanel.Dock="Right" Text="{Binding MeterCountdown}" Style="{StaticResource PanelCaption}"/>
+        <local:AppIcon DockPanel.Dock="Right" Kind="{Binding ResetIcon}" Width="12" Height="12" Foreground="{DynamicResource Muted}" Margin="5,0,4,0"/>
+        <TextBlock DockPanel.Dock="Right" Text="{Binding MeterResetOwner}" Style="{StaticResource PanelCaption}" TextTrimming="CharacterEllipsis"
+                   Visibility="{Binding ShowMeterResetOwner,Converter={StaticResource Visible}}"/>
+       </DockPanel>
       </Grid>
      </StackPanel>
     </DataTemplate>

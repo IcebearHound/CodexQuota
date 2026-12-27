@@ -23,7 +23,8 @@ internal sealed class QuotaBudgetView(QuotaBudget budget, DateTimeOffset now, Pr
                 for (var i = 0; i < workspaces.Count; i++)
                 {
                     var account = workspaces[i];
-                    var name = workspaces.Count == 1 ? group.Name : L.F("{0} · 工作区 {1}", "{0} · workspace {1}", group.Name, i + 1);
+                    // Keep the distinguishing number visible when a narrow meter trims a long name.
+                    var name = workspaces.Count == 1 ? group.Name : L.F("工作区 {0} · {1}", "workspace {0} · {1}", i + 1, group.Name);
                     yield return !account.IsCached && !account.HasError && account.Snapshot is { } snapshot &&
                         snapshot.FetchedAt <= now && now - snapshot.FetchedAt <= maxAge
                         ? AccountBudget.Measure(name, snapshot, account.WeeklyTimerPending, now, global) : null;
@@ -56,14 +57,23 @@ internal sealed class QuotaBudgetView(QuotaBudget budget, DateTimeOffset now, Pr
         ? L.F("含{0}张卡 {1}", budget.ExpiringCards == 1 ? "With 1 card {1}" : "With {0} cards {1}", budget.ExpiringCards, Percent(budget.Available, true))
         : CardLabel;
     public string ResetIcon => budget.NextReset?.IsGlobal == true ? "globe" : "rotate-cw";
+    // The aggregate selects the actual deadline from a workspace. Display names can be identical or masked.
+    private bool PriorityResetsNext => ReferenceEquals(budget.NextScheduledReset, budget.FirstChoice?.NextScheduledReset);
+    public string? MeterResetOwner => budget.NextReset is { IsGlobal: false } next && (IncludesCards || !PriorityResetsNext)
+        ? next.Name : null;
+    public bool ShowMeterResetOwner => MeterResetOwner is not null;
+    private QuotaDeadline? OtherReset => PriorityResetsNext ? null : budget.NextScheduledReset;
+    public string FlyoutPriority => OtherReset is null ? PriorityName : Priority;
+    public string FlyoutDetail => OtherReset is { } next ? $"{next.Name} · {Window(next.Minutes)}"
+        : HasChoice ? L.F("优先使用", "Use first") : "";
     public string MeterCountdown => budget.NextReset is { } next
         ? (next.IsGlobal ? "≈" : "") + WindowViewModel.CompactCountdown(next.At - now)
         : L.F("未定", "TBD");
     public string Hint => HasPace
-        ? Priority + Environment.NewLine + Balance + Environment.NewLine + Countdown + ResetDetails + Environment.NewLine +
+        ? Priority + Environment.NewLine + Balance + Environment.NewLine + ResetSummary + ResetDetails + Environment.NewLine +
           L.F("中线为均速 100%。点击查看账号额度。", "The center marks an even pace (100%). Click for account quotas.")
         : L.F("暂无有效读数，请刷新额度。", "No live readings. Refresh quota to try again.");
-    public string AccessibleName => L.F("查看账号额度：{0}，{1}，{2}，{3}", "View account quotas: {0}, {1}, {2}, {3}", Priority, Action, PaceCaption, Countdown) + Environment.NewLine + Balance + ResetDetails;
+    public string AccessibleName => L.F("查看账号额度：{0}，{1}，{2}，{3}", "View account quotas: {0}, {1}, {2}, {3}", Priority, Action, PaceCaption, ResetSummary) + Environment.NewLine + Balance + ResetDetails;
     public bool HasPace => budget.Pace.HasValue;
     public double PaceValue => budget.Pace ?? 0;
     public string Remaining => Percent(budget.Remaining);
@@ -87,16 +97,15 @@ internal sealed class QuotaBudgetView(QuotaBudget budget, DateTimeOffset now, Pr
         null => ThemeService.SecondaryColor, _ when budget.Remaining == 0 => ThemeService.DangerColor,
         < 90 => ThemeService.WarningColor, _ => LowBalance ? ThemeService.WarningColor : ThemeService.AccentColor
     };
-    public string Priority => budget.FirstChoice is { } first ? L.F("先用「{0}」", "Use {0} first", first.Name)
-        : budget.Included == 0 ? L.F("请刷新额度", "Refresh quota") : L.F("当前额度已耗尽", "No quota left");
+    public string PriorityName => budget.FirstChoice?.Name ?? (budget.Included == 0
+        ? L.F("请刷新额度", "Refresh quota") : L.F("当前额度已耗尽", "No quota left"));
+    public string Priority => HasChoice ? L.F("先用「{0}」", "Use {0} first", PriorityName) : PriorityName;
     public string PaceLabel => IncludesCards ? L.F("含卡", "+ cards") : L.F("总节奏", "Pace");
     public string StripHint => HasPace
-        ? $"{PaceCaption} · {Action}{Environment.NewLine}{Priority}{Environment.NewLine}{Balance}{ResetDetails}{Environment.NewLine}" +
+        ? $"{PaceCaption} · {Action}{Environment.NewLine}{Priority}{Environment.NewLine}{Balance}{Environment.NewLine}{ResetSummary}{ResetDetails}{Environment.NewLine}" +
           L.F("中线为均速 100%，顶端为 200% 或更高。", "The midpoint is an even pace (100%); the top is 200% or more.")
         : Hint;
     public bool Caution => budget.Pace < 90 || LowBalance;
-    public string PriorityLabel => L.F("优先使用", "Use first");
-    public string PriorityName => budget.FirstChoice?.Name ?? Priority;
     public string Countdown
     {
         get
@@ -113,6 +122,25 @@ internal sealed class QuotaBudgetView(QuotaBudget budget, DateTimeOffset now, Pr
             return budget.NextReset?.IsGlobal == true ? global + " · " + scheduled : scheduled + " · " + global;
         }
     }
+    private string ResetSummary
+    {
+        get
+        {
+            if (budget.NextScheduledReset is not { } next) return Countdown;
+            var summary = notice?.Kind == PromotionalResetKind.Global
+                ? Countdown + Environment.NewLine + ScheduledReset(next)
+                : L.F("「{0}」的{1}额度 · {2}（{3:MM-dd HH:mm}）", "{0} · {1} quota · {2} ({3:MMM d HH:mm})",
+                    next.Name, Window(next.Minutes), Countdown, next.At.ToLocalTime());
+            if (!PriorityResetsNext && budget.FirstChoice?.NextScheduledReset is { } recommended)
+                summary += Environment.NewLine + L.F("推荐账号 · {0}（{1}）· {2:MM-dd HH:mm} 重置",
+                    "Recommended · {0} ({1}) · Resets {2:MMM d HH:mm}",
+                    recommended.Name, Window(recommended.Minutes), recommended.At.ToLocalTime());
+            return summary;
+        }
+    }
+    private static string ScheduledReset(QuotaDeadline next) =>
+        L.F("自然重置 · {0:MM-dd HH:mm} · {1}（{2}）", "Cycle reset · {0:MMM d HH:mm} · {1} ({2})",
+            next.At.ToLocalTime(), next.Name, Window(next.Minutes));
     public bool HasCardLabel => budget.CardCount > 0 || HasPace && notice?.Kind == PromotionalResetKind.Banked;
     public string CardLabel => budget.CardCount > 0 ? L.F("重置卡 ×{0}", "Cards ×{0}", budget.CardCount)
         : HasCardLabel ? L.F("重置卡预告", "Cards announced") : "";
@@ -169,11 +197,8 @@ internal sealed class QuotaBudgetView(QuotaBudget budget, DateTimeOffset now, Pr
         get
         {
             if (budget.NextScheduledReset is not { } next) return HasPace ? L.F("自然重置时间未定", "Cycle reset unknown") : Priority;
-            if (budget.NextReset?.IsGlobal == true)
-                return L.F("自然重置 · {0:MM-dd HH:mm} · {1}（{2}）", "Cycle reset · {0:MMM d HH:mm} · {1} ({2})",
-                    next.At.ToLocalTime(), next.Name, Window(next.Minutes));
-            var sameAccount = next.Name == budget.FirstChoice?.Name;
-            var reset = sameAccount
+            if (budget.NextReset?.IsGlobal == true) return ScheduledReset(next);
+            var reset = PriorityResetsNext
                 ? L.F("{1}额度将在 {0:MM-dd HH:mm} 重置。", "{1} quota resets {0:MM-dd HH:mm}.", next.At.ToLocalTime(), Window(next.Minutes))
                 : L.F("「{0}」的{1}额度将在 {2:MM-dd HH:mm} 重置。", "{0} · {1} quota resets {2:MM-dd HH:mm}.",
                     next.Name, Window(next.Minutes), next.At.ToLocalTime());
@@ -187,7 +212,7 @@ internal sealed class QuotaBudgetView(QuotaBudget budget, DateTimeOffset now, Pr
             }
             if (reserves.Count == 0) return reset;
             var amounts = string.Join(L.F("、", " and "), reserves);
-            return reset + (sameAccount
+            return reset + (PriorityResetsNext
                 ? L.F("此前建议至少保留{0}。", " Until then, keep at least {0}.", amounts)
                 : L.F("此前建议为「{0}」至少保留{1}。", " Until then, keep at least {1} on {0}.", first.Name, amounts));
         }

@@ -28,11 +28,11 @@
        <TextBlock Text="{Binding Action}" DockPanel.Dock="Right" FontSize="11" Foreground="{Binding Color}" FontWeight="SemiBold" Margin="6,0,0,0" VerticalAlignment="Center"/>
        <TextBlock DockPanel.Dock="Right" Text="{Binding CardLabel}" Margin="6,0,0,0" Style="{StaticResource PanelCaption}"
                   VerticalAlignment="Center" Visibility="{Binding HasCardLabel,Converter={StaticResource Visible}}"/>
-       <TextBlock Text="{Binding PriorityName}" FontWeight="SemiBold" FontSize="12" TextTrimming="CharacterEllipsis"/>
+       <TextBlock Text="{Binding FlyoutPriority}" FontWeight="SemiBold" FontSize="12" TextTrimming="CharacterEllipsis"/>
       </DockPanel>
       <DockPanel Margin="0,2,0,0">
-       <TextBlock Text="{Binding PriorityLabel}" FontSize="10.5" Foreground="{DynamicResource Muted}" Visibility="{Binding HasChoice,Converter={StaticResource Visible}}"/>
-       <TextBlock Text="{Binding Countdown}" FontSize="10.5" Foreground="{DynamicResource Muted}" TextAlignment="Right"/>
+       <TextBlock DockPanel.Dock="Right" Text="{Binding Countdown}" FontSize="10.5" Foreground="{DynamicResource Muted}" Margin="5,0,0,0"/>
+       <TextBlock Text="{Binding FlyoutDetail}" FontSize="10.5" Foreground="{DynamicResource Muted}" TextTrimming="CharacterEllipsis"/>
       </DockPanel>
       <DockPanel Margin="0,2,0,0" Visibility="{Binding IncludesCards,Converter={StaticResource Visible}}">
        <TextBlock Text="{Binding ActualBalance}" FontSize="10.5" Foreground="{DynamicResource Muted}" Margin="0,0,6,0"/>

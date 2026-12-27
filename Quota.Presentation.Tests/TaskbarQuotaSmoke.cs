@@ -60,6 +60,15 @@ internal static class TaskbarQuotaSmoke
                     ReferenceEquals(flyout.FlyoutBudget.Content, budget) && strip.StripPaceValue.Text == budget.Pace &&
                     strip.StripBudget.ToolTip as string == budget.StripHint && flyout.FlyoutBudget.ToolTip as string == budget.Hint,
                     "the shared budget still updates and is visible in the flyout with strip recommendations off");
+                Check(budget.MeterResetOwner?.StartsWith(L.F("工作区 2", "workspace 2")) == true && budget.PriorityName.StartsWith(L.F("工作区 1", "workspace 1"))
+                    && Descendants<TextBlock>(main.BudgetSummary).Any(t => t.IsVisible && t.Text == budget.MeterResetOwner)
+                    && Descendants<TextBlock>(flyout.FlyoutBudget).Any(t => t.IsVisible && t.Text == budget.FlyoutDetail),
+                    "both summaries identify the exhausted workspace that resets before the recommended workspace");
+                if (preview is not null && !bar)
+                {
+                    ProductScreenshotSmoke.Capture(main.BudgetSummary, preview, "budget-workspaces.png", main);
+                    ProductScreenshotSmoke.Capture(flyout.FlyoutBudget, preview, "budget-workspaces-flyout.png", flyout.Body);
+                }
                 Check(Percent(bar) == "21%" && ReferenceEquals(strip.DataContext, loginGroup), "the strip reads the local workspace, not the same-email 0% workspace");
                 var resetLabel = (TextBlock)strip.FindName(bar ? "FullResetText" : "ResetText");
                 var layout = (Grid)strip.FindName(bar ? "FullPanel" : "CompactPanel");
