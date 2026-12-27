@@ -144,9 +144,17 @@ public partial class MainWindow
             var status = DialogLayout.Text(threads.Length <= 1 ? problem : "", 12, true);
             body.Children.Add(status);
             if (threads.Length > 1)
+            {
+                var titles = new SessionTitleIndex();
+                titles.Refresh();
                 foreach (var thread in threads)
-                    body.Children.Add(SettingsControls.Action(thread, "chevron-right", () =>
-                    { if (TryOpenNotificationThread(thread)) dialog.Close(); else status.Text = problem; }));
+                {
+                    var button = SettingsControls.Action(titles.DisplayName(thread), "chevron-right", () =>
+                    { if (TryOpenNotificationThread(thread)) dialog.Close(); else status.Text = problem; });
+                    button.ToolTip = thread;
+                    body.Children.Add(button);
+                }
+            }
             body.Children.Add(SettingsControls.Action(L.T("异常会话"), "activity", () => { dialog.Close(); ShowSessionIssues(); }));
         }
         if (entry.Destination is NotificationDestination.Frenzy or NotificationDestination.ResetAnnouncement

@@ -137,7 +137,45 @@ internal static class InterruptedTaskSmoke
             Check(links.Count == 2 && Descendants<TextBlock>(details).Any(text => text.Text.StartsWith("Could not open the original chat.")),
                 "an unavailable chat opens the original notification with a recovery link instead");
             details.Close();
+            File.Move(Path.Combine(archived, latest + ".jsonl"), Path.Combine(sessions, latest + ".jsonl"));
             Console.WriteLine("PASS session notifications open the exact chat and explain unavailable chats");
+
+            CodexObservedTurn Waiting(string id) => new(id, "turn", now, now, CodexActivityKind.NeedsInput, false)
+                { IsDesktop = true, WaitingForInput = true };
+            var pending = new CodexActivitySnapshot(CodexActivityKind.Error, Waiting: 1, AttentionToken: "another-request")
+                { Turns = [Waiting(latest) with { WaitingForInput = false }, Waiting(earlier)] };
+            L.Apply("zh-CN");
+            activityField.SetValue(main, pending); update.Invoke(main, null);
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+            var prompt = flyout.FlyoutInputButton;
+            Check(prompt.IsVisible && AutomationProperties.GetName(prompt).Contains("打开会话"), "input prompt is actionable even with an error lamp");
+            if (previewIndex >= 0 && arguments.Length > previewIndex + 1)
+            {
+                var previous = main.ResetStatus.Current;
+                try
+                {
+                    main.ResetStatus.Update(new("preview", PromotionalResetKind.Global, now, now.AddHours(19), now.AddHours(19)));
+                    flyout.UpdateLayout();
+                    ProductScreenshotSmoke.Capture(flyout.Body, arguments[previewIndex + 1], "flyout-input.png");
+                }
+                finally { main.ResetStatus.Update(previous); }
+            }
+            toast.Dismiss();
+            Click(prompt);
+            Check(links.Count == 3 && links[^1].AbsoluteUri == "codex://threads/" + earlier && main.Inbox.Entries[0].IsRead,
+                "after toast dismissal the input banner opens only the waiting chat and marks the matching entry read");
+            activityField.SetValue(main, pending with { Waiting = 2, AttentionToken = "both", Turns = [Waiting(latest), Waiting(earlier)] });
+            update.Invoke(main, null);
+            Check(AutomationProperties.GetName(prompt).Contains("2 个会话"), "the input action reflects multiple waiting chats");
+            Click(prompt);
+            var chooser = Application.Current.Windows.OfType<Window>().Single(window => window.IsVisible && window != toast && window.Title == main.Inbox.Entries[0].Title);
+            Check(links.Count == 3 && Buttons(chooser, "代码生成与结果核对").Any(), "multiple requests offer named chats instead of opening an arbitrary one");
+            Click(Buttons(chooser, "多会话分析任务").Single());
+            Check(links.Count == 4 && links[^1].AbsoluteUri == "codex://threads/" + earlier, "the selected waiting chat opens");
+            activityField.SetValue(main, new CodexActivitySnapshot(CodexActivityKind.Idle)); update.Invoke(main, null);
+            Click(prompt);
+            Check(!prompt.IsVisible && links.Count == 4, "a resolved input cannot be reopened through a stale prompt");
+            Console.WriteLine("PASS flyout input routes single and multiple waiting chats and clears resolved actions");
         }
         finally
         {

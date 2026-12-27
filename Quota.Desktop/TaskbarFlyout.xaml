@@ -259,7 +259,15 @@
        </StackPanel>
       </Grid>
      </DockPanel>
-     <Border DockPanel.Dock="Top" Background="{DynamicResource ButtonFill}" CornerRadius="8" Padding="9" Margin="3,0,3,6" Visibility="{Binding CodexStatus.NeedsInput,RelativeSource={RelativeSource AncestorType=local:TaskbarFlyout},Converter={StaticResource Visible}}"><TextBlock Text="{Binding CodexStatus.InputMessage,RelativeSource={RelativeSource AncestorType=local:TaskbarFlyout}}" TextWrapping="Wrap" FontSize="11"/></Border>
+     <Button x:Name="FlyoutInputButton" DockPanel.Dock="Top" Click="OpenWaitingInput" Style="{StaticResource NotificationOpenButton}"
+             Background="{DynamicResource ButtonFill}" Padding="8" Margin="3,0,3,6"
+             DataContext="{Binding CodexStatus,RelativeSource={RelativeSource AncestorType=local:TaskbarFlyout}}"
+             Visibility="{Binding NeedsInput,Converter={StaticResource Visible}}" AutomationProperties.Name="{Binding InputAction}">
+      <DockPanel>
+       <local:AppIcon DockPanel.Dock="Right" Kind="chevron-right" Width="13" Height="13" Margin="6,0,0,0"/>
+       <TextBlock Text="{Binding InputAction}" TextWrapping="Wrap" FontSize="11"/>
+      </DockPanel>
+     </Button>
      <Button x:Name="FlyoutBudget" DockPanel.Dock="Top" Margin="3,0,3,4" Style="{StaticResource BudgetSummaryButton}" ContentTemplate="{StaticResource FlyoutPace}" Click="OpenBudget"/>
      <ScrollViewer x:Name="AccountsScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" MaxHeight="432">
       <ItemsControl x:Name="AccountCards"/>

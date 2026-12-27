@@ -21,6 +21,26 @@ internal static class FrenzyDeliveryRegression
         Check(PromotionalResetFeed.ParseState(upcoming, Read("{\"events\":[" + pending.Replace("global", "regional") + "]}"), ResetAt)
             is { Notice: null, LatestGlobalReset: null }, "A promise not classified as global is ignored");
 
+        var holiday = """
+            {"official_signal":{"tweet_id":"first","at":"2026-12-27T01:21:52Z","url":"https://x.com/thsottiaux/status/42",
+             "signal_type":"promise","window":null,"summary":"Tomorrow there is another one to celebrate the holidays. Lands by 4pm PST."}}
+            """;
+        var poll = new DateTimeOffset(2026, 12, 27, 18, 0, 0, TimeSpan.Zero);
+        var deadline = new DateTimeOffset(2026, 12, 28, 8, 0, 0, TimeSpan.FromHours(8));
+        PromotionalResetFeedState Holiday(string signal, string row = pending) =>
+            PromotionalResetFeed.ParseState(Read(signal), Read("{\"events\":[" + row + "]}"), poll);
+        Check(Holiday(holiday) is { Notice: { ExpectedAt: var target, WindowEnd: var end }, LatestGlobalReset: null }
+            && target == deadline && end == deadline, "Tomorrow by 4pm PST uses the Pacific posting date even after midnight UTC");
+        Check(Holiday(holiday.Replace("4pm PST", "4:30 PM PDT")).Notice?.ExpectedAt == deadline.AddMinutes(-30),
+            "Explicit daylight offsets and minutes are respected");
+        foreach (var vague in new[] { "4pm", "4pm PT", "25pm PST" })
+            Check(Holiday(holiday.Replace("4pm PST", vague)).Notice is { ExpectedAt: null }, "No deadline from ambiguous or invalid times");
+        var window = """{"end_at":"2026-12-28T02:00:00Z"}""";
+        var timedRow = pending.Replace("\"pending\"", "\"pending\",\"official_window\":" + window);
+        Check(Holiday(holiday, timedRow).Notice?.ExpectedAt == deadline.AddHours(2)
+            && Holiday(holiday.Replace("null", window.Replace("02:00", "03:00")), timedRow).Notice?.ExpectedAt == deadline.AddHours(3),
+            "Structured signal and matching feed windows take precedence over text");
+
         var completedForecast = Read("""
             {"last_reset_at":"2026-12-02T04:46:02Z","official_signal":null}
             """);

@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace Quota.Core;
 
@@ -107,11 +108,17 @@ public sealed class PromotionalResetFeed(HttpClient http)
             && (signalType is "dated_commitment" or "undated_commitment" or "future_commitment"
                 || signalType == "promise" && GlobalReset(matching)))
         {
-            var (target, end) = Timing(signal, "window");
             var banked = Banked(signal) || Banked(matching);
             // A previous rollout can be recorded after the next one is announced.
             var global = !banked && GlobalReset(matching) && !Completed(matching)
                 && (!(lastResetAt >= announced && lastResetAt <= now) || lastResetId is not null && lastResetId != id);
+            var (target, end) = Timing(signal, "window");
+            if (global && target is null)
+            {
+                (target, end) = Timing(matching, "official_window");
+                if (target is null)
+                    target = end = TomorrowDeadline(signal.Str("summary") ?? matching.Str("summary"), announced);
+            }
             var notice = new PromotionalReset(id, banked ? PromotionalResetKind.Banked : PromotionalResetKind.Global, announced, target, end,
                 banked && matching.Str("banked_state") == "available");
             if ((global || banked) && matching.Bool("preview") != true && now <= notice.WatchUntil) return new(notice, observed);
@@ -130,5 +137,20 @@ public sealed class PromotionalResetFeed(HttpClient http)
                     target, end, evt.Str("banked_state") == "available") { IsAnnouncement = false };
             }).Where(evt => evt.Id.Length != 0).MaxBy(evt => evt.AnnouncedAt);
         return new(bankedHistory, observed);
+    }
+
+    private static DateTimeOffset? TomorrowDeadline(string? summary, DateTimeOffset announced)
+    {
+        // Some commitments have no structured window. Interpret "tomorrow" in the
+        // post's explicit time zone, not relative to the polling date or the PC.
+        if (summary is not { Length: > 0 and <= 1000 }) return null;
+        var match = Regex.Match(summary,
+            @"\btomorrow\b.{0,120}?\bby\s+(?<time>[0-9]{1,2}(?::[0-9]{2})?\s*[ap]m)\s+(?<zone>PST|PDT)\b",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Singleline);
+        if (!match.Success || !TimeOnly.TryParseExact(match.Groups["time"].Value, ["htt", "h:mmtt", "h tt", "h:mm tt"],
+            CultureInfo.InvariantCulture, DateTimeStyles.None, out var time)) return null;
+        var offset = TimeSpan.FromHours(match.Groups["zone"].Value.Equals("PST", StringComparison.OrdinalIgnoreCase) ? -8 : -7);
+        var tomorrow = announced.ToOffset(offset).Date.AddDays(1);
+        return new DateTimeOffset(tomorrow + time.ToTimeSpan(), offset);
     }
 }

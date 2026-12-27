@@ -19,15 +19,16 @@ public partial class MainWindow
     private sealed record ResetNotice(string Key, NotificationEntry Entry, string Glyph, string Color, string? Source, bool RedBorder,
         PromotionalResetKind? Promotion, string? FrenzyAnnouncement);
     private readonly Queue<ResetNotice> resetNotices = new();
-    private void ShowAttentionNotification(string key, string title, string detail, string glyph, string color,
+    private NotificationEntry? ShowAttentionNotification(string key, string title, string detail, string glyph, string color,
         NotificationDestination destination, string[]? targets = null)
     {
-        if (exiting) return;
+        if (exiting) return null;
         var session = key.StartsWith("session/", StringComparison.Ordinal);
         var entry = RecordAttention(title, detail, color,
             session || key.StartsWith("input/", StringComparison.Ordinal) ? NotificationCategory.Session : NotificationCategory.Quota,
             destination, occurrence: session ? key : null, targets: targets);
         PresentAttentionNotification(key, entry, glyph, color);
+        return entry;
     }
 
     private NotificationEntry RecordAttention(string title, string detail, string color, NotificationCategory category,

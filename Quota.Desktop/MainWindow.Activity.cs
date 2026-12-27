@@ -22,6 +22,7 @@ public partial class MainWindow
     private bool activityReading;
     private readonly SemaphoreSlim activityObservation = new(1);
     private string lastAttention = "";
+    private NotificationEntry? inputNotification;
     private readonly HashSet<string> lastSessionAttention = [];
     private string? activityPersistenceNotice;
     private Action<Uri> openThread = uri => Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });
@@ -154,17 +155,26 @@ public partial class MainWindow
         UpdateActivityNotification(display);
     }
 
+    private static string[] WaitingThreads(CodexActivitySnapshot snapshot) =>
+        snapshot.Turns.Where(turn => turn.WaitingForInput).OrderByDescending(turn => turn.LastActivityAt)
+            .Select(turn => turn.ThreadId).Distinct().ToArray();
+
+    internal void OpenWaitingInput()
+    {
+        if (CodexStatus.NeedsInput && inputNotification is { } entry)
+            OpenNotification(entry with { Targets = WaitingThreads(activity) });
+    }
+
     private void UpdateActivityNotification(CodexActivitySnapshot display)
     {
         var inputKey = CodexStatus.NeedsInput ? "input/" + display.AttentionToken : "";
+        if (!CodexStatus.NeedsInput) inputNotification = null;
         var unread = CodexStatus.SessionIssues.Where(issue => !issue.IsRead).ToArray();
         var fresh = unread.Where(issue => !lastSessionAttention.Contains(issue.Key + "/" + issue.Occurrence)).ToArray();
         if (inputKey.Length > 0 && inputKey != lastAttention)
         {
-            var waiting = display.Turns.Where(turn => turn.WaitingForInput).OrderByDescending(turn => turn.LastActivityAt)
-                .Select(turn => turn.ThreadId).Distinct().ToArray();
-            ShowAttentionNotification(inputKey, L.F("需要你的输入", "Your input is needed"), CodexStatus.InputMessage, "bell", CodexStatusViewModel.WarningColor,
-                NotificationDestination.Thread, waiting);
+            inputNotification = ShowAttentionNotification(inputKey, L.F("需要你的输入", "Your input is needed"), CodexStatus.InputMessage,
+                "bell", CodexStatusViewModel.WarningColor, NotificationDestination.Thread, WaitingThreads(display));
         }
         else if (fresh.Length > 0 && display.Kind != CodexActivityKind.Offline)
         {

@@ -156,6 +156,7 @@ public partial class TaskbarFlyout : Window
     private async void RefreshAccounts(object sender, RoutedEventArgs args) => await main.RefreshFromPanelAsync();
     private void ClosePanel(object sender, RoutedEventArgs args) => strip.CloseAccounts();
     private void OpenSessionIssues(object sender, RoutedEventArgs args) { strip.CloseAccounts(); main.ShowSessionIssues(); }
+    private void OpenWaitingInput(object sender, RoutedEventArgs args) { strip.CloseAccounts(); main.OpenWaitingInput(); }
     private void OpenBudget(object sender, RoutedEventArgs args) { strip.CloseAccounts(); main.ShowBudget(); }
     private void OpenSettings(object sender, RoutedEventArgs args) { strip.CloseAccounts(); main.OpenTaskbarSettings(); }
     private void OpenStatus(object sender, RoutedEventArgs args) { strip.CloseAccounts(); main.OpenWidgetStatus(); }

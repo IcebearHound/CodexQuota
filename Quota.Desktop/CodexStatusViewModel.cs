@@ -92,6 +92,9 @@ public sealed class CodexStatusViewModel : Observable
         return string.Join(Environment.NewLine + Environment.NewLine, messages);
     }
     public string InputMessage => L.F("Codex 需要你的输入，请返回 Codex 查看并继续。", "Codex needs your input. Return to Codex to review and continue.");
+    public string InputAction => WaitingCount > 1
+        ? L.F("{0} 个会话需要你的输入，选择会话", "{0} chats need input. Choose a chat", WaitingCount)
+        : L.F("Codex 需要你的输入，打开会话", "Codex needs your input. Open chat");
     public string Tooltip
     {
         get
@@ -135,6 +138,6 @@ public sealed class CodexStatusViewModel : Observable
             && !changedTasks && !countsChanged && language == L.Language) return;
         language = L.Language;
         Raise(nameof(Signal)); Raise(nameof(ReadIssue)); Raise(nameof(Animation)); Raise(nameof(Breathing)); Raise(nameof(Flashing)); Raise(nameof(Color)); Raise(nameof(Message)); Raise(nameof(NeedsInput)); Raise(nameof(InputMessage));
-        Raise(nameof(SessionIssues)); Raise(nameof(UnreadSessionCount)); Raise(nameof(InterruptedTasks)); Raise(nameof(CanOpenInterruptedTask)); Raise(nameof(Tooltip));
+        Raise(nameof(InputAction)); Raise(nameof(SessionIssues)); Raise(nameof(UnreadSessionCount)); Raise(nameof(InterruptedTasks)); Raise(nameof(CanOpenInterruptedTask)); Raise(nameof(Tooltip));
     }
 }

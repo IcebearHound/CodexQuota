@@ -17,10 +17,9 @@ public sealed class SessionIssuesWindow : Window
     private readonly Action<CodexSessionIssue> open;
     private readonly Action<CodexSessionIssue, CodexIssueDisposition> acknowledge;
     private readonly Action ignoreAll;
-    private readonly Dictionary<string, string> titles = new(StringComparer.OrdinalIgnoreCase);
+    private readonly SessionTitleIndex titles = new();
     private IReadOnlyList<CodexSessionIssue> issues = Array.Empty<CodexSessionIssue>();
     private string language = "";
-    private DateTime titleIndexWrite;
 
     public SessionIssuesWindow(Window owner, Action<CodexSessionIssue> open, Action<CodexSessionIssue, CodexIssueDisposition> acknowledge, Action ignoreAll)
     {
@@ -36,7 +35,7 @@ public sealed class SessionIssuesWindow : Window
 
     public void SetIssues(IReadOnlyList<CodexSessionIssue> value)
     {
-        var titlesChanged = RefreshTitles();
+        var titlesChanged = titles.Refresh();
         if (issues.SequenceEqual(value) && language == L.Language && !titlesChanged) return;
         issues = value.ToArray(); Render();
     }
@@ -68,8 +67,7 @@ public sealed class SessionIssuesWindow : Window
             row.ColumnDefinitions.Add(new()); row.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
             var glyph = new AppIcon { Kind = issue.Kind == CodexActivityKind.Error ? "x" : "info", HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 4, 0, 0) };
             glyph.SetResourceReference(AppIcon.ForegroundProperty, issue.Kind == CodexActivityKind.Error ? "Error" : "Muted"); row.Children.Add(glyph);
-            var title = issue.Title is { Length: > 0 } catalogTitle ? catalogTitle : issue.ThreadId is { } id && titles.TryGetValue(id, out var name) ? name
-                : issue.ThreadId is { } thread ? L.F("会话 {0}", "Chat {0}", thread[..Math.Min(8, thread.Length)]) : L.F("无法定位的会话", "Unidentified chat");
+            var title = issue.Title is { Length: > 0 } catalogTitle ? catalogTitle : titles.DisplayName(issue.ThreadId);
             var text = new StackPanel { Margin = new Thickness(0, 0, 8, 0) };
             var heading = new TextBlock { Text = title, FontSize = 12, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis };
             heading.ToolTip = issue.ThreadId is { } identifier ? title + Environment.NewLine + identifier : title; text.Children.Add(heading);
@@ -95,7 +93,17 @@ public sealed class SessionIssuesWindow : Window
         button.Click += (_, _) => action(); return button;
     }
 
-    private bool RefreshTitles()
+}
+
+internal sealed class SessionTitleIndex
+{
+    private readonly Dictionary<string, string> titles = new(StringComparer.OrdinalIgnoreCase);
+    private DateTime titleIndexWrite;
+
+    internal string DisplayName(string? id) => id is null ? L.F("无法定位的会话", "Unidentified chat")
+        : titles.TryGetValue(id, out var name) ? name : L.F("会话 {0}", "Chat {0}", id[..Math.Min(8, id.Length)]);
+
+    internal bool Refresh()
     {
         var home = Environment.GetEnvironmentVariable("CODEX_HOME") ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".codex");
         var path = Path.Combine(home, "session_index.jsonl");
