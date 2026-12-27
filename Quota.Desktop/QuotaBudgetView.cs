@@ -57,6 +57,8 @@ internal sealed class QuotaBudgetView(QuotaBudget budget, DateTimeOffset now, Pr
         ? L.F("含{0}张卡 {1}", budget.ExpiringCards == 1 ? "With 1 card {1}" : "With {0} cards {1}", budget.ExpiringCards, Percent(budget.Available, true))
         : CardLabel;
     public string ResetIcon => budget.NextReset?.IsGlobal == true ? "globe" : "rotate-cw";
+    public bool ShowMeter5h => budget.NextReset is { IsGlobal: false, Minutes: 300 };
+    public bool ShowFlyout5h => ShowMeter5h && notice?.Kind != PromotionalResetKind.Global;
     // The aggregate selects the actual deadline from a workspace. Display names can be identical or masked.
     private bool PriorityResetsNext => ReferenceEquals(budget.NextScheduledReset, budget.FirstChoice?.NextScheduledReset);
     public string? MeterResetOwner => budget.NextReset is { IsGlobal: false } next && (IncludesCards || !PriorityResetsNext)
@@ -64,8 +66,12 @@ internal sealed class QuotaBudgetView(QuotaBudget budget, DateTimeOffset now, Pr
     public bool ShowMeterResetOwner => MeterResetOwner is not null;
     private QuotaDeadline? OtherReset => PriorityResetsNext ? null : budget.NextScheduledReset;
     public string FlyoutPriority => OtherReset is null ? PriorityName : Priority;
-    public string FlyoutDetail => OtherReset is { } next ? $"{next.Name} · {Window(next.Minutes)}"
-        : HasChoice ? L.F("优先使用", "Use first") : "";
+    public string FlyoutDetail => OtherReset switch
+    {
+        { Minutes: 300 } next => next.Name,
+        { } next => $"{next.Name} · {Window(next.Minutes)}",
+        null => HasChoice ? L.F("优先使用", "Use first") : ""
+    };
     public string MeterCountdown => budget.NextReset is { } next
         ? (next.IsGlobal ? "≈" : "") + WindowViewModel.CompactCountdown(next.At - now)
         : L.F("未定", "TBD");
@@ -118,7 +124,9 @@ internal sealed class QuotaBudgetView(QuotaBudget budget, DateTimeOffset now, Pr
                 ? L.F("全局 ≈{0}", "Global ≈{0}", WindowViewModel.CompactCountdown(at - now))
                 : L.F("全局未定", "Global TBD");
             if (cycle is null) return global;
-            var scheduled = L.F("自然 {0}", "Cycle {0}", cycle);
+            // With both clocks visible, keep the window label on the natural one regardless of their order.
+            var scheduled = budget.NextScheduledReset?.Minutes == 300
+                ? L.F("自然(5h) {0}", "Cycle (5h) {0}", cycle) : L.F("自然 {0}", "Cycle {0}", cycle);
             return budget.NextReset?.IsGlobal == true ? global + " · " + scheduled : scheduled + " · " + global;
         }
     }

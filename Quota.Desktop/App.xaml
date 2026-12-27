@@ -102,6 +102,10 @@
        <DockPanel Grid.Column="2" Margin="6,0,0,0" VerticalAlignment="Center" LastChildFill="False">
         <TextBlock DockPanel.Dock="Right" Text="{Binding MeterCountdown}" Style="{StaticResource PanelCaption}"/>
         <local:AppIcon DockPanel.Dock="Right" Kind="{Binding ResetIcon}" Width="12" Height="12" Foreground="{DynamicResource Muted}" Margin="5,0,4,0"/>
+        <Border DockPanel.Dock="Right" Style="{StaticResource HeaderRateBadge}" Padding="4,0"
+                Visibility="{Binding ShowMeter5h,Converter={StaticResource Visible}}">
+         <TextBlock Text="5h" Style="{StaticResource HeaderRateText}"/>
+        </Border>
         <TextBlock DockPanel.Dock="Right" Text="{Binding MeterResetOwner}" Style="{StaticResource PanelCaption}" TextTrimming="CharacterEllipsis"
                    Visibility="{Binding ShowMeterResetOwner,Converter={StaticResource Visible}}"/>
        </DockPanel>

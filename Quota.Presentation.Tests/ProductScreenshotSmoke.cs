@@ -64,7 +64,7 @@ internal static class ProductScreenshotSmoke
         Check(Descendants<Border>(main.BudgetSummary).Single(b => b.Name == "BudgetCard").CornerRadius.TopLeft == 12 &&
             summary.PriorityName == (L.IsEnglish ? "Daily work" : "日常工作") &&
             Descendants<TextBlock>(main.BudgetSummary).Where(t => t.IsVisible).Select(t => t.Text)
-            .ToHashSet().SetEquals([summary.Priority, summary.Action, summary.PaceCaption, summary.MeterCountdown]) &&
+            .ToHashSet().SetEquals([summary.Priority, summary.Action, summary.PaceCaption, "5h", summary.MeterCountdown]) &&
             Descendants<AppIcon>(main.BudgetSummary).Any(i => i.IsVisible && i.Kind == "rotate-cw") &&
             main.BudgetSummary.ToolTip is string hint && hint.Contains(summary.Balance) && hint.Contains(summary.Priority) && hint.Contains(summary.Countdown),
             "the summary card names the first choice alongside the action, pace and deadline, with balance on hover");

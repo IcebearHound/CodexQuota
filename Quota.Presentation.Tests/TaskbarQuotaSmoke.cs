@@ -15,17 +15,17 @@ internal static class TaskbarQuotaSmoke
     public static async Task Run(MainWindow main, AccountStore store, string[] args)
     {
         var now = DateTimeOffset.UtcNow;
-        UsageSnapshot Snapshot(string workspace, string email, double used, int hours) => new()
+        UsageSnapshot Snapshot(string workspace, string email, double used, int hours, int minutes = 10080) => new()
         {
             AccountId = workspace, Email = email, FetchedAt = now,
-            Buckets = [new() { Windows = [new() { DurationMinutes = 10080, UsedPercent = used, ResetsAt = now.AddHours(hours).ToUnixTimeSeconds() }] }]
+            Buckets = [new() { Windows = [new() { DurationMinutes = minutes, UsedPercent = used, ResetsAt = now.AddHours(hours).ToUnixTimeSeconds() }] }]
         };
         var current = new AccountViewModel(new() { Id = "current", Name = "Current login" });
         var shared = new AccountViewModel(new() { Name = "Same email, different workspace" });
         var other = new AccountViewModel(new() { Name = "Exhausted backup" });
         var currentQuota = Snapshot("active", "shared@example.test", 79, 5);
         current.SetSnapshot(currentQuota);
-        shared.SetSnapshot(Snapshot("same-email", "shared@example.test", 100, 1));
+        shared.SetSnapshot(Snapshot("same-email", "shared@example.test", 100, 1, minutes: 300));
         other.SetSnapshot(Snapshot("other", "backup@example.test", 100, 3));
         var reset = new ResetStatusViewModel();
         reset.Update(new PromotionalReset("fixture", PromotionalResetKind.Global, now, now.AddMinutes(90), null), now);
@@ -64,6 +64,9 @@ internal static class TaskbarQuotaSmoke
                     && Descendants<TextBlock>(main.BudgetSummary).Any(t => t.IsVisible && t.Text == budget.MeterResetOwner)
                     && Descendants<TextBlock>(flyout.FlyoutBudget).Any(t => t.IsVisible && t.Text == budget.FlyoutDetail),
                     "both summaries identify the exhausted workspace that resets before the recommended workspace");
+                foreach (var summary in new[] { main.BudgetSummary, flyout.FlyoutBudget })
+                    Check(Descendants<TextBlock>(summary).Any(t => t.IsVisible && t.Text == "5h" && t.ActualWidth > 0),
+                        "the 5h window marker stays visible independently of the workspace name and countdown");
                 if (preview is not null && !bar)
                 {
                     ProductScreenshotSmoke.Capture(main.BudgetSummary, preview, "budget-workspaces.png", main);
@@ -159,9 +162,11 @@ internal static class TaskbarQuotaSmoke
                 CheckVerticalFill(strip.StripPaceGauge);
                 CheckVerticalFill(Descendants<ProgressBar>(flyout.FlyoutBudget).Single());
                 var labels = Descendants<TextBlock>(flyout.FlyoutBudget).Where(t => t.IsVisible).Select(t => t.Text).ToArray();
-                Check(labels.Contains(overall.CardLabel) && labels.Contains(overall.Countdown) && labels.Contains(overall.ActualBalance)
-                    && labels.Contains(overall.CompactCardBalance) && overall.IncludesCards && overall.Pace.StartsWith('≈')
-                    && strip.StripBudget.ToolTip as string == overall.StripHint, "flyout and strip share the forecast and manual card count");
+                Check(labels.Contains(overall.Countdown) && overall.Countdown.Contains("(5h)") && !labels.Contains("5h"),
+                    $"only the natural clock is marked 5h: expected {overall.Countdown}, visible={flyout.IsVisible}, labels={string.Join(" | ", labels)}");
+                Check(labels.Contains(overall.CardLabel) && labels.Contains(overall.ActualBalance) && labels.Contains(overall.CompactCardBalance)
+                    && overall.IncludesCards && overall.Pace.StartsWith('≈'), $"flyout shows the projected balance: {string.Join(" | ", labels)}");
+                Check(strip.StripBudget.ToolTip as string == overall.StripHint, "strip shares the forecast and manual card count");
                 var card = Descendants<Border>(flyout).Single(b => b.Name == "FlyoutAccountCard" && ReferenceEquals(b.DataContext, loginGroup));
                 var cardPair = Descendants<StackPanel>(card).Single(p => p.Name == (bar ? "FlyoutPairBars" : "FlyoutPairRings"));
                 Check(stripPair.Visibility == Visibility.Visible && cardPair.IsVisible, "both taskbar surfaces show the Plus pair in the selected layout");

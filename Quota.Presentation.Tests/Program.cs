@@ -561,15 +561,16 @@ var cases = new (string Name, Action Verify)[]
             Check(Read() is { HasChoice: false, MeterResetOwner: "Backup" });
             preferred.SetSnapshot(Reading(preferred, 10080, later, 19));
             var budget = Read();
-            Check(budget is { PriorityName: "Daily", MeterResetOwner: "Backup", MeterCountdown: "3h0m", FlyoutDetail: "Backup · 5 小时" });
+            Check(budget is { PriorityName: "Daily", MeterResetOwner: "Backup", MeterCountdown: "3h0m", FlyoutDetail: "Backup", ShowMeter5h: true, ShowFlyout5h: true });
             foreach (var text in new[] { budget.Hint, budget.StripHint, budget.AccessibleName })
                 Check(text.Contains("「Backup」的5 小时额度") && text.Contains("Daily（周）") && text.Contains(later.ToLocalTime().ToString("MM-dd HH:mm")));
             L.Apply("en");
             var forecast = Read(new("forecast", PromotionalResetKind.Global, now, now.AddHours(1), null));
-            Check(forecast is { ResetIcon: "globe", MeterResetOwner: null, FlyoutDetail: "Backup · 5-hour" }
+            Check(forecast is { ResetIcon: "globe", MeterResetOwner: null, FlyoutDetail: "Backup", ShowMeter5h: false, ShowFlyout5h: false }
+                && forecast.Countdown == "Global ≈1h0m · Cycle (5h) 3h0m"
                 && forecast.Hint.Contains("Backup (5-hour)") && forecast.Hint.Contains("Daily (weekly)"));
             backup.SetError("offline");
-            Check(Read() is { MeterResetOwner: null, MeterCountdown: "6d0h", FlyoutDetail: "Use first" } current
+            Check(Read() is { MeterResetOwner: null, MeterCountdown: "6d0h", FlyoutDetail: "Use first", ShowMeter5h: false, ShowFlyout5h: false } current
                 && !current.Hint.Contains("Backup") && !current.Hint.Contains("3h0m"));
         }
         finally { foreach (var group in groups) group.Dispose(); L.Apply("zh-CN"); }
