@@ -79,10 +79,12 @@ internal static class GuideSmoke
             CodexPath = demo ? null : Path.GetFullPath(args[fakeIndex + 1])
         });
         var result = 1;
+        // The switch suites launch many real fake-CLI processes and wait for quota windows.
+        var budget = TimeSpan.FromSeconds(weeklyCycle || args.Contains("--switching") ? 180 : 60);
         var thread = new Thread(() =>
         {
             var app = new App(); app.InitializeComponent();
-            var timeout = new DispatcherTimer { Interval = TimeSpan.FromSeconds(60) };
+            var timeout = new DispatcherTimer { Interval = budget };
             timeout.Tick += (_, _) => { Console.Error.WriteLine("FAIL guide smoke timed out"); app.Shutdown(1); };
             app.Startup += (_, _) => app.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, async () =>
             {
@@ -152,7 +154,7 @@ internal static class GuideSmoke
             timeout.Start(); app.Run();
         }) { IsBackground = true };
         thread.SetApartmentState(ApartmentState.STA); thread.Start();
-        if (!thread.Join(TimeSpan.FromSeconds(70))) { Console.Error.WriteLine("FAIL guide UI thread did not finish"); return 1; }
+        if (!thread.Join(budget + TimeSpan.FromSeconds(10))) { Console.Error.WriteLine("FAIL guide UI thread did not finish"); return 1; }
         if (result == 0 && statisticsCollection) StatisticsSmoke.CheckSaved(store);
         return result;
     }

@@ -86,7 +86,7 @@ public partial class MainWindow
                     if (!Enabled() || QuotaFailover.Capacity(verified, DateTimeOffset.UtcNow, maxAge) is null) return;
                     await new AccountSwitcher(store).CommitVerifiedAsync(target.Record, verified, token, login.AccountId);
                     switched = true;
-                    PublishQuotaSnapshot(current, verified, fromCache: true);
+                    SetPendingRestart(current, DateTimeOffset.UtcNow);
                     deferredSidebarSync?.Cancel();
                     if (SidebarTransfer(login.AccountId, verified.AccountId) is { } transfer)
                         await SyncSidebarAfterCloseAsync(transfer, false, token);
@@ -97,7 +97,9 @@ public partial class MainWindow
                     return;
                 }
                 if (!switched) return;
-                ShowAttentionNotification("quota/week-switch", L.F("已切换到 {0}", "Switched to {0}", name),
+                ConfirmSwitch(current, verified, outcome);
+                ShowAttentionNotification("quota/week-switch", current.AwaitingRestart ? L.F("待切换到 {0}", "Switch to {0} pending", name)
+                    : L.F("已切换到 {0}", "Switched to {0}", name),
                     L.F("该账号的周额度待计时。", "This account's weekly timer is pending."), "arrow-right-left",
                     CodexStatusViewModel.SuccessColor, NotificationDestination.AccountQuota, [WidgetKey(AccountGroupViewModel.KeyFor(target))]);
             }

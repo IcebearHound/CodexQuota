@@ -21,6 +21,22 @@ public partial class MainWindow
     private Func<string, string, string, bool, CancellationToken, Task<SidebarGroupSyncResult>>
         syncSidebarGroups = CodexSidebarGroupSync.ApplyAsync;
     private CancellationTokenSource? deferredSidebarSync;
+    private Func<DateTimeOffset, bool> hasNewDesktopWindow = CodexDesktopRestart.HasNewDesktopWindow;
+
+    // Writing auth.json changes what the CLI reads, not the login in the running desktop.
+    private void SetPendingRestart(AccountViewModel current, DateTimeOffset? since)
+    {
+        current.AwaitingRestart = since is not null;
+        settings.PendingCodexRestartAt = since;
+        SaveSettings();
+    }
+
+    private void ConfirmSwitch(AccountViewModel current, UsageSnapshot verified, CodexRestartOutcome outcome)
+    {
+        if (outcome is not (CodexRestartOutcome.Restarted or CodexRestartOutcome.SessionRequested or CodexRestartOutcome.SessionUnavailable)) return;
+        SetPendingRestart(current, null);
+        PublishQuotaSnapshot(current, verified, fromCache: true);
+    }
 
     internal void BuildAccountSwitchingOptions(Panel parent, bool inGuide = false)
     {
@@ -53,6 +69,7 @@ public partial class MainWindow
 
     private async Task TryAutomaticSwitchAsync(string cli)
     {
+        if (settings.PendingCodexRestartAt is not null) return;
         if (frenzy is not null) { await TryFrenzyContinuationAsync(cli); return; }
         if (frenzyDialog is not null || frenzyPausingWork) return;
         if ((!settings.AutoSwitchOnExhaustion && !settings.AutoSwitchForIdleWeek) || demo || switching || refreshing || loggingIn || exiting
@@ -100,7 +117,7 @@ public partial class MainWindow
                         || QuotaFailover.Available(loginSnapshot, verified, commitTime, maxAge) is null) return;
                     await switcher.CommitVerifiedAsync(target.Record, verified, cancellationToken, loginSnapshot.AccountId);
                     committed = true;
-                    PublishQuotaSnapshot(current, verified, fromCache: true);
+                    SetPendingRestart(current, DateTimeOffset.UtcNow);
                     deferredSidebarSync?.Cancel();
                     if (SidebarTransfer(loginSnapshot.AccountId, verified.AccountId) is { } transfer)
                         await SyncSidebarAfterCloseAsync(transfer, false, cancellationToken);
@@ -112,6 +129,7 @@ public partial class MainWindow
                 }
                 else if (committed)
                 {
+                    ConfirmSwitch(current, verified, outcome);
                     await RefreshAccountTrackedAsync(cli, current);
                     var detail = outcome switch
                     {
@@ -120,7 +138,9 @@ public partial class MainWindow
                         CodexRestartOutcome.SessionUnavailable => L.F("Codex 已重启，请从异常会话列表打开原会话。", "Codex restarted. Open the previous chat from Session Issues."),
                         _ => L.F("Codex 已重启。", "Codex restarted.")
                     };
-                    ShowAttentionNotification("quota/auto-switch", L.F("已切换到 {0}", "Switched to {0}", name), detail, "arrow-right-left", CodexStatusViewModel.SuccessColor,
+                    var title = outcome == CodexRestartOutcome.SwitchedWhileOffline ? L.F("待切换到 {0}", "Switch to {0} pending", name)
+                        : L.F("已切换到 {0}", "Switched to {0}", name);
+                    ShowAttentionNotification("quota/auto-switch", title, detail, "arrow-right-left", CodexStatusViewModel.SuccessColor,
                         outcome == CodexRestartOutcome.SessionUnavailable ? NotificationDestination.SessionIssues : NotificationDestination.AccountQuota,
                         [WidgetKey(AccountGroupViewModel.KeyFor(target))]);
                     if (outcome == CodexRestartOutcome.SessionUnavailable) ShowNotice(detail, includeInHistory: false, destination: NotificationDestination.SessionIssues);
@@ -140,7 +160,7 @@ public partial class MainWindow
     }
 
     private static UsageSnapshot? FreshSnapshot(AccountViewModel? source)
-        => source is { IsCached: false, HasError: false, IsRefreshing: false } ? source.Snapshot : null;
+        => source is { IsCached: false, HasError: false, IsRefreshing: false, AwaitingRestart: false } ? source.Snapshot : null;
 
     private static string? RestartBlockedMessage(CodexRestartOutcome outcome) => outcome switch
     {
@@ -205,14 +225,16 @@ public partial class MainWindow
             try
             {
                 var cli = demo ? null : GetCli()!;
-                var local = accounts.FirstOrDefault(source => source.Record.IsCurrent);
+                var local = accounts.Single(source => source.Record.IsCurrent);
+                UsageSnapshot? verified = null;
                 string? newIdentity = null;
                 if (demo) await System.Threading.Tasks.Task.Delay(650);
                 else
                 {
                     await Task.WhenAll(accountRefreshes.Where(pair => pair.Key.Record.IsCurrent || ReferenceEquals(pair.Key, target)).Select(pair => pair.Value).ToArray());
-                    var previousAccount = local?.Snapshot?.AccountId;
-                    var verified = await new AccountSwitcher(store, service).SwitchAsync(cli!, target.Record, lifetime.Token);
+                    var previousAccount = local.Snapshot?.AccountId;
+                    verified = await new AccountSwitcher(store, service).SwitchAsync(cli!, target.Record, lifetime.Token);
+                    SetPendingRestart(local, DateTimeOffset.UtcNow);
                     accountChanged = true;
                     ClearAutomaticSwitchNotice();
                     newIdentity = verified?.AccountId;
@@ -224,11 +246,10 @@ public partial class MainWindow
                     }
                     deferredSidebarSync?.Cancel();
                     sidebarTransfer = SidebarTransfer(previousAccount, newIdentity);
-                    if (verified is not null && local is not null) PublishQuotaSnapshot(local, verified, fromCache: true);
                 }
                 completed = true; progress.Visibility = Visibility.Collapsed;
-                heading.Text = L.F("重启 Codex", "Restart Codex"); dialog.Title = L.T("账号已切换");
-                message.Text = L.F("新账号将在重启后生效。", "The new account takes effect after restart.");
+                heading.Text = L.F("重启 Codex", "Restart Codex"); dialog.Title = L.F("等待重启", "Restart pending");
+                message.Text = L.F("新账号已保存。重启前仍显示原账号的额度。", "New login saved. Quota stays on the previous account until Codex restarts.");
                 if (carriedWatch is not null)
                     message.Text += " " + L.F("选择续跑可保留本轮狂暴模式。", "Resume tasks to keep this Frenzy watch running.");
                 else if (originalWatch is not null)
@@ -310,6 +331,11 @@ public partial class MainWindow
                                 "Quit the Codex desktop app, then start it again to load the new account.");
                             return;
                         }
+                        if (verified is not null)
+                        {
+                            ConfirmSwitch(local, verified, outcome);
+                            if (!local.AwaitingRestart) _ = RefreshAccountTrackedAsync(cli!, local);
+                        }
                         keepWatch = watch is not null && ReferenceEquals(watch, frenzy) && outcome != CodexRestartOutcome.SwitchedWhileOffline;
                         if (originalWatch is not null && ReferenceEquals(originalWatch, frenzy) && !keepWatch) StopFrenzy();
                         if (keepWatch) nextAutomaticRestart = default;
@@ -339,8 +365,6 @@ public partial class MainWindow
                     finally { restarting = false; restart.IsEnabled = true; later.IsEnabled = true; resume.IsEnabled = newIdentity is not null; }
                 };
                 actions.Children.Add(later); actions.Children.Add(restart);
-                var current = accounts.FirstOrDefault(source => source.Record.IsCurrent);
-                if (!demo && current is not null) await RefreshAccountTrackedAsync(cli!, current);
             }
             catch (Exception error) when (error is CodexException or IOException or UnauthorizedAccessException or System.Text.Json.JsonException or OperationCanceledException)
             {

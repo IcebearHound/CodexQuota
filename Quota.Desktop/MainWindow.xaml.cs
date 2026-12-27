@@ -80,7 +80,8 @@ public partial class MainWindow : Window
         Width = FullPanelWidth; Height = settings.Height;
         SizeChanged += (_, args) => { if (args.WidthChanged) FitAccountGrid(); };
         if (settings.Left is { } l && settings.Top is { } t) { WindowStartupLocation = WindowStartupLocation.Manual; Left = l; Top = t; }
-        accounts.Add(new(new() { Id = "current", Name = settings.CurrentAccountName ?? L.T("当前 Codex 账号"), CustomName = settings.CurrentAccountName is not null }));
+        accounts.Add(new(new() { Id = "current", Name = settings.CurrentAccountName ?? L.T("当前 Codex 账号"), CustomName = settings.CurrentAccountName is not null })
+            { AwaitingRestart = !demo && settings.PendingCodexRestartAt is not null });
         if (!demo) foreach (var record in store.LoadAccounts()) accounts.Add(new(record));
         foreach (var account in accounts)
             if (store.LoadCache(account.Record.Id) is { } cached && (!account.Record.IsApi || cached.AccountId == account.Record.ApiOrganizationId))
@@ -125,6 +126,8 @@ public partial class MainWindow : Window
             else if (accounts.Any(account => account.ApiRetryAt <= now)) _ = RefreshApiAccountsAsync(retryThrough: now);
             if (DateTimeOffset.UtcNow >= nextRefresh) await RefreshQuotasAsync(unsyncedOnly: false);
             else if (frenzy is not null && !frenzyAllLanded) await RefreshQuotasAsync(unsyncedOnly: false, frenzyOnly: true);
+            else if (!switching && !refreshing && settings.PendingCodexRestartAt is { } since && hasNewDesktopWindow(since))
+                await RefreshQuotasAsync(unsyncedOnly: false);
         };
         timer.Start();
         Closing += OnClosing;
@@ -232,7 +235,7 @@ public partial class MainWindow : Window
             ReportCli(cli);
             if (cli is null)
             {
-                foreach (var account in targets) account.SetError("未找到 Codex，请在设置中选择 codex.exe。");
+                foreach (var account in targets.Where(account => !account.AwaitingRestart)) account.SetError("未找到 Codex，请在设置中选择 codex.exe。");
                 return;
             }
             await Task.WhenAll(targets.Select(account => RefreshAccountTrackedAsync(cli, account, account.Record.IsCurrent ? first?.Quota : null)));
@@ -256,6 +259,11 @@ public partial class MainWindow : Window
     private async Task RefreshAccountTrackedAsync(string cli, AccountViewModel account, Task<UsageSnapshot>? started = null)
     {
         if (lifetime.IsCancellationRequested) return;
+        if (account.Record.IsCurrent && settings.PendingCodexRestartAt is { } since)
+        {
+            if (switching || !hasNewDesktopWindow(since)) return;
+            SetPendingRestart(account, null);
+        }
         if (accountRefreshes.TryGetValue(account, out var pending) && !pending.IsCompleted) { await pending; return; }
         var operation = RefreshAccountCoreAsync(cli, account, started);
         accountRefreshes[account] = operation;
@@ -302,6 +310,11 @@ public partial class MainWindow : Window
         if (!fromCache) ObserveFrenzyQuota(account, snapshot);
         try { if (!storageCleaning) store.SaveCache(account.Record.Id, snapshot); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { ShowNotice(L.T("额度已更新，但本地缓存未能保存。")); }
+        // A connected copy of the previous login can still update the running desktop's quota.
+        if (account.Managed && !fromCache && settings.PendingCodexRestartAt is not null && snapshot.AccountId is { Length: > 0 } id
+            && accounts.FirstOrDefault(source => source.Record.IsCurrent) is { Snapshot: { } previous } local
+            && previous.AccountId == id && previous.FetchedAt < snapshot.FetchedAt)
+            PublishQuotaSnapshot(local, snapshot, fromCache: true);
     }
     private void UpdateSummary()
     {

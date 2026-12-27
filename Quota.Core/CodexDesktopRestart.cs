@@ -193,7 +193,13 @@ public static class CodexDesktopRestart
         return false;
     }
 
-    internal static bool HasDesktopWindow(int sessionId)
+    public static bool HasNewDesktopWindow(DateTimeOffset since)
+    {
+        using var current = Process.GetCurrentProcess();
+        return HasDesktopWindow(current.SessionId, since.UtcDateTime);
+    }
+
+    internal static bool HasDesktopWindow(int sessionId, DateTime? startedAfter = null)
     {
         var processes = Process.GetProcessesByName("ChatGPT");
         try
@@ -203,6 +209,7 @@ public static class CodexDesktopRestart
                 try
                 {
                     if (process.SessionId == sessionId && process.MainWindowHandle != 0
+                        && (startedAfter is null || StartedUtc(process) > startedAfter)
                         && IsDesktopExecutable(UpdateMaintenance.ProcessImage(process))) return true;
                 }
                 catch (Exception error) when (error is Win32Exception or InvalidOperationException) { }

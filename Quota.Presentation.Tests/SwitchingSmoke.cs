@@ -22,9 +22,14 @@ internal static class SwitchingSmoke
         var startup = (Task?)Field("startupRefresh").GetValue(main);
         if (startup is not null) await startup;
         Application.Current.Windows.OfType<GuideWindow>().Single().Dismiss();
+        // The fixtures drive every refresh explicitly, including the simulated external restart.
+        ((DispatcherTimer)Field("timer").GetValue(main)!).Stop();
         var current = accounts.Single(account => account.Record.IsCurrent);
+        var restarted = false;
+        Field("hasNewDesktopWindow").SetValue(main, (Func<DateTimeOffset, bool>)(_ => restarted));
         foreach (var verificationFails in new[] { false, true })
         {
+            restarted = false;
             var home = AccountSwitcher.CurrentHome;
             WriteAuthentication(home, "old-current");
             current.SetSnapshot(new() { Email = "old-current@example.com", AccountId = "old-current", Buckets = [new() { Windows = [new() { UsedPercent = 99 }] }] });
@@ -51,9 +56,18 @@ internal static class SwitchingSmoke
                 await verification;
                 await Task.WhenAll(oldRead, joined);
                 Check(!current.IsRefreshing && !((Dictionary<AccountViewModel, Task>)Field("accountRefreshes").GetValue(main)!).ContainsKey(current), "finished reads leave no pending tracker");
-                Console.WriteLine(verificationFails
-                    ? "PASS committed switch retains the new identity when current-account verification fails"
-                    : "PASS switching waits for the old quota read and publishes the new current account");
+                await (Task)refresh.Invoke(main, [cli, current])!;
+                Check(current.AwaitingRestart && current.Snapshot?.AccountId == "old-current" && store.LoadCache("current")?.AccountId == "old-current"
+                    && store.LoadSettings().PendingCodexRestartAt is not null, "deferred restart keeps the old quota across manual reads and widget startup");
+                restarted = true;
+                await (Task)refresh.Invoke(main, [cli, current])!;
+                Check(!current.AwaitingRestart && store.LoadSettings().PendingCodexRestartAt is null && current.HasError == verificationFails,
+                    "a new desktop window releases the current read; errors remain explicit");
+                if (!verificationFails)
+                    Check(current.Snapshot?.AccountId == "new-current" && current.Snapshot.Buckets.Single().Windows.Single().Remaining == 73
+                        && store.LoadCache("current")?.AccountId == "new-current", "manual relaunch publishes the new quota");
+                Console.WriteLine(verificationFails ? "PASS failed restart preserves the original quota and a failed read after relaunch is explicit"
+                    : "PASS deferred restart pins the previous current quota until an external relaunch");
 
                 async Task VerifyDialogAsync()
                 {
@@ -70,12 +84,24 @@ internal static class SwitchingSmoke
                         if (verificationFails) File.WriteAllText(Path.Combine(home, ".quota-test-scenario"), "quota-error");
                         File.Delete(Path.Combine(home, ".quota-test-hold"));
                         File.WriteAllText(Path.Combine(home, ".quota-test-release"), "release");
-                        await WaitFor(() => dialog.Title == L.T("账号已切换") && !current.IsRefreshing, "committed switch completes current verification");
+                        await WaitFor(() => dialog.Title == L.F("等待重启", "Restart pending") && !current.IsRefreshing, "committed switch awaits restart");
                         Check(ReadAccount(home) == "new-current", "target authentication was committed");
-                        Check(current.Snapshot?.AccountId == "new-current" && current.Snapshot.Email == "new-current@example.com", "current card uses the target identity");
-                        Check(store.LoadCache("current")?.AccountId == "new-current", "current cache cannot retain the previous identity");
-                        Check(current.HasError == verificationFails && current.IsCached == verificationFails, "verification freshness is explicit");
-                        if (!verificationFails) Check(current.Snapshot!.Buckets.Single().Windows.Single().Remaining == 73, "old low-quota response cannot overwrite the switched account");
+                        Check(current.Snapshot?.AccountId == "old-current" && groups.Single(group => group.IsCurrent).CurrentTaskbarWindow?.Remaining == 1
+                            && store.LoadCache("current")?.AccountId == "old-current", "current panel, taskbar and cache retain the old login before restart");
+                        if (verificationFails)
+                        {
+                            var original = Field("restartCodex").GetValue(main);
+                            try
+                            {
+                                Field("restartCodex").SetValue(main,
+                                    (Func<Func<CancellationToken, Task<string?>>?, Func<CancellationToken, Task>?, bool, CancellationToken, Task<CodexRestartOutcome>>)
+                                    ((_, _, _, _) => Task.FromResult(CodexRestartOutcome.StillRunning)));
+                                Descendants<Button>(dialog).Single(button => Equals(button.Content, L.T("立即重启"))).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                                Check(dialog.IsVisible && current.AwaitingRestart && current.Snapshot?.AccountId == "old-current",
+                                    "blocked relaunch keeps the old account visible");
+                            }
+                            finally { Field("restartCodex").SetValue(main, original); }
+                        }
                         var later = Descendants<Button>(dialog).Single(button => Equals(button.Content, L.T("稍后重启")));
                         later.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                     }
@@ -98,6 +124,7 @@ internal static class SwitchingSmoke
                 await oldRead; accounts.Remove(target); store.DeleteProfile(record.Id);
             }
         }
+        restarted = false;
         await CheckEarlyDialogClose(main, store, accounts, groups, current);
         Console.WriteLine("PASS duplicate refresh callers share completion and switches leave no pending refresh trackers");
         await CheckAutomaticSwitch(main, store, accounts, current);
@@ -271,8 +298,8 @@ internal static class SwitchingSmoke
                     Window? dialog = null;
                     try
                     {
-                        await WaitFor(() => Application.Current.Windows.OfType<Window>().Any(window => window.Title == L.T("账号已切换")), "manual switch finishes");
-                        dialog = Application.Current.Windows.OfType<Window>().Single(window => window.Title == L.T("账号已切换"));
+                        await WaitFor(() => Application.Current.Windows.OfType<Window>().Any(window => window.Title == L.F("等待重启", "Restart pending")), "manual switch finishes");
+                        dialog = Application.Current.Windows.OfType<Window>().Single(window => window.Title == L.F("等待重启", "Restart pending"));
                         var resume = Descendants<CheckBox>(dialog).Single(box => AutomationProperties.GetName(box) == "Resume tasks after restart");
                         Check(resume.IsChecked == withWatch, "Default to resuming only for a participating account while Frenzy is active");
                         resume.IsChecked = true;
@@ -323,7 +350,7 @@ internal static class SwitchingSmoke
         Field("frenzyAllLanded").SetValue(main, false);
         Field("frenzyExpectedCurrent").SetValue(main, identities[0]);
         Field("nextAutomaticRestart").SetValue(main, default(DateTimeOffset));
-        ((Dictionary<string, string>)Field("frenzyProfiles").GetValue(main)!).Add(target.Record.Id, targetId);
+        ((OrderedDictionary<string, string>)Field("frenzyProfiles").GetValue(main)!).Add(target.Record.Id, targetId);
     }
 
     private static void SetQuota(string profile, int used, DateTimeOffset now)
@@ -362,9 +389,9 @@ internal static class SwitchingSmoke
                 var path = store.CreateProfile(vm.Record.Id);
                 WriteAuthentication(path, vm.Record.Name);
                 File.WriteAllText(Path.Combine(path, ".quota-test-scenario"), "switch-race");
-                Usage(path, vm.Record.Name == "b" ? 20 : 100);
-                accounts.Add(vm);
-                ((Dictionary<string, string>)Field("frenzyProfiles").GetValue(main)!).Add(vm.Record.Id, vm.Record.Name);
+                Usage(path, vm.Record.Name == "b" ? 20 : 10);
+                accounts.Insert(1, vm); // C is listed first and has more quota, but B has higher confirmed priority.
+                ((OrderedDictionary<string, string>)Field("frenzyProfiles").GetValue(main)!).Add(vm.Record.Id, vm.Record.Name);
             }
             WriteAuthentication(home, "a"); Usage(home, 99);
             Field("frenzyActivityReader").SetValue(main, (Func<CancellationToken, Task<CodexActivitySnapshot>>)(_ =>
@@ -381,6 +408,7 @@ internal static class SwitchingSmoke
             Usage(home, 100);
             await Refresh();
             Check(resumes.SequenceEqual(["b"]) && ReadAccount(home) == "b", "Exhaustion transfers the working chat despite other work and pending input");
+            Usage(store.ProfilePath(backups[1].Record.Id), 100);
             await Refresh();
             Check(wakes.ToHashSet().SetEquals([original.ThreadId, other.ThreadId]) && wakes.Count == 2 && attempts == 1, "No usable backup: do not restart or send another continuation");
             Usage(store.ProfilePath(backups[1].Record.Id), 30);
@@ -449,7 +477,7 @@ internal static class SwitchingSmoke
                 File.WriteAllText(Path.Combine(path, ".quota-test-scenario"), "switch-race");
                 Quota(path, id == "c" ? 100 : 65, 3);
                 accounts.Add(vm);
-                ((Dictionary<string, string>)Field("frenzyProfiles").GetValue(main)!).Add(vm.Record.Id, id);
+                ((OrderedDictionary<string, string>)Field("frenzyProfiles").GetValue(main)!).Add(vm.Record.Id, id);
             }
             WriteAuthentication(home, "a"); Quota(home, 50, 3);
             settings.SyncSidebarProjectGroups = false;
@@ -515,6 +543,10 @@ internal static class SwitchingSmoke
             Check(!force && await capture!(token) == thread.ThreadId, "Only transfer the followed chat");
             await commit!(token);
             switches.Add(ReadAccount(home));
+            Check(accounts.Single(source => source.Record.IsCurrent).Snapshot?.AccountId == (switches.Count == 1 ? "a" : "b"),
+                "Frenzy retains the previous quota until the new window opens");
+            // The fake CLI reads limits from its home directory independently of auth.json.
+            Quota(home, switches.Last() == "b" ? 65 : 100, 3);
             return CodexRestartOutcome.SessionRequested;
         }
         Task<FrenzyDelivery> Queue(string cli, string account, IReadOnlyList<FrenzyChat> chats, DateTimeOffset closedAt, Func<UsageSnapshot, bool> canStart, CancellationToken token)
@@ -554,7 +586,7 @@ internal static class SwitchingSmoke
             var watch = new FrenzyWatch(new("fixture", PromotionalResetKind.Global, now.AddMinutes(-10), now.AddHours(10), null), now, ["old-current", "renewed-b"]);
             Field("frenzy").SetValue(main, watch);
             Field("frenzyExpectedCurrent").SetValue(main, "old-current");
-            ((Dictionary<string, string>)Field("frenzyProfiles").GetValue(main)!).Add(record.Id, "renewed-b");
+            ((OrderedDictionary<string, string>)Field("frenzyProfiles").GetValue(main)!).Add(record.Id, "renewed-b");
             typeof(MainWindow).GetMethod("FollowFrenzyTurn", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(main, [thread]);
             var restarts = 0;
             var resumed = 0;
@@ -722,8 +754,6 @@ internal static class SwitchingSmoke
         var home = AccountSwitcher.CurrentHome;
         WriteAuthentication(home, "old-current");
         File.WriteAllText(Path.Combine(home, ".quota-test-scenario"), "switch-race");
-        File.Delete(Path.Combine(home, ".quota-test-release")); File.Delete(Path.Combine(home, ".quota-test-reading"));
-        File.WriteAllText(Path.Combine(home, ".quota-test-hold-account"), "new-current");
         current.SetSnapshot(new() { Email = "old-current@example.com", AccountId = "old-current" });
         var targets = new[] { "new-current", "later-current" }.Select(identity =>
         {
@@ -753,6 +783,7 @@ internal static class SwitchingSmoke
                 Check(capture is not null && beforeLaunch is not null && force, "manual restart requests session capture and prelaunch sidebar sync");
                 Check(ReadAccount(home) == "later-current", "manual restart uses the already committed authentication");
                 await beforeLaunch!(token);
+                Check(current.Snapshot?.AccountId == "old-current", "the desktop has not reopened yet");
                 manualRestarted = true;
                 return CodexRestartOutcome.SessionRequested;
             };
@@ -766,10 +797,11 @@ internal static class SwitchingSmoke
                 switchAccount.Invoke(main, [new Button { Tag = groups.Single(group => group.Sources.Contains(target)) }, new RoutedEventArgs()]);
                 await observation;
             }
+            await WaitFor(() => !current.IsRefreshing, "post-restart verification completes");
             Check(current.Snapshot?.AccountId == "later-current" && !current.HasError && store.LoadCache("current")?.AccountId == "later-current",
                 "a second switch cannot be overwritten by verification from the first switch");
             Check(manualRestarted, "Restart now uses the shared session recovery path");
-            Check(syncCalls.SequenceEqual([("old-current", "new-current", true), ("new-current", "later-current", false)]),
+            Check(syncCalls.SequenceEqual([("old-current", "new-current", true), ("old-current", "later-current", false)]),
                 "deferred and immediate restarts each sync their corresponding sidebar before the target loads");
             Console.WriteLine("PASS deferred manual switching preserves verification ordering; Restart now requests session recovery");
         }
@@ -777,8 +809,6 @@ internal static class SwitchingSmoke
         {
             restartField.SetValue(main, originalRestart);
             syncField.SetValue(main, originalSync);
-            File.Delete(Path.Combine(home, ".quota-test-hold-account"));
-            File.WriteAllText(Path.Combine(home, ".quota-test-release"), "release");
             await Task.WhenAll(((Dictionary<AccountViewModel, Task>)Field("accountRefreshes").GetValue(main)!).Values.ToArray());
             foreach (var target in targets) { accounts.Remove(target); store.DeleteProfile(target.Record.Id); }
         }
@@ -788,23 +818,15 @@ internal static class SwitchingSmoke
             Window? dialog = null;
             try
             {
-                await WaitFor(() => Application.Current.Windows.OfType<Window>().Any(window => window.Title == L.T("正在切换") || window.Title == L.T("账号已切换")), "switch dialog opens");
-                dialog = Application.Current.Windows.OfType<Window>().Single(window => window.Title == L.T("正在切换") || window.Title == L.T("账号已切换"));
-                if (second)
-                {
-                    await Task.Delay(150);
-                    Check(dialog.Title == L.T("正在切换") && ReadAccount(home) == "new-current", "second switch waits for the first verification");
-                    File.Delete(Path.Combine(home, ".quota-test-hold-account"));
-                    File.WriteAllText(Path.Combine(home, ".quota-test-release"), "release");
-                }
-                await WaitFor(() => dialog.Title == L.T("账号已切换") && (second ? !current.IsRefreshing : File.Exists(Path.Combine(home, ".quota-test-reading"))),
-                    "first verification is held and second verification finishes");
-                if (!second) Check(current.IsRefreshing, "success dialog can close while current verification is pending");
+                await WaitFor(() => Application.Current.Windows.OfType<Window>().Any(window => window.Title == L.T("正在切换") || window.Title == L.F("等待重启", "Restart pending")), "switch dialog opens");
+                dialog = Application.Current.Windows.OfType<Window>().Single(window => window.Title == L.T("正在切换") || window.Title == L.F("等待重启", "Restart pending"));
+                await WaitFor(() => dialog.Title == L.F("等待重启", "Restart pending"), "new authentication is saved");
+                Check(!current.IsRefreshing && current.Snapshot?.AccountId == "old-current", "neither saved account replaces the running one before restart");
                 Descendants<Button>(dialog).Single(button => Equals(button.Content, L.T(second ? "立即重启" : "稍后重启"))).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             }
             finally
             {
-                if (dialog is not null && dialog.Title == L.T("账号已切换")) dialog.Close();
+                if (dialog is not null && dialog.Title == L.F("等待重启", "Restart pending")) dialog.Close();
             }
         }
     }

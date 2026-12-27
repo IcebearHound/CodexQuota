@@ -19,7 +19,7 @@ public partial class MainWindow
     private PromotionalReset? promotionalReset;
     private DateTimeOffset lastResetFeedSuccess, nextResetFeedRead;
     private FrenzyWatch? frenzy;
-    private readonly Dictionary<string, string> frenzyProfiles = new(StringComparer.Ordinal);
+    private readonly OrderedDictionary<string, string> frenzyProfiles = new(StringComparer.Ordinal);
     private string? frenzyExpectedCurrent;
     private CodexObservedTurn? frenzyTurn;
     private DateTimeOffset frenzyFollowSince;
@@ -367,7 +367,7 @@ public partial class MainWindow
                     frenzyParked = work;
                     frenzyClosedAt = closedAt;
                     frenzyAwaiting.Clear();
-                    PublishQuotaSnapshot(current!, verified, fromCache: true);
+                    SetPendingRestart(current!, DateTimeOffset.UtcNow);
                     deferredSidebarSync?.Cancel();
                     if (transfer is { } groups) await SyncSidebarAfterCloseAsync(groups, false, token);
                     // Prepare the durable queue before relaunch. Only the new desktop loads the chats.
@@ -378,6 +378,7 @@ public partial class MainWindow
                     }
                     frenzyQuotaBlocked = frenzySawExhaustion = frenzyParked.Count > 0;
                 }, quotaHandoff, scope.Token);
+                if (committed) ConfirmSwitch(current!, verified, outcome);
                 if (!SameWatch(watch)) return;
                 if (RestartBlockedMessage(outcome) is { } blocked)
                 {
@@ -386,6 +387,7 @@ public partial class MainWindow
                 }
                 if (committed && delivery is not null && outcome != CodexRestartOutcome.SwitchedWhileOffline)
                     WakeSwitchWork(delivery, work, frenzyClosedAt, targetId, watch);
+                if (committed && !current!.AwaitingRestart) await RefreshAccountTrackedAsync(cli, current);
                 return;
             }
             frenzyWaitingForBackup = true;

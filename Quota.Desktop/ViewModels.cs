@@ -171,6 +171,12 @@ public sealed class AccountViewModel(AccountRecord record) : Observable
     public bool ShowDetails => !compact;
     public bool ShowCompact => compact;
     public bool IsCached => loadedFromCache;
+    private bool awaitingRestart;
+    internal bool AwaitingRestart
+    {
+        get => awaitingRestart;
+        set { awaitingRestart = value; Raise(nameof(Status)); }
+    }
     public string Identity
     {
         get

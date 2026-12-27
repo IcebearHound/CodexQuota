@@ -78,7 +78,30 @@ internal static class FrenzySmoke
             "The account picker also explains the separate setting");
         Check(Descendants<TextBlock>(options).Any(block => block.Text.Contains("所有桌面会话")
             && block.Text.Contains("所选账号会收到这些会话的上下文")), "Consent covers every chat handed to the selected account");
+        var pickers = Descendants<CheckBox>(options).Where(box => box.IsEnabled).ToArray();
+        Check(pickers.Length == 2, "Only connected, synced accounts can be ranked");
+        pickers[0].IsChecked = true;
         Capture(options, "frenzy-handoff-options");
+        Click(Descendants<Button>(options).Single(button => button.IsEnabled && button.ToolTip is string label && label.StartsWith("下移 ")));
+        await Settle(options);
+        Check(Descendants<CheckBox>(options).First() == pickers[1] && pickers[0].IsChecked == true, "Moving a row preserves its selection");
+        Click(Descendants<Button>(options).Single(button => AutomationProperties.GetName(button) == "恢复推荐顺序"));
+        await Settle(options);
+        Check(Descendants<CheckBox>(options).First() == pickers[0] && pickers[0].IsChecked == true, "Restore the suggested order without changing consent");
+        var early = Usage("early", now, now.AddHours(1), 20);
+        var later = Usage("later", now, now.AddHours(3), 20);
+        var weekly = Usage("week", now, now.AddHours(2), 20);
+        weekly.Buckets.Single().Windows.Single().DurationMinutes = 10080;
+        var shortOnly = Usage("short", now, now.AddHours(10), 20);
+        var ordinary = Usage("ordinary", now, now.AddDays(2), 20);
+        ordinary.Buckets.Single().Windows.Single().DurationMinutes = 10080;
+        var empty = Usage("empty", now, now.AddMinutes(5), 100);
+        var ranking = new[] { empty, ordinary, shortOnly, weekly, later, early }
+            .OrderBy(snapshot => FrenzyPriority.Read(snapshot, false, now, primary.ExpectedAt).SortKey);
+        Check(ranking.SequenceEqual([early, later, weekly, shortOnly, ordinary, empty])
+            && FrenzyPriority.Read(weekly, true, now, primary.ExpectedAt).BeforeGlobal is null
+            && FrenzyPriority.Read(early, false, now, null).BeforeGlobal is null,
+            "Rank usable 5h and pre-global renewals, ignoring unstarted cycles and unknown global times");
         options.Close();
         preferences.Close();
         center.Close();

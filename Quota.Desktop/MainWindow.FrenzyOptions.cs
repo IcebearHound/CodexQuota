@@ -27,11 +27,12 @@ public partial class MainWindow
         var now = DateTimeOffset.UtcNow;
         var displayed = frenzy?.Announcement ?? RecentPromotion(now);
         var canStartAgainst = displayed is { Kind: PromotionalResetKind.Global } ? displayed : null;
-        var dialog = DialogLayout.Create(AccountDialogOwner, L.F("狂暴模式", "Frenzy mode"), 454);
+        var dialog = DialogLayout.Create(AccountDialogOwner, L.F("狂暴模式", "Frenzy mode"), 510);
         frenzyDialog = dialog;
         dialog.Closed += (_, _) => frenzyDialog = null;
-        var root = new StackPanel { Margin = new Thickness(18, 12, 18, 18) };
-        DialogLayout.Frame(dialog, root);
+        var root = new StackPanel { Margin = new Thickness(18, 12, 18, 0) };
+        var footer = new StackPanel { Margin = new Thickness(18, 0, 18, 6) };
+        DialogLayout.Frame(dialog, root, null, footer);
         if (displayed is { } evt)
         {
             var card = SettingsControls.Section(root, ResetStatusViewModel.TitleOf(evt),
@@ -42,8 +43,15 @@ public partial class MainWindow
         if (frenzy is not null)
         {
             root.Children.Add(DialogLayout.Text(FrenzyStatus.Tooltip, 12, true));
+            var order = SettingsControls.Section(root, L.F("本轮换号顺序", "Switch order this run"), "arrow-right-left");
+            var rank = 0;
+            foreach (var id in frenzyProfiles.Keys)
+            {
+                var group = visibleAccounts.FirstOrDefault(group => group.Sources.Any(source => source.Record.Id == id));
+                order.Children.Add(DialogLayout.Text($"{++rank}.  {group?.DisplayName ?? L.F("账号已移除", "Account removed")}"));
+            }
             var stop = SettingsControls.Action(L.F("停止狂暴模式", "Stop frenzy"), "power", StopFrenzy);
-            root.Children.Add(stop);
+            footer.Children.Add(stop);
         }
         else
         {
@@ -52,45 +60,29 @@ public partial class MainWindow
                 root.Children.Add(FrenzyWarning(displayed?.Kind == PromotionalResetKind.Banked
                     ? L.F("不建议开启：重置卡不会自动恢复额度。若没有新的全局预告，模式将在 2 小时后关闭。", "Not recommended: a banked reset does not refill quota automatically. Frenzy stops after two hours unless a global reset is announced.")
                     : L.F("不建议开启：当前没有可核实的全局重置预告。若仍无预告，模式将在 2 小时后关闭。", "Not recommended: no verified global reset is announced. Frenzy stops after two hours if none is announced.")));
-            root.Children.Add(DialogLayout.Text(L.F("换号后，Codex 桌面端会恢复换号前正在运行或因额度中断的所有桌面会话，以及因这次重启而暂停的目标。所选账号会收到这些会话的上下文。等待你输入或审批的会话不会自动继续。额度耗尽且正常退出超时时，会强制关闭桌面端。",
+            var current = accounts.FirstOrDefault(account => account.Record.IsCurrent);
+            var currentName = visibleAccounts.FirstOrDefault(group => group.IsCurrent)?.DisplayName ?? L.T("当前 Codex 账号");
+            var participants = SettingsControls.Section(root, L.F("换号优先级", "Switch priority"), "arrow-right-left",
+                L.F("先用 {0}，再按从上到下的顺序尝试勾选的账号。", "Start on {0}, then try selected accounts from top to bottom.", currentName)
+                + Environment.NewLine + L.F("默认优先使用有 5h 余额或会在全局重置前自然重置的账号。",
+                    "Priority goes to accounts with 5h quota left or a scheduled reset before the global reset."));
+            var choices = BuildFrenzyPriority(participants, now, canStartAgainst?.ExpectedAt);
+            if (FreshSnapshot(current)?.AccountId is { } initialId && !choices.Any(choice => choice.Identity == initialId))
+                participants.Children.Add(DialogLayout.Text(L.F("如需换号后继续核实当前账号的额度，请先连接该账号。",
+                    "Connect the current account to keep checking it after switching."), 12, true));
+            root.Children.Add(DialogLayout.Text(FrenzySwitchingHint, 12, true));
+            root.Children.Add(DialogLayout.Text(L.F("换号会恢复运行中或因额度中断的所有桌面会话，以及重启暂停的目标。所选账号会收到这些会话的上下文。等待输入或审批的会话不续跑。额度耗尽且退出超时时，会强制关闭桌面端。",
                 "After switching, the Codex desktop app resumes all desktop chats that were running or quota-blocked, including goals paused by the restart. The selected account receives their context. Chats awaiting your input or approval stay pending. If quota runs out and Codex cannot quit in time, Frenzy force-closes it."), 12, true));
             if (settings.FrenzyPauseOnReset)
-                root.Children.Add(DialogLayout.Text(L.F("全部参与账号确认到账后，会停止续跑并正常退出 Codex 桌面端，暂停其中的所有任务。",
+                root.Children.Add(DialogLayout.Text(L.F("全部账号确认到账后，停止续跑并退出 Codex 桌面端，暂停所有桌面任务。",
                     "Once every participating account resets, Frenzy interrupts its continuation and quits the Codex desktop app to stop all desktop tasks."), 12, true));
             else
                 root.Children.Add(DialogLayout.Text(L.F("「全部到账后暂停任务」已关闭。要自动停止桌面任务，请先在狂暴模式设置中开启此项。",
                     "Pause work after all accounts reset is off. Turn it on in Frenzy settings to stop desktop tasks automatically."), 12, true));
-            var choices = new List<(AccountViewModel Source, string Identity, CheckBox Toggle)>();
-            var current = accounts.FirstOrDefault(account => account.Record.IsCurrent);
-            var currentName = visibleAccounts.FirstOrDefault(group => group.IsCurrent)?.DisplayName ?? L.T("当前 Codex 账号");
-            var participants = SettingsControls.Section(root, L.F("参与账号", "Participating accounts"), "user-round",
-                L.F("{0} · 当前登录", "{0} · active login", currentName) + Environment.NewLine + FrenzySwitchingHint);
-            var preferred = settings.FrenzyProfiles ?? [];
-            foreach (var group in visibleAccounts.Where(group => !group.IsApi))
-            {
-                var source = group.Sources.FirstOrDefault(source => source.Managed && FreshSnapshot(source)?.AccountId is { Length: > 0 });
-                if (source is null)
-                {
-                    if (!group.IsCurrent && group.Sources.Any(source => source.Managed))
-                    {
-                        var disabled = SettingsControls.CreateToggle(group.DisplayName + " · " + L.F("请先刷新", "Refresh first"), "refresh-cw", false);
-                        disabled.IsEnabled = false;
-                        participants.Children.Add(disabled);
-                    }
-                    continue;
-                }
-                var identity = source.Snapshot!.AccountId!;
-                var toggle = SettingsControls.CreateToggle(group.DisplayName + (group.IsCurrent ? L.F(" · 换号后仍参与", " · keep in rotation after switching") : ""),
-                    "user-round", preferred.Contains(source.Record.Id, StringComparer.Ordinal));
-                choices.Add((source, identity, toggle)); participants.Children.Add(toggle);
-            }
-            if (FreshSnapshot(current)?.AccountId is { } initialId && !choices.Any(choice => choice.Identity == initialId))
-                participants.Children.Add(DialogLayout.Text(L.F("要在换号后继续核实当前账号的额度，请先将它添加为已连接账号。",
-                    "To verify this account’s reset after switching away, connect a saved login for it first."), 12, true));
             var problem = DialogLayout.Text("", 12, true);
             problem.SetResourceReference(TextBlock.ForegroundProperty, "Error");
             problem.Visibility = Visibility.Collapsed;
-            root.Children.Add(problem);
+            footer.Children.Add(problem);
             void Error(string message) { problem.Text = message; problem.Visibility = Visibility.Visible; }
             var actions = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 6, 0, 0) };
             var cancel = SettingsControls.Action("取消", "x", dialog.Close); cancel.IsCancel = true;
@@ -100,12 +92,16 @@ public partial class MainWindow
             start.Click += async (_, _) =>
             {
                 if (demo || exiting || switching || loggingIn || frenzyPausingWork || appUpdateState.Phase == "installing") return;
+                if (settings.PendingCodexRestartAt is not null)
+                {
+                    Error(L.F("请先重启 Codex 并刷新额度，再开启狂暴模式。", "Restart Codex and refresh quota before starting Frenzy.")); return;
+                }
                 var selected = choices.Where(choice => choice.Toggle.IsChecked == true).ToArray();
                 if (selected.Length == 0)
                 {
                     Error(L.F("请至少勾选一个已同步的账号。", "Select at least one synced account.")); return;
                 }
-                start.IsEnabled = false;
+                participants.IsEnabled = start.IsEnabled = false;
                 try
                 {
                     var latest = await ReadFrenzyActivityAsync(lifetime.Token);
@@ -149,11 +145,97 @@ public partial class MainWindow
                 catch (OperationCanceledException) when (exiting) { }
                 catch (Exception error) when (error is System.IO.IOException or UnauthorizedAccessException or InvalidOperationException)
                 { Error(L.F("暂时无法读取当前 Codex 任务。", "Could not read the current Codex task.")); }
-                finally { start.IsEnabled = true; }
+                finally { participants.IsEnabled = start.IsEnabled = true; }
             };
-            actions.Children.Add(cancel); actions.Children.Add(start); root.Children.Add(actions);
+            actions.Children.Add(cancel); actions.Children.Add(start); footer.Children.Add(actions);
         }
         WindowPlacementGuard.ShowInFront(dialog);
+    }
+
+    private sealed record FrenzyChoice(AccountViewModel Source, string Identity, CheckBox Toggle, FrenzyPriority Priority);
+
+    private List<FrenzyChoice> BuildFrenzyPriority(Panel parent, DateTimeOffset now, DateTimeOffset? global)
+    {
+        var list = new StackPanel();
+        parent.Children.Add(list);
+        var choices = new List<FrenzyChoice>();
+        foreach (var group in visibleAccounts.Where(group => !group.IsApi))
+        {
+            var source = group.Sources.FirstOrDefault(source => source.Managed && FreshSnapshot(source)?.AccountId is { Length: > 0 });
+            if (source is null)
+            {
+                if (!group.IsCurrent && group.Sources.Any(source => source.Managed))
+                {
+                    var disabled = SettingsControls.CreateToggle(group.DisplayName + " · " + L.F("请先刷新", "Refresh first"), "refresh-cw", false);
+                    disabled.Margin = new Thickness(22, 0, 60, 0);
+                    disabled.IsEnabled = false;
+                    parent.Children.Add(disabled);
+                }
+                continue;
+            }
+            var snapshot = source.Snapshot!;
+            var priority = FrenzyPriority.Read(snapshot, source.WeeklyTimerPending, now, global);
+            var details = new List<string>();
+            if (priority.FiveHourRemaining is { } left) details.Add(L.F("5h 剩余 {0:0.#}%", "5h: {0:0.#}% left", left));
+            if (priority.BeforeGlobal is { } at) details.Add(L.F("{0:M/d HH:mm} 自然重置", "Resets {0:M/d HH:mm}", at.ToLocalTime()));
+            if (priority.Unavailable) details.Add(L.F("暂无可用额度", "No usable quota"));
+            var toggle = SettingsControls.CreateToggle(group.DisplayName + (group.IsCurrent ? L.F(" · 换号后仍参与", " · keep in rotation after switching") : ""),
+                "user-round", settings.FrenzyProfiles?.Contains(source.Record.Id, StringComparer.Ordinal) == true, string.Join(" · ", details));
+            choices.Add(new(source, snapshot.AccountId!, toggle, priority));
+        }
+        var recommended = choices.OrderBy(choice => choice.Priority.SortKey).ToArray();
+        var resetLabel = L.F("恢复推荐顺序", "Restore suggested order");
+        var reset = new Button { Content = SettingsControls.Label(resetLabel, "rotate-cw"), HorizontalAlignment = HorizontalAlignment.Left,
+            Margin = new Thickness(0, 0, 0, 8) };
+        AutomationProperties.SetName(reset, resetLabel);
+        reset.Click += (_, _) =>
+        {
+            choices.Clear();
+            choices.AddRange(recommended);
+            Render();
+        };
+        parent.Children.Add(reset);
+        choices = recommended.ToList();
+        Render();
+        return choices;
+
+        void Render()
+        {
+            list.Children.Clear();
+            reset.Visibility = choices.SequenceEqual(recommended) ? Visibility.Collapsed : Visibility.Visible;
+            foreach (var choice in choices)
+            {
+                var row = new DockPanel();
+                var rank = DialogLayout.Text((list.Children.Count + 1).ToString(), 13, true);
+                rank.Margin = new Thickness(0);
+                rank.Width = 22;
+                rank.VerticalAlignment = VerticalAlignment.Center;
+                row.Children.Add(rank);
+                foreach (var offset in new[] { 1, -1 })
+                {
+                    var label = AutomationProperties.GetName(choice.Toggle);
+                    var move = new Button
+                    {
+                        Style = (Style)Application.Current.FindResource("IconButton"), Width = 30, Height = 30,
+                        ToolTip = offset < 0 ? L.F("上移 {0}", "Move {0} up", label) : L.F("下移 {0}", "Move {0} down", label),
+                        Content = new AppIcon { Kind = "chevron-right", LayoutTransform = new RotateTransform(90 * offset) },
+                        IsEnabled = list.Children.Count + offset >= 0 && list.Children.Count + offset < choices.Count
+                    };
+                    move.Click += (_, _) =>
+                    {
+                        var i = choices.IndexOf(choice);
+                        (choices[i], choices[i + offset]) = (choices[i + offset], choices[i]);
+                        Render();
+                        choice.Toggle.BringIntoView();
+                    };
+                    DockPanel.SetDock(move, Dock.Right);
+                    row.Children.Add(move);
+                }
+                if (choice.Toggle.Parent is Panel old) old.Children.Remove(choice.Toggle);
+                row.Children.Add(choice.Toggle);
+                list.Children.Add(row);
+            }
+        }
     }
 
     private static Border FrenzyWarning(string message) => new()

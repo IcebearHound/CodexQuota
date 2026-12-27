@@ -101,6 +101,7 @@ public sealed class AccountGroupViewModel : Observable, IDisposable
         CurrentTaskbarPair is { } pair ? Describe(pair.Short.Window) + Environment.NewLine + Describe(pair.Weekly.Window) :
         CurrentTaskbarWindow is { } window ? Describe(window) :
             L.F("尚未核实当前登录的额度", "Quota for the current login has not been verified"),
+        login.AwaitingRestart ? L.F("等待 Codex 重启，显示换号前的额度。", "Showing the previous account until Codex restarts.") : null,
         CurrentTaskbarWindow is null ? login.ErrorDetail : login.Updated,
         resetStatus?.UpcomingGlobalReset
     }.Where(line => !string.IsNullOrEmpty(line)));
@@ -151,7 +152,7 @@ public sealed class AccountGroupViewModel : Observable, IDisposable
     public bool ShowFlyoutBucketNames => Buckets.Count > 1 || Buckets.Count == 1 && !IsApi && Buckets[0].Name != "CODEX";
     public string FlyoutStatus => IsApi || Plan == "—" ? Status : $"{Plan} · {Status}";
     public bool HasMultipleSources => sources.Length > 1;
-    public bool IsCurrent => CurrentLogin is { HasError: false, IsCached: false, Snapshot: not null };
+    public bool IsCurrent => CurrentLogin is { Snapshot: not null } and ({ HasError: false, IsCached: false } or { AwaitingRestart: true });
     public bool CanSwitch => !IsCurrent && sources.Any(source => source.Managed);
     public string ActionHint => HasError ? sources.FirstOrDefault(source => source.HasError)?.ActionHint ?? primary.ActionHint : L.T("已同步");
     public string SourceSummary
@@ -188,6 +189,7 @@ public sealed class AccountGroupViewModel : Observable, IDisposable
         get
         {
             if (primary.ApiCacheLabel is { } label) return label;
+            if (CurrentLogin?.AwaitingRestart == true) return L.F("待重启", "Restart pending");
             if (IsRefreshing) return L.T("更新中");
             if (HasError) return selected.Length > 1
                 ? L.T(selected.Any(source => source.HasError && !source.IsStale) ? "需处理" : "部分过期") : primary.Status;

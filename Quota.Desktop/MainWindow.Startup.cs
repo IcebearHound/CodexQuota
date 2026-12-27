@@ -16,7 +16,7 @@ public partial class MainWindow
     private StartupRead? BeginStartupRead()
     {
         // Keep the original launch order when a tunnel needs to start first.
-        if (demo || !settings.TaskbarWidgetEnabled || Application.Current is not App { EarlyStrip: { Active: true } strip }
+        if (demo || settings.PendingCodexRestartAt is not null || !settings.TaskbarWidgetEnabled || Application.Current is not App { EarlyStrip: { Active: true } strip }
             || settings.LaunchCodexWithTun || settings.WebSocketTunnelAutoStart && settings.WebSocketTunnelExecutable is not null) return null;
         var preferred = settings.CodexPath;
         var cli = Task.Run(() => CliLocator.Find(preferred));
