@@ -2,6 +2,7 @@ using System;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
+using System.Windows.Threading;
 using Quota.Core;
 
 namespace Quota.Desktop;
@@ -18,16 +19,45 @@ internal static class WindowPlacementGuard
 
         // A click on a non-activating taskbar surface can leave Windows' foreground
         // lock with another app. Raise the panel even when Activate cannot take focus.
-        var activated = window.Activate();
+        window.Activate();
         // A desktop-only widget is an Explorer child, not a floating panel.
         if ((GetWindowLongPtr(handle, -16).ToInt64() & 0x40000000L) != 0) return;
         const uint noMoveSizeOrOwnerChange = 0x0001 | 0x0002 | 0x0010 | 0x0200;
-        if (!activated && !window.Topmost)
+        if (GetForegroundWindow() != handle && !window.Topmost)
         {
             if (SetWindowPos(handle, -1, 0, 0, 0, 0, noMoveSizeOrOwnerChange))
                 SetWindowPos(handle, -2, 0, 0, 0, 0, noMoveSizeOrOwnerChange);
         }
         else SetWindowPos(handle, 0, 0, 0, 0, 0, noMoveSizeOrOwnerChange);
+    }
+
+    internal static uint? LastInputTime()
+    {
+        var input = new LastInput { Size = (uint)Marshal.SizeOf<LastInput>() };
+        return GetLastInputInfo(ref input) ? input.Time : null;
+    }
+
+    // Closing a popup can restore its previous foreground window after Activate
+    // succeeded. Recheck once after dismissal, unless the user has moved on.
+    internal static void ConfirmAfterDismissal(Window target, FrameworkElement source, uint inputTime)
+    {
+        if (source.IsVisible) source.IsVisibleChanged += Dismissed;
+        else Confirm();
+
+        void Dismissed(object sender, DependencyPropertyChangedEventArgs args)
+        {
+            source.IsVisibleChanged -= Dismissed;
+            Confirm();
+        }
+
+        void Confirm() => target.Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, () =>
+        {
+            if (!target.IsVisible || !target.IsEnabled || target.WindowState == WindowState.Minimized ||
+                source.IsVisible || LastInputTime() != inputTime) return;
+            var handle = new WindowInteropHelper(target).Handle;
+            if (handle != 0 && GetForegroundWindow() != handle && IsWindowEnabled(handle))
+                ShowInFront(target);
+        });
     }
 
     public static bool IsAlive(Window window)
@@ -84,6 +114,10 @@ internal static class WindowPlacementGuard
     }
     [StructLayout(LayoutKind.Sequential)] private struct NativeRect { public int Left, Top, Right, Bottom; }
     [StructLayout(LayoutKind.Sequential)] private struct NativePoint { public int X, Y; }
+    [StructLayout(LayoutKind.Sequential)] private struct LastInput { public uint Size, Time; }
+    [DllImport("user32.dll")] private static extern bool GetLastInputInfo(ref LastInput input);
+    [DllImport("user32.dll")] private static extern nint GetForegroundWindow();
+    [DllImport("user32.dll")] private static extern bool IsWindowEnabled(nint window);
     [DllImport("user32.dll")] private static extern uint GetDpiForWindow(nint window);
     [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool GetWindowRect(IntPtr handle, out NativeRect rect);
     [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool SetWindowPos(IntPtr handle, IntPtr insertAfter, int x, int y, int width, int height, uint flags);

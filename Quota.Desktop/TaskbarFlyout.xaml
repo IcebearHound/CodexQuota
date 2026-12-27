@@ -248,7 +248,7 @@
      <DockPanel DockPanel.Dock="Top" Height="30" Margin="3,0,3,5">
       <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
        <Button x:Name="FlyoutRefreshButton" Click="RefreshAccounts" Style="{StaticResource QuotaRefreshButton}" Content="{Binding RefreshStatus,RelativeSource={RelativeSource AncestorType=local:TaskbarFlyout}}"/>
-       <Button Click="OpenSettings" Style="{StaticResource IconButton}" ToolTip="{local:Loc 设置}"><local:AppIcon Kind="settings-2" Width="14" Height="14"/></Button>
+       <Button x:Name="FlyoutSettingsButton" Click="OpenSettings" Style="{StaticResource IconButton}" ToolTip="{local:Loc 设置}"><local:AppIcon Kind="settings-2" Width="14" Height="14"/></Button>
        <Button Click="OpenMain" Style="{StaticResource IconButton}" ToolTip="{local:Loc 打开额度监控}"><local:AppIcon Kind="monitor" Width="14" Height="14"/></Button>
        <Button Click="ClosePanel" Style="{StaticResource IconButton}" ToolTip="{local:Loc 关闭}"><local:AppIcon Kind="x" Width="14" Height="14"/></Button>
       </StackPanel>

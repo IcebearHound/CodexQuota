@@ -32,6 +32,15 @@ public partial class MainWindow
     private AccountConnectionResult? settingsConnectionResult;
     private Window AccountDialogOwner => settingsWindow is { IsVisible: true } preferences ? preferences : this;
 
+    internal void OpenSettingsFromWidget(FrameworkElement source, bool selectWidgetPage)
+    {
+        var inputTime = WindowPlacementGuard.LastInputTime();
+        if (selectWidgetPage) OpenTaskbarSettings();
+        else SettingsClick(this, new());
+        if (settingsWindow is { } dialog && inputTime is { } time)
+            WindowPlacementGuard.ConfirmAfterDismissal(dialog, source, time);
+    }
+
     private void SettingsClick(object sender, RoutedEventArgs e)
     {
         if (settingsWindow is { } existing) { WindowPlacementGuard.ShowInFront(existing); return; }

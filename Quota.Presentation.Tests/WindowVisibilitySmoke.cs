@@ -2,6 +2,7 @@ using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Threading;
@@ -89,14 +90,29 @@ internal static class WindowVisibilitySmoke
                 return false;
             }
             Check(Above(cover, settings), "fixture covers settings");
-            main.OpenTaskbarSettings();
+            var menu = main.CreateWidgetMenu();
+            menu.PlacementTarget = main;
+            menu.IsOpen = true;
             await Settle();
-            Check(Above(settings, cover) && !settings.Topmost, "taskbar settings rises above other normal windows without pinning");
+            // Model a popup returning focus to the previous app after its command ran.
+            var returnedToCover = false;
+            menu.Closed += (_, _) => { cover.Activate(); returnedToCover = HasFocus(cover); };
+            menu.Items.OfType<MenuItem>().Single(item => AutomationProperties.GetName(item) == L.T("设置"))
+                .RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            menu.IsOpen = false;
+            await Settle();
+            Check(returnedToCover && HasFocus(settings) && Above(settings, cover) && !settings.Topmost,
+                "settings regains foreground and keyboard focus after the widget menu closes without pinning");
+            cover.Activate();
+            var lastInput = WindowPlacementGuard.LastInputTime() ?? throw new InvalidOperationException("No input timestamp");
+            WindowPlacementGuard.ConfirmAfterDismissal(settings, menu, unchecked(lastInput - 1));
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+            Check(HasFocus(cover), "a stale widget command cannot take focus back after newer user input");
             settings.WindowState = WindowState.Minimized;
             await Settle();
             OpenSettings();
             await Settle();
-            Check(settings.IsVisible && settings.WindowState == WindowState.Normal && Above(settings, cover),
+            Check(settings.IsVisible && settings.WindowState == WindowState.Normal && HasFocus(settings) && Above(settings, cover),
                 "the main settings button restores the same minimized panel to the front");
             main.ShowNotifications();
             await Settle();
@@ -111,6 +127,13 @@ internal static class WindowVisibilitySmoke
         }
         finally { cover.Close(); settings.Close(); }
     }
+    private static bool HasFocus(Window window)
+    {
+        var handle = new WindowInteropHelper(window).Handle;
+        return handle != 0 && GetForegroundWindow() == handle && GetFocus() == handle;
+    }
+    [DllImport("user32.dll")] private static extern nint GetForegroundWindow();
+    [DllImport("user32.dll")] private static extern nint GetFocus();
     [DllImport("user32.dll")] private static extern nint GetWindow(nint handle, uint command);
 
     private static void CheckTaskbarIcon(Window window)

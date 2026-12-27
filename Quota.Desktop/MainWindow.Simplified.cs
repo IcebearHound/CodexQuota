@@ -137,7 +137,7 @@ public partial class MainWindow
         Item(L.T("通知中心"), "bell-compact", ShowNotifications);
         Item(L.T("圆环模式"), "rotate-cw", () => SetSimplifiedLayout("ring"), settings.SimplifiedLayout == "ring");
         Item(L.T("状态条模式"), "activity", () => SetSimplifiedLayout("bar"), settings.SimplifiedLayout == "bar");
-        Item(L.T("设置"), "settings-2", () => SettingsClick(this, new()));
+        Item(L.T("设置"), "settings-2", () => OpenSettingsFromWidget(menu, selectWidgetPage: false));
     }
 
     internal void SetSimplifiedLayout(string layout)

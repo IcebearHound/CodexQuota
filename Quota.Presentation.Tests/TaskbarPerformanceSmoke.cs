@@ -44,6 +44,7 @@ internal static class TaskbarPerformanceSmoke
             var bounds = (PixelRect)hostType.GetProperty("Bounds")!.GetValue(host)!;
             await CheckTaskbarZOrder(widget, bounds, fast);
             await CheckClickAboveOverlay(widget, panel);
+            await CheckSettingsHandoff(main, widget, panel);
             var sample = hostType.GetMethod("SampleBackground", BindingFlags.Static | BindingFlags.NonPublic)!;
             var watch = new Stopwatch();
             var samples = new List<double>();
@@ -100,6 +101,37 @@ internal static class TaskbarPerformanceSmoke
             Console.WriteLine("PASS prepared native flyout reuse, both taskbar layouts, click latency, sampling resource lifetime and popup fonts");
         }
         finally { (settings.DetailedTaskbar, settings.TaskbarPlacement) = (originalLayout, originalPlacement); widget.Close(); }
+    }
+
+    private static async Task CheckSettingsHandoff(MainWindow main, TaskbarWidget widget, TaskbarFlyout panel)
+    {
+        var field = typeof(MainWindow).GetField("settingsWindow", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var cover = new Window { Width = 360, Height = 240, WindowStartupLocation = WindowStartupLocation.CenterScreen };
+        try
+        {
+            cover.Show();
+            var previous = new WindowInteropHelper(cover).Handle;
+            foreach (var pinned in new[] { false, true })
+            {
+                cover.Activate();
+                widget.ShowAccounts(activate: pinned);
+                await Task.Delay(250);
+                Check(panel.IsVisible && (pinned || GetForegroundWindow() == previous), "preview leaves focus with the other window");
+                // Exercise a late foreground restoration as the native flyout disappears.
+                void RestoreFocus(object sender, DependencyPropertyChangedEventArgs args) => cover.Activate();
+                panel.IsVisibleChanged += RestoreFocus;
+                panel.FlyoutSettingsButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await Task.Delay(250);
+                await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+                panel.IsVisibleChanged -= RestoreFocus;
+                var dialog = (Window)field.GetValue(main)!;
+                Check(!panel.IsVisible && !widget.FlyoutPinned && !dialog.Topmost && dialog.WindowState == WindowState.Normal &&
+                    GetForegroundWindow() == new WindowInteropHelper(dialog).Handle, "gear transfers foreground to unpinned settings after dismissal");
+                if (!pinned) dialog.WindowState = WindowState.Minimized;
+            }
+            Console.WriteLine("PASS hover and pinned gear clicks foreground new and minimized settings after flyout dismissal");
+        }
+        finally { (field.GetValue(main) as Window)?.Close(); cover.Close(); }
     }
 
     private static async Task CheckClickAboveOverlay(TaskbarWidget widget, TaskbarFlyout panel)

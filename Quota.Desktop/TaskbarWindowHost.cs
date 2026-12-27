@@ -188,9 +188,8 @@ internal sealed class TaskbarWindowHost : IDisposable
     // while the pointer approaches the bar, but not while it is parked there.
     internal TimeSpan CheckInterval()
     {
-        var input = new LastInput { Size = (uint)Marshal.SizeOf<LastInput>() };
-        if (!IsDocked || !GetCursorPos(out var mouse) || !GetLastInputInfo(ref input)) return IdleInterval;
-        return CheckInterval(TaskbarBounds, mouse.X, mouse.Y, unchecked(GetTickCount() - input.Time));
+        if (!IsDocked || !GetCursorPos(out var mouse) || WindowPlacementGuard.LastInputTime() is not { } inputTime) return IdleInterval;
+        return CheckInterval(TaskbarBounds, mouse.X, mouse.Y, unchecked(GetTickCount() - inputTime));
     }
 
     internal static readonly TimeSpan IdleInterval = TimeSpan.FromMilliseconds(125);
@@ -376,9 +375,7 @@ internal sealed class TaskbarWindowHost : IDisposable
     [DllImport("gdi32.dll")] private static extern bool DeleteObject(nint value);
     [DllImport("gdi32.dll")] private static extern bool DeleteDC(nint context);
     [StructLayout(LayoutKind.Sequential)] private struct NativePoint { public int X, Y; }
-    [StructLayout(LayoutKind.Sequential)] private struct LastInput { public uint Size, Time; }
     [DllImport("kernel32.dll")] private static extern uint GetTickCount();
-    [DllImport("user32.dll")] private static extern bool GetLastInputInfo(ref LastInput input);
     [DllImport("user32.dll")] private static extern bool GetCursorPos(out NativePoint point);
     [DllImport("user32.dll")] private static extern nint GetForegroundWindow();
     [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(nint window, int attribute, out int value, int size);

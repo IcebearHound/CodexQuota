@@ -44,7 +44,11 @@ public partial class MainWindow
         Item(frenzy is null ? L.F("开启狂暴模式", "Enable frenzy mode") : L.F("查看或停止狂暴模式", "View or stop frenzy"), "flame", ShowFrenzyOptions);
         Item(L.F("任务栏 · 圆环模式", "Taskbar · Ring"), "rotate-cw", () => SetTaskbarLayout(false), !settings.DetailedTaskbar);
         Item(L.F("任务栏 · 状态条模式", "Taskbar · Status bar"), "activity", () => SetTaskbarLayout(true), settings.DetailedTaskbar);
-        Item(L.T("设置"), "settings-2", OpenTaskbarSettings);
+        Item(L.T("设置"), "settings-2", () =>
+        {
+            OpenSettingsFromWidget(menu, selectWidgetPage: true);
+            taskbarWidget?.CloseAccounts();
+        });
         var separator = new Separator { Margin = new Thickness(8, 4, 8, 4) };
         var line = new FrameworkElementFactory(typeof(Border));
         line.SetValue(Border.BackgroundProperty, new System.Windows.DynamicResourceExtension("BorderBrush"));

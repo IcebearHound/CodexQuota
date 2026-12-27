@@ -158,7 +158,12 @@ public partial class TaskbarFlyout : Window
     private void OpenSessionIssues(object sender, RoutedEventArgs args) { strip.CloseAccounts(); main.ShowSessionIssues(); }
     private void OpenWaitingInput(object sender, RoutedEventArgs args) { strip.CloseAccounts(); main.OpenWaitingInput(); }
     private void OpenBudget(object sender, RoutedEventArgs args) { strip.CloseAccounts(); main.ShowBudget(); }
-    private void OpenSettings(object sender, RoutedEventArgs args) { strip.CloseAccounts(); main.OpenTaskbarSettings(); }
+    private void OpenSettings(object sender, RoutedEventArgs args)
+    {
+        // Hand off the foreground before hiding the window that received the click.
+        main.OpenSettingsFromWidget(this, selectWidgetPage: true);
+        strip.CloseAccounts();
+    }
     private void OpenStatus(object sender, RoutedEventArgs args) { strip.CloseAccounts(); main.OpenWidgetStatus(); }
     private void OpenMain(object sender, RoutedEventArgs args) { strip.CloseAccounts(); main.ShowFromTray(); }
     private void OpenTitle(object sender, RoutedEventArgs args)
