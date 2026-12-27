@@ -104,6 +104,7 @@ internal static class FrenzyRegression
     internal const string AlreadyQueued = "97816c7e-a4f3-460e-978d-3e48fe600017";
     internal const string Finished = "97816c7e-a4f3-460e-978d-3e48fe600018";
     internal const string Rejected = "97816c7e-a4f3-460e-978d-3e48fe600019";
+    internal const string NewGoal = "97816c7e-a4f3-460e-978d-3e48fe600020";
 
     public static async Task Continuation(string root)
     {
@@ -139,13 +140,19 @@ internal static class FrenzyRegression
             return await CodexContinuation.QueueAsync(client, account, batch, cutoff, _ => true, id => id,
                 chat => FrenzyHandoff.GoalStatus(home, chat, cutoff), CancellationToken.None);
         }
-        var sent = await Queue("frenzy-account", captured.Concat([captured.First()]).ToArray());
+        var ordinary = new FrenzyChat(Guid.NewGuid().ToString(), "old", null);
+        var sent = await Queue("frenzy-account", [.. captured, ordinary, ordinary, new(NewGoal, "old", null)]);
         var trace = File.ReadAllLines(calls);
-        Check(sent.Wake.ToHashSet().SetEquals([goal, limited, AlreadyQueued]) && sent.Failed.SequenceEqual([Rejected]),
+        Check(sent.Wake.ToHashSet().SetEquals([goal, limited, AlreadyQueued, ordinary.ThreadId]) && sent.Failed.SequenceEqual([Rejected]),
             "A failed sibling or a turn completed during shutdown must not prevent other chats from waking");
-        Check(trace.Count(s => s == "thread/goal/set/" + goal) == 1 && trace.Count(s => s == "thread/queue/add/" + goal) == 1
-            && trace.Contains("thread/goal/set/" + limited) && !trace.Contains("thread/queue/add/" + AlreadyQueued)
+        Check(trace.Count(s => s == "thread/goal/set/" + goal) == 1 && trace.Contains("thread/goal/set/" + limited)
+            && trace.Where(s => s.StartsWith("thread/queue/add/")).SequenceEqual(["thread/queue/add/" + Rejected, "thread/queue/add/" + ordinary.ThreadId])
             && !trace.Any(s => s.StartsWith("turn/") || s.StartsWith("thread/resume/")), "No background owner or duplicate input");
+        goals.Execute($"UPDATE thread_goals SET status='active' WHERE thread_id='{goal}'");
+        File.WriteAllText(calls, "");
+        var active = await Queue("frenzy-account", [captured.Single(chat => chat.ThreadId == goal)]);
+        Check(active.Wake.SequenceEqual([goal]) && !File.ReadLines(calls).Any(s => s.StartsWith("thread/goal/set/") || s.StartsWith("thread/queue/add/")),
+            "An already active goal wakes without mutation or user input");
         File.WriteAllText(calls, "");
         Check((await Queue("unexpected-login", captured)).Wake.Count == 0 && !File.ReadAllText(calls).Contains("thread/"),
             "The wrong login may not queue work or reactivate a goal");

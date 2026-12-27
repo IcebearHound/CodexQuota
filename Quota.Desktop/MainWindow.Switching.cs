@@ -255,8 +255,8 @@ public partial class MainWindow
                 else if (originalWatch is not null)
                     message.Text += " " + L.F("这次换号会结束本轮狂暴模式。", "This switch ends the current Frenzy watch.");
                 var resume = SettingsControls.CreateToggle(L.F("重启后续跑原任务", "Resume tasks after restart"), "play",
-                    carriedWatch is not null, L.F("在新账号下继续正在运行或因额度中断的桌面任务。新账号会收到原会话上下文；等待输入或审批的任务不续跑。",
-                        "Continue running or quota-blocked desktop tasks. The new account receives their chat context. Tasks awaiting input or approval stay pending."));
+                    carriedWatch is not null, L.F("新账号会收到运行中或因额度中断的桌面任务上下文。无目标且无排队消息时发送一次「继续」。等待输入或审批的任务不续跑。",
+                        "The new account receives the context of running or quota-blocked desktop tasks. Only chats without a goal or queued input get one “继续” (Continue) message. Tasks awaiting input or approval stay pending."));
                 resume.Margin = new Thickness(0, 8, 0, 12);
                 resume.IsEnabled = newIdentity is not null;
                 if (resume.IsEnabled) root.Children.Insert(root.Children.IndexOf(actions), resume);

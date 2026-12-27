@@ -1632,6 +1632,8 @@ static async Task Fake(string mode)
                 await Send(new { id, result = new { data = p.Str("threadId") == FrenzyRegression.AlreadyQueued ? new[] { new { id = "user-message" } } : [] } }); break;
             case "thread/turns/list" when mode.StartsWith("frenzy-"):
                 await Send(new { id, result = new { data = p.Str("threadId") == FrenzyRegression.Finished ? new[] { new { id = "old", status = "completed" } } : [] } }); break;
+            case "thread/goal/get" when mode.StartsWith("frenzy-"):
+                await Send(new { id, result = new { goal = p.Str("threadId") == FrenzyRegression.NewGoal ? new { status = "paused" } : null } }); break;
             case "thread/goal/set" when mode.StartsWith("frenzy-"):
                 if (p.Str("origin") != "automatic" || p.Str("status") != "active" || p.TryGetProperty("objective", out _)
                     || p.TryGetProperty("tokenBudget", out _)) throw new Exception("Goal restoration must preserve objective and budget");

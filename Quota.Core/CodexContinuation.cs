@@ -41,7 +41,6 @@ public static class CodexContinuation
             if (CodexThreadLink.NormalizeId(id) != id || resolve(id) != id) continue;
             try
             {
-                var queue = (await client.RequestAsync("thread/queue/list", new { threadId = id, limit = 1 }, token)).GetProperty("data");
                 var turns = (await client.RequestAsync("thread/turns/list", new { threadId = id, limit = 1 }, token)).GetProperty("data");
                 if (turns.GetArrayLength() > 0)
                 {
@@ -50,6 +49,19 @@ public static class CodexContinuation
                         || last.Long("startedAt") > (chat.InterruptedAt ?? closedAt).ToUnixTimeSeconds()) continue;
                     if (chat.GoalId is null && (last.Str("status") == "completed" && !chat.QuotaBlocked
                         || last.Str("status") == "failed" && !chat.QuotaBlocked && !(last.TryGetProperty("error", out var e) && CodexSessionActivity.IsUsageLimitError(e)))) continue;
+                }
+                // The desktop resumes active goals itself. Check for an uncaptured
+                // goal before adding a prompt to an otherwise empty ordinary chat.
+                var needsPrompt = false;
+                if (chat.GoalId is null)
+                {
+                    var queue = await client.RequestAsync("thread/queue/list", new { threadId = id, limit = 1 }, token);
+                    needsPrompt = queue.GetProperty("data").GetArrayLength() == 0;
+                    if (needsPrompt)
+                    {
+                        var current = await client.RequestAsync("thread/goal/get", new { threadId = id }, token);
+                        if (current.GetProperty("goal").ValueKind != JsonValueKind.Null) continue;
+                    }
                 }
                 if (!canStart(usage)) { deferred.Add(id); continue; }
                 if (chat.GoalId is not null)
@@ -62,8 +74,7 @@ public static class CodexContinuation
                         if (restored.GetProperty("goal").Str("status") != "active") { failed.Add(id); continue; }
                     }
                 }
-                // Preserve any input the user already queued. Waking that queue is enough.
-                if (queue.GetArrayLength() == 0)
+                else if (needsPrompt)
                 {
                     var messageId = Guid.NewGuid().ToString();
                     var queued = await client.RequestAsync("thread/queue/add", new { threadId = id, clientUserMessageId = messageId,

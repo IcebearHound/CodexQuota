@@ -370,7 +370,7 @@ public partial class MainWindow
                     SetPendingRestart(current!, DateTimeOffset.UtcNow);
                     deferredSidebarSync?.Cancel();
                     if (transfer is { } groups) await SyncSidebarAfterCloseAsync(groups, false, token);
-                    // Prepare the durable queue before relaunch. Only the new desktop loads the chats.
+                    // Restore goals or prepare queued work. Only the new desktop loads the chats.
                     if (work.Count > 0 && CanUseFrenzyAccount(watch, targetId, verified) && SameWatch(watch))
                     {
                         delivery = await QueueSwitchWorkAsync(cli, targetId, work, closedAt, current, watch, token);
@@ -479,7 +479,7 @@ public partial class MainWindow
                 && AccountSwitcher.IsCurrentAccount(pending.AccountId))
             {
                 // Windows can accept a cold-start URI before Codex can handle it. Retry only the
-                // desktop wake; the original message is already in the durable queue.
+                // desktop wake, never the goal mutation or the fallback prompt.
                 frenzyAwaiting[id] = pending with { RetryAt = now.AddSeconds(30), RetriesLeft = pending.RetriesLeft - 1 };
                 RequestSwitchWake(id);
             }

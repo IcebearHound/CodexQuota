@@ -71,8 +71,8 @@ public partial class MainWindow
                 participants.Children.Add(DialogLayout.Text(L.F("如需换号后继续核实当前账号的额度，请先连接该账号。",
                     "Connect the current account to keep checking it after switching."), 12, true));
             root.Children.Add(DialogLayout.Text(FrenzySwitchingHint, 12, true));
-            root.Children.Add(DialogLayout.Text(L.F("换号会恢复运行中或因额度中断的所有桌面会话，以及重启暂停的目标。所选账号会收到这些会话的上下文。等待输入或审批的会话不续跑。额度耗尽且退出超时时，会强制关闭桌面端。",
-                "After switching, the Codex desktop app resumes all desktop chats that were running or quota-blocked, including goals paused by the restart. The selected account receives their context. Chats awaiting your input or approval stay pending. If quota runs out and Codex cannot quit in time, Frenzy force-closes it."), 12, true));
+            root.Children.Add(DialogLayout.Text(L.F("换号会恢复运行中或因额度中断的所有桌面会话。所选账号会收到这些会话的上下文。优先恢复目标或使用排队消息，两者都没有时发送一次「继续」。等待输入或审批的会话不续跑。额度耗尽且退出超时时，会强制关闭桌面端。",
+                "Codex resumes all running or quota-blocked desktop chats. The selected account receives their context. Only chats without a goal or queued input get one “继续” (Continue) message. Chats awaiting input or approval stay pending. If quota runs out and Codex cannot quit in time, Frenzy force-closes it."), 12, true));
             if (settings.FrenzyPauseOnReset)
                 root.Children.Add(DialogLayout.Text(L.F("全部账号确认到账后，停止续跑并退出 Codex 桌面端，暂停所有桌面任务。",
                     "Once every participating account resets, Frenzy interrupts its continuation and quits the Codex desktop app to stop all desktop tasks."), 12, true));
