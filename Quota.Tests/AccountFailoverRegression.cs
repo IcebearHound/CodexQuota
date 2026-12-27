@@ -103,32 +103,54 @@ internal static class AccountFailoverRegression
         await CheckDesktopActivation(CodexThreadLink.Create(latest)!);
         if (OperatingSystem.IsWindows())
         {
-            // The fixture has no window and stays alive reading stdin. Never enumerate or stop the user's desktop.
-            Process Fixture() => Process.Start(new ProcessStartInfo(Environment.ProcessPath!, "--fake normal")
+            Process Fixture(string args = "--fake normal") => Process.Start(new ProcessStartInfo(Environment.ProcessPath!, args)
                 { UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true })!;
-            using var window = Fixture();
-            using var stubborn = Fixture();
-            using var unrelated = Fixture();
+            using var hidden = Fixture("--native-quit-window");
+            using var unrelated = Fixture("--native-quit-window");
             try
             {
+                foreach (var fixture in new[] { hidden, unrelated })
+                    Check(await fixture.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(10)) == "ready",
+                        "isolated tray fixture created its window");
                 order.Clear();
                 outcome = await CodexDesktopRestart.RestartPreparedAsync(Capture,
-                    () =>
-                    {
-                        window.StandardInput.Close();
-                        return CodexDesktopRestart.CloseAsync([window], allowForce: true, CancellationToken.None, [stubborn]);
-                    },
+                    () => CodexDesktopRestart.CloseAsync([hidden], allowForce: false, CancellationToken.None),
                     token =>
                     {
-                        Check(window.HasExited && stubborn.HasExited && !unrelated.HasExited,
-                            "the window and its surviving thread owner must exit before commit; independent CLI stays open");
+                        Check(hidden.HasExited && hidden.ExitCode == 0 && !unrelated.HasExited,
+                            "only the captured hidden desktop receives Ctrl+Q, and exits normally before commit");
                         return Commit(token);
                     },
                     Launch, CancellationToken.None);
                 Check(outcome == CodexRestartOutcome.SessionRequested && order.SequenceEqual(["capture", "commit", "launch"]),
-                    "a desktop that ignores window close is stopped, switched and reopened on the captured chat");
+                    "native Quit alone can complete a tray-resident restart without permission to force close");
             }
-            finally { stubborn.StandardInput.Close(); unrelated.StandardInput.Close(); if (!stubborn.HasExited) stubborn.Kill(); }
+            finally
+            {
+                if (!hidden.HasExited) hidden.Kill();
+                if (!unrelated.HasExited) unrelated.Kill();
+            }
+
+            // These fixtures have no window and stay alive reading stdin.
+            using var window = Fixture();
+            using var stubborn = Fixture();
+            using var cli = Fixture();
+            try
+            {
+                order.Clear();
+                outcome = await CodexDesktopRestart.RestartPreparedAsync(Capture,
+                    () => CodexDesktopRestart.CloseAsync([window], allowForce: true, CancellationToken.None, [stubborn]),
+                    token =>
+                    {
+                        Check(window.HasExited && stubborn.HasExited && !cli.HasExited,
+                            "the desktop and surviving thread owner must exit before commit; independent CLI stays open");
+                        return Commit(token);
+                    },
+                    Launch, CancellationToken.None);
+                Check(outcome == CodexRestartOutcome.SessionRequested && order.SequenceEqual(["capture", "commit", "launch"]),
+                    "only a failed native exit needs the forced shutdown path");
+            }
+            finally { window.StandardInput.Close(); stubborn.StandardInput.Close(); cli.StandardInput.Close(); }
         }
         foreach (var id in new[] { older, latest }) File.AppendAllLines(Rollout(id), [Event(now.AddSeconds(-1), new { type = "task_complete", turn_id = "turn" })]);
         var afterCompletion = monitor.ReadSince(start);

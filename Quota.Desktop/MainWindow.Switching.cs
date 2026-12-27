@@ -61,8 +61,8 @@ public partial class MainWindow
                 resume.IsEnabled = enabled;
                 ClearAutomaticSwitchNotice(SwitchReason.Exhaustion);
                 SaveOptions();
-            }, L.F("核实备用账号有额度后，重启桌面端并打开原会话。8 秒内未退出会强制关闭。与狂暴模式的选账号设置独立。",
-                "After verifying backup quota, restart the desktop app and reopen the chat. Force quit if it hasn't exited after 8 seconds. Independent of Frenzy's account selection."));
+            }, L.F("核实备用额度后，先用 Ctrl+Q 退出 Codex，8 秒后仍未退出才强制关闭。确认退出后换号、重启并打开原会话。与狂暴模式独立。",
+                "After verifying backup quota, quit Codex with Ctrl+Q. Force quit only after 8 seconds. Once it exits, switch accounts, restart and reopen the chat. Independent of Frenzy."));
         section.Children.Add(resume);
         SettingsControls.Toggle(section, L.F("换号时保留本地项目分组", "Keep local project groups when switching"), "layers",
             settings.SyncSidebarProjectGroups, enabled =>

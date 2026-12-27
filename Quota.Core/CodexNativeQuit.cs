@@ -1,0 +1,87 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Text;
+
+namespace Quota.Core;
+
+internal static class CodexNativeQuit
+{
+    // The packaged desktop registers Ctrl+Q for Quit. WM_CLOSE only closes a window
+    // and can leave both the tray host and its app server running.
+    internal static Task RequestAsync(IReadOnlyList<Process> desktop, CancellationToken deadline)
+    {
+        var ids = desktop.Where(process => !process.HasExited).Select(process => process.Id).ToHashSet();
+        return Task.Run(() =>
+        {
+            var windows = new Dictionary<int, nint>();
+            EnumWindows((window, _) =>
+            {
+                GetWindowThreadProcessId(window, out var pid);
+                if (!ids.Contains(pid) || GetWindow(window, 4 /* GW_OWNER */) != 0) return true;
+                var name = new StringBuilder(64);
+                if (GetClassNameW(window, name, name.Capacity) == 0 || name.ToString() != "Chrome_WidgetWin_1") return true;
+                // One accelerator per browser process. A tray-hidden window still handles Quit.
+                if (!windows.TryGetValue(pid, out var best) || !IsWindowVisible(best) && IsWindowVisible(window))
+                    windows[pid] = window;
+                return true;
+            }, 0);
+            foreach (var (pid, window) in windows)
+            {
+                if (deadline.IsCancellationRequested) return;
+                Request(window, pid, deadline);
+            }
+        }, deadline);
+    }
+
+    private static void Request(nint window, int pid, CancellationToken deadline)
+    {
+        var thread = GetWindowThreadProcessId(window, out var owner);
+        if (thread == 0 || owner != pid) return;
+        var worker = GetCurrentThreadId();
+        // Share only this worker's keyboard state with the verified window thread.
+        // Never activate a window or inject a shortcut into the global input stream.
+        if (!AttachThreadInput(worker, thread, true)) return;
+        try
+        {
+            var saved = new byte[256];
+            if (!GetKeyboardState(saved)) return;
+            // Do not combine the accelerator with any modifiers the user is holding.
+            var ctrl = new byte[256];
+            ctrl[0x11] = ctrl[0xA2] = 0x80; // VK_CONTROL, VK_LCONTROL
+            if (!SetKeyboardState(ctrl)) return;
+            try
+            {
+                // SendMessageTimeout ignores its timeout on an attached input queue.
+                // Use a separate sender, and restore the modifier even on a hung window.
+                Task.Factory.StartNew(() => SendQuit(window, thread, pid, deadline), CancellationToken.None,
+                    TaskCreationOptions.LongRunning, TaskScheduler.Default).GetAwaiter().GetResult();
+            }
+            finally { SetKeyboardState(saved); }
+        }
+        finally { AttachThreadInput(worker, thread, false); }
+    }
+
+    private static void SendQuit(nint window, uint thread, int pid, CancellationToken deadline)
+    {
+        bool StillOwned() => GetWindowThreadProcessId(window, out var id) == thread && id == pid;
+        if (deadline.IsCancellationRequested || !StillOwned()) return;
+        const uint flags = 0x0002 | 0x0020; // SMTO_ABORTIFHUNG | SMTO_ERRORONEXIT
+        const int scan = 0x00100001; // Q: scan code 0x10, repeat count 1
+        if (SendMessageTimeoutW(window, 0x0100, 'Q', scan, flags, 500, out _) != 0 && StillOwned())
+            SendMessageTimeoutW(window, 0x0101, 'Q', unchecked((int)0xC0000000) | scan, flags, 500, out _);
+    }
+
+    private delegate bool EnumWindow(nint window, nint data);
+    [DllImport("user32.dll")] private static extern bool EnumWindows(EnumWindow callback, nint data);
+    [DllImport("user32.dll")] private static extern nint GetWindow(nint window, uint command);
+    [DllImport("user32.dll")] private static extern bool IsWindowVisible(nint window);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern int GetClassNameW(nint window, StringBuilder name, int length);
+    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(nint window, out int pid);
+    [DllImport("kernel32.dll")] private static extern uint GetCurrentThreadId();
+    [DllImport("user32.dll")] private static extern bool AttachThreadInput(uint source, uint target, bool attach);
+    [DllImport("user32.dll")] private static extern bool GetKeyboardState([Out] byte[] keys);
+    [DllImport("user32.dll")] private static extern bool SetKeyboardState(byte[] keys);
+    [DllImport("user32.dll")] private static extern nint SendMessageTimeoutW(nint window, uint message, nint key,
+        nint data, uint flags, uint timeout, out nint result);
+}

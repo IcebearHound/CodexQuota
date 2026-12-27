@@ -35,16 +35,14 @@ public static class CodexDesktopRestart
 
     public static async Task<CodexExitOutcome> ExitDesktopWorkAsync(CancellationToken cancellationToken)
     {
-        var processes = Process.GetProcessesByName("ChatGPT").Concat(Process.GetProcessesByName("Codex")).ToArray();
+        using var current = Process.GetCurrentProcess();
+        var sessionId = current.SessionId;
+        var processes = Process.GetProcessesByName("ChatGPT");
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var targets = processes.Where(process =>
-            {
-                try { return IsDesktopExecutable(process.MainModule?.FileName); }
-                catch (Exception error) when (error is Win32Exception or InvalidOperationException) { return false; }
-            }).ToArray();
-            if (targets.Length != 0 && !await CloseDesktopAsync(targets, allowForce: false, cancellationToken)) return CodexExitOutcome.DesktopStillRunning;
+            var targets = processes.Where(process => DesktopPath(process, sessionId) is not null).ToArray();
+            if (targets.Length != 0 && !await CloseDesktopAsync(targets, sessionId, allowForce: false, cancellationToken)) return CodexExitOutcome.DesktopStillRunning;
             return CodexProcessMonitor.Read().Found ? CodexExitOutcome.OtherSessionDetected : CodexExitOutcome.Stopped;
         }
         finally { foreach (var process in processes) process.Dispose(); }
@@ -67,26 +65,30 @@ public static class CodexDesktopRestart
         catch (Exception error) when (error is Win32Exception or InvalidOperationException) { return null; }
     }
 
+    private static string? DesktopPath(Process process, int sessionId)
+    {
+        try
+        {
+            if (process.SessionId != sessionId || process.HasExited) return null;
+            var path = UpdateMaintenance.ProcessImage(process);
+            return IsDesktopExecutable(path) ? path : null;
+        }
+        catch (Exception error) when (error is Win32Exception or InvalidOperationException) { return null; }
+    }
+
     private static async Task<CodexRestartOutcome> OpenOrRestartCoreAsync(Func<CancellationToken, Task<string?>>? captureSession,
         Func<CancellationToken, Task>? switchAuthentication, bool allowForce, CancellationToken cancellationToken, DateTime? readySinceUtc)
     {
         using var current = Process.GetCurrentProcess();
         var sessionId = current.SessionId;
-        var processes = Process.GetProcessesByName("ChatGPT").Concat(Process.GetProcessesByName("Codex")).ToArray();
+        var processes = Process.GetProcessesByName("ChatGPT");
         var targets = new List<Process>();
         string? executable = null;
         try
         {
             foreach (var process in processes)
             {
-                string? path;
-                try
-                {
-                    if (process.SessionId != sessionId) continue;
-                    path = UpdateMaintenance.ProcessImage(process);
-                }
-                catch (Exception error) when (error is Win32Exception or InvalidOperationException) { continue; }
-                if (!IsDesktopExecutable(path)) continue;
+                if (DesktopPath(process, sessionId) is not { } path) continue;
                 executable = path; targets.Add(process);
             }
             if (readySinceUtc is { } ready && !NeedsTunRestart(ready, targets.Select(StartedUtc)))
@@ -106,17 +108,27 @@ public static class CodexDesktopRestart
             // directly bypasses packaged activation and can split taskbar grouping.
             var applicationId = FindApplicationId(executable);
             if (applicationId is null) return CodexRestartOutcome.Unavailable;
-            return await RestartPreparedAsync(captureSession, () => CloseDesktopAsync(targets, allowForce, cancellationToken),
+            return await RestartPreparedAsync(captureSession, () => CloseDesktopAsync(targets, sessionId, allowForce, cancellationToken),
                 switchAuthentication, session => LaunchAsync(session, () => ActivateApplication(applicationId),
                     WaitForDesktopWindowAsync, OpenSession), cancellationToken, () => !HasDesktopWindow(sessionId));
         }
         finally { foreach (var process in processes) process.Dispose(); }
     }
 
-    private static async Task<bool> CloseDesktopAsync(IReadOnlyList<Process> targets, bool allowForce, CancellationToken token)
+    private static async Task<bool> CloseDesktopAsync(IReadOnlyList<Process> targets, int sessionId, bool allowForce, CancellationToken token)
     {
         var servers = CodexProcessMonitor.DesktopServers(targets);
-        try { return await CloseAsync(targets, allowForce, token, servers); }
+        try
+        {
+            if (!await CloseAsync(targets, allowForce, token, servers)) return false;
+            // A replacement desktop or late app server was not part of our shutdown.
+            // Don't kill it or change the login underneath it.
+            servers.AddRange(CodexProcessMonitor.DesktopServers(targets));
+            if (servers.Any(server => !server.HasExited)) return false;
+            var remaining = Process.GetProcessesByName("ChatGPT");
+            try { return !remaining.Any(process => DesktopPath(process, sessionId) is not null); }
+            finally { foreach (var process in remaining) process.Dispose(); }
+        }
         finally { foreach (var server in servers) server.Dispose(); }
     }
 
@@ -124,9 +136,13 @@ public static class CodexDesktopRestart
         IReadOnlyList<Process>? servers = null)
     {
         var owners = servers is null ? targets : targets.Concat(servers).ToArray();
-        foreach (var process in targets) { try { process.CloseMainWindow(); } catch (InvalidOperationException) { } }
+        cancellationToken.ThrowIfCancellationRequested();
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(8));
-        try { await Task.WhenAll(owners.Select(process => process.WaitForExitAsync(deadline.Token))); }
+        try
+        {
+            await CodexNativeQuit.RequestAsync(targets, deadline.Token).WaitAsync(deadline.Token);
+            await Task.WhenAll(owners.Select(process => process.WaitForExitAsync(deadline.Token)));
+        }
         catch (OperationCanceledException)
         {
             if (!allowForce || cancellationToken.IsCancellationRequested) return false;
@@ -153,8 +169,7 @@ public static class CodexDesktopRestart
         cancellationToken.ThrowIfCancellationRequested();
         if (!await close())
         {
-            // CloseMainWindow may only hide Codex in the tray. Bring the original
-            // login back into view without sending it a chat or committing a switch.
+            // Bring a hidden desktop back into view without handing it the chat or changing credentials.
             if (windowMissing?.Invoke() == true) await launch(null);
             return CodexRestartOutcome.StillRunning;
         }

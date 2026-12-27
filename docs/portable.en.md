@@ -10,7 +10,7 @@ Use **Settings → General → Clean up storage** to remove app logs, downloaded
 
 When adding an account with native sign-in, choose **Edge InPrivate** to open the sign-in page directly. In another browser, choose **Private window**, generate and copy the sign-in link, then paste it into that browser's private window.
 
-After connecting a backup, enable **Switch accounts when quota runs out** in the guide or **Settings → Accounts**. Once backup quota is verified, Codex Quota restarts the desktop app and reopens the chat, forcing the app to quit if it is still running after 8 seconds. If you also enable **Resume tasks after automatic switching**, the backup receives the context of running or quota-blocked desktop tasks and continues them. Tasks awaiting input or approval stay pending.
+After connecting a backup, enable **Switch accounts when quota runs out** in the guide or **Settings → Accounts**. After verifying backup quota, Codex Quota requests Quit (Ctrl+Q) and forces shutdown only if Codex is still running after 8 seconds. Once the desktop app and its app servers have exited, it switches accounts, restarts Codex and reopens the chat. If you also enable **Resume tasks after automatic switching**, the backup receives the context of running or quota-blocked desktop tasks and continues them. Tasks awaiting input or approval stay pending.
 
 When you switch through CodexQuota, missing local project groups are filled in after Codex closes, as long as the destination already has local sidebar settings. Existing assignments take priority. Choose **Restart now** for the most reliable handoff. Turn this off in **Settings → Accounts**.
 
