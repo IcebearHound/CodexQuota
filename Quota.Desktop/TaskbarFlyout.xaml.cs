@@ -35,6 +35,7 @@ public partial class TaskbarFlyout : Window
         this.strip = strip;
         this.main = main;
         InitializeComponent();
+        SourceInitialized += (_, _) => TaskbarWindowHost.ConfigureOverlay(this, noActivate: false);
         FlyoutBudget.SetBinding(ContentControl.ContentProperty, main.BudgetBinding);
         FlyoutTitleButton.ContextMenu = new HeartMenu(main);
         Left = -10000;

@@ -1,4 +1,6 @@
 using System.IO;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -14,6 +16,23 @@ internal static class StorageCleanupSmoke
     {
         var id = Guid.NewGuid().ToString("N");
         var parent = new WindowInteropHelper(main).EnsureHandle();
+        var profile = new DirectoryInfo(store.ProfilePath(id));
+        store.CreateApiBrowserProfile(id);
+        var original = profile.GetAccessControl();
+        var sections = AccessControlSections.Owner | AccessControlSections.Access;
+        var expected = original.GetSecurityDescriptorSddlForm(sections);
+        Check(original.AreAccessRulesProtected, "The browser profile does not inherit permissions from the data folder.");
+        original.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null),
+            FileSystemRights.Read, AccessControlType.Allow));
+        profile.SetAccessControl(original);
+        store.CreateApiBrowserProfile(id);
+        Check(profile.GetAccessControl().GetSecurityDescriptorSddlForm(sections) == expected,
+            "Reopening an API profile repairs an extra permission even if inheritance is disabled.");
+
+        using var changes = new FileSystemWatcher(profile.Parent!.FullName, id) { NotifyFilter = NotifyFilters.Security };
+        var rewritten = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        changes.Changed += (_, _) => rewritten.TrySetResult();
+        changes.EnableRaisingEvents = true;
         var environment = await ApiBillingBrowser.OpenProfileAsync(store, id);
         var controller = await environment.CreateCoreWebView2ControllerAsync(parent);
         try
@@ -30,6 +49,8 @@ internal static class StorageCleanupSmoke
                 "The browser's real disk cache cleanup leaves an API sign-in cookie intact.");
         }
         finally { controller.Close(); }
+        Check(!rewritten.Task.IsCompleted, "Routine WebView2 opens must not propagate an unchanged ACL through the browser cache.");
+        Console.WriteLine("PASS API browser profile repairs changed permissions without rewriting valid ones");
         Console.WriteLine("PASS real WebView2 disk cache cleanup preserves API login cookies and skips unopened profiles");
     }
 

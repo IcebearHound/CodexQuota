@@ -46,8 +46,21 @@ internal static class ApiBillingBrowser
         })()
         """;
 
-    internal static Task<CoreWebView2Environment> OpenProfileAsync(AccountStore store, string id) =>
-        OpenBrowserDataAsync(store.CreateApiBrowserProfile(id));
+    internal static async Task<CoreWebView2Environment> OpenProfileAsync(AccountStore store, string id, CancellationToken token = default)
+    {
+        var directory = await PrepareProfileAsync(() => store.CreateApiBrowserProfile(id), token);
+        // Sign-in cleanup must wait for WebView2 to finish creating its files.
+        return await OpenBrowserDataAsync(directory);
+    }
+
+    internal static async Task<string> PrepareProfileAsync(Func<string> prepareDirectory, CancellationToken token)
+    {
+        // Windows can walk the entire WebView2 cache when applying profile permissions.
+        // Keep that work off the strip's dispatcher, but create WebView2 back on the STA.
+        var directory = await Task.Run(prepareDirectory, token);
+        token.ThrowIfCancellationRequested();
+        return directory;
+    }
 
     private static Task<CoreWebView2Environment> OpenBrowserDataAsync(string directory) =>
         CoreWebView2Environment.CreateAsync(userDataFolder: directory,
@@ -55,7 +68,8 @@ internal static class ApiBillingBrowser
 
     internal static async Task<CoreWebView2Controller> CreateControllerAsync(AccountStore store, string id, nint parent, CancellationToken token)
     {
-        var environment = await OpenProfileAsync(store, id).WaitAsync(token);
+        var directory = await PrepareProfileAsync(() => store.CreateApiBrowserProfile(id), token);
+        var environment = await OpenBrowserDataAsync(directory).WaitAsync(token);
         token.ThrowIfCancellationRequested();
         var creating = environment.CreateCoreWebView2ControllerAsync(parent);
         try { return await creating.WaitAsync(token); }

@@ -202,7 +202,7 @@ public partial class MainWindow
         WindowPlacementGuard.ShowInFront(window);
         try
         {
-            var environment = await ApiBillingBrowser.OpenProfileAsync(store, pending.Id);
+            var environment = await ApiBillingBrowser.OpenProfileAsync(store, pending.Id, closed.Token);
             if (closed.IsCancellationRequested) return;
             await web.EnsureCoreWebView2Async(environment);
             if (closed.IsCancellationRequested) return;

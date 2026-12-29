@@ -52,9 +52,11 @@ internal static class TaskbarPerformanceSmoke
             await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
             var panel = (TaskbarFlyout?)panelField.GetValue(widget) ?? throw new InvalidOperationException("Idle preparation did not create a flyout.");
             Check(!panel.IsVisible && !IsWindowVisible(new WindowInteropHelper(panel).Handle), "idle preparation leaves its native flyout hidden");
+            CheckOverlay(widget, noActivate: true);
+            CheckOverlay(panel, noActivate: false);
             var host = typeof(TaskbarWidget).GetField("host", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(widget)!;
             var bounds = (PixelRect)hostType.GetProperty("Bounds")!.GetValue(host)!;
-            await CheckTaskbarZOrder(widget, bounds, fast);
+            await CheckRecoveryDuringApiRefresh(widget, bounds, fast);
             await CheckClickAboveOverlay(widget, panel);
             await CheckSettingsHandoff(main, widget, panel);
             var sample = hostType.GetMethod("SampleBackground", BindingFlags.Static | BindingFlags.NonPublic)!;
@@ -115,6 +117,43 @@ internal static class TaskbarPerformanceSmoke
         finally { (settings.DetailedTaskbar, settings.TaskbarPlacement) = (originalLayout, originalPlacement); widget.Close(); }
     }
 
+    private static void CheckOverlay(Window window, bool noActivate)
+    {
+        const long toolWindow = 0x80, appWindow = 0x40000, nonActivating = 0x08000000;
+        var style = GetWindowLongPtr(new WindowInteropHelper(window).Handle, -20).ToInt64();
+        Check(!window.ShowInTaskbar && (style & (toolWindow | appWindow)) == toolWindow &&
+            ((style & nonActivating) != 0) == noActivate, $"{window.Title} has no taskbar button and preserves its activation behavior");
+    }
+
+    private static async Task CheckRecoveryDuringApiRefresh(TaskbarWidget widget, PixelRect bounds, TimeSpan fast)
+    {
+        // Hold the synchronous profile work until Explorer has covered and uncovered
+        // the strip. A UI-thread permission write used to block this entire cycle.
+        using var release = new ManualResetEventSlim();
+        using var cancel = new CancellationTokenSource();
+        var entered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var opening = ApiBillingBrowser.PrepareProfileAsync(() =>
+        {
+            entered.SetResult(!widget.Dispatcher.CheckAccess());
+            if (!release.Wait(TimeSpan.FromSeconds(5))) throw new TimeoutException("Profile work blocked the dispatcher.");
+            return "unused";
+        }, cancel.Token);
+        try
+        {
+            Check(await entered.Task.WaitAsync(TimeSpan.FromSeconds(3)), "API browser permissions are prepared off the taskbar dispatcher");
+            await CheckTaskbarZOrder(widget, bounds, fast);
+        }
+        finally
+        {
+            cancel.Cancel();
+            release.Set();
+            try { await opening; }
+            catch (OperationCanceledException) when (cancel.IsCancellationRequested) { }
+        }
+        Check(opening.IsCanceled, "cancelling a pending profile prevents a late WebView2 launch");
+        Console.WriteLine("PASS taskbar remains interactive during slow API profile preparation");
+    }
+
     private static async Task CheckSettingsHandoff(MainWindow main, TaskbarWidget widget, TaskbarFlyout panel)
     {
         var field = typeof(MainWindow).GetField("settingsWindow", BindingFlags.Instance | BindingFlags.NonPublic)!;
@@ -173,6 +212,7 @@ internal static class TaskbarPerformanceSmoke
             Click();
             await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
             Check(widget.FlyoutPinned && WindowFromPoint(point) == handle, "pinning the preview raises it above the overlay");
+            CheckOverlay(panel, noActivate: false);
             Click();
             await Task.Delay(220);
             Check(!widget.FlyoutPinned && !panel.IsVisible, "second click dismisses the pinned panel");
@@ -272,6 +312,7 @@ internal static class TaskbarPerformanceSmoke
     private static void Check(bool value, string message) { if (!value) throw new InvalidOperationException(message); }
     [StructLayout(LayoutKind.Sequential)] private struct NativePoint { public int X, Y; }
     [DllImport("user32.dll")] private static extern nint GetWindow(nint window, uint relationship);
+    [DllImport("user32.dll")] private static extern nint GetWindowLongPtr(nint window, int index);
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(nint window, out uint processId);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern nint FindWindow(string className, string? name);
     [DllImport("user32.dll")] private static extern nint GetAncestor(nint window, uint relationship);

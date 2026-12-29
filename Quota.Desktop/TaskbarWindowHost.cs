@@ -19,7 +19,7 @@ internal sealed class TaskbarWindowHost : IDisposable
     private const uint GaRoot = 2, GaRootOwner = 3, GwHwndPrev = 3;
     private const uint SwpNoSize = 0x0001, SwpNoMove = 0x0002, SwpNoActivate = 0x0010, SwpShowWindow = 0x0040, SwpNoOwnerZOrder = 0x0200;
     private const int GwlExStyle = -20;
-    private const long WsExNoActivate = 0x08000000, WsExLayered = 0x00080000;
+    private const long WsExNoActivate = 0x08000000, WsExLayered = 0x00080000, WsExToolWindow = 0x80, WsExAppWindow = 0x40000;
     private readonly Dispatcher dispatcher = Dispatcher.CurrentDispatcher;
     private nint taskbar;
     private nint handle;
@@ -53,6 +53,18 @@ internal sealed class TaskbarWindowHost : IDisposable
     public PixelRect[] OccupiedBounds { get; private set; } = [];
     public RgbColor? BackgroundColor { get; private set; }
     public event Action? LayoutAvailable;
+
+    // Set the native styles before the first Show, including the flyout warm-up.
+    // Explorer supplies geometry only: a foreign owner would join the input queues.
+    internal static void ConfigureOverlay(Window window, bool noActivate)
+    {
+        var hwnd = new WindowInteropHelper(window).Handle;
+        var style = GetWindowLongPtr(hwnd, GwlExStyle).ToInt64();
+        var overlay = (style & ~WsExAppWindow) | WsExToolWindow;
+        if (noActivate) overlay |= WsExNoActivate;
+        if (SetWindowLongPtr(hwnd, GwlExStyle, (nint)overlay) == 0 && Marshal.GetLastPInvokeError() != 0)
+            throw new Win32Exception(Marshal.GetLastPInvokeError());
+    }
 
     public void Hide()
     {
@@ -122,19 +134,7 @@ internal sealed class TaskbarWindowHost : IDisposable
         if (shell == 0 || widget == 0 || !IsWindow(widget)) { Hide(); return false; }
         if (!GetWindowRect(shell, out var nativeBounds) || !GetClientRect(shell, out var client)) { Hide(); return false; }
         if (client.Right <= 0 || client.Bottom <= 0 || client.Bottom > client.Right) { Hide(); return false; }
-        if (handle != widget)
-        {
-            // Explorer supplies geometry only. A cross-process owner or parent
-            // implicitly joins the input queues, so either UI thread can stall the other.
-            if (window?.ShowInTaskbar != true)
-            {
-                var extended = GetWindowLongPtr(widget, GwlExStyle).ToInt64();
-                var previous = SetWindowLongPtr(widget, GwlExStyle, (nint)(extended | WsExNoActivate));
-                if (previous == 0 && Marshal.GetLastPInvokeError() != 0)
-                    throw new Win32Exception(Marshal.GetLastPInvokeError());
-            }
-            handle = widget;
-        }
+        handle = widget;
         TaskbarBounds = new(nativeBounds.Left, nativeBounds.Top, nativeBounds.Right - nativeBounds.Left, nativeBounds.Bottom - nativeBounds.Top);
         var dpi = GetDpiForWindow(shell);
         var scale = dpi > 0 ? dpi / 96d : 1;

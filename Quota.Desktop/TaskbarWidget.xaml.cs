@@ -88,7 +88,7 @@ public partial class TaskbarWidget : Window
     private TaskbarFlyout PrepareFlyout()
     {
         if (flyout is not null) return flyout;
-        flyout = new TaskbarFlyout(this, main, accounts) { ShowInTaskbar = proofDirectory is not null };
+        flyout = new TaskbarFlyout(this, main, accounts);
         new WindowInteropHelper(flyout).EnsureHandle();
         var body = flyout.Body;
         body.Measure(new Size(flyout.Width, 480));
@@ -134,7 +134,6 @@ public partial class TaskbarWidget : Window
         this.host = host;
         this.main = main; this.accounts = accounts; this.proofDirectory = proofDirectory; InitializeComponent();
         StripBudget.SetBinding(DataContextProperty, main.BudgetBinding);
-        ShowInTaskbar = proofDirectory is not null;
         Bar.MouseRightButtonUp += (_, args) =>
         {
             KeepFlyoutOpen();
@@ -151,7 +150,11 @@ public partial class TaskbarWidget : Window
             target.MouseLeave += (_, _) => QueueHoverPreview();
         }
         Left = -10000; Top = -10000;
-        SourceInitialized += (_, _) => { if (PresentationSource.FromVisual(this) is HwndSource source) source.CompositionTarget.RenderMode = RenderMode.SoftwareOnly; };
+        SourceInitialized += (_, _) =>
+        {
+            TaskbarWindowHost.ConfigureOverlay(this, noActivate: true);
+            if (PresentationSource.FromVisual(this) is HwndSource source) source.CompositionTarget.RenderMode = RenderMode.SoftwareOnly;
+        };
         accounts.CollectionChanged += AccountsChanged;
         openTimer.Tick += (_, _) => ShowAccounts(false);
         closeTimer.Tick += (_, _) => { closeTimer.Stop(); if (!flyoutPinned && !Bar.IsMouseOver && flyout is { IsMouseOver: false }) flyout.HideAnimated(); };

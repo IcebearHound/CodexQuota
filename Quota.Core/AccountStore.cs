@@ -113,22 +113,36 @@ public sealed class AccountStore
         var path = ProfilePath(id);
         Directory.CreateDirectory(path);
         if (File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint)) throw new IOException("账号目录不能是链接或联接目录。");
-        RestrictDirectory(path);
+        RestrictDirectory(path, checkExisting: true);
         var browser = Path.Combine(path, "api-browser");
         if (Directory.Exists(browser) && File.GetAttributes(browser).HasFlag(FileAttributes.ReparsePoint))
             throw new IOException("账号目录不能是链接或联接目录。");
         return browser;
     }
-    internal static void RestrictDirectory(string path)
+    internal static void RestrictDirectory(string path, bool checkExisting = false)
     {
         if (OperatingSystem.IsWindows())
         {
+            using var identity = WindowsIdentity.GetCurrent();
+            var user = identity.User ?? throw new InvalidOperationException("无法识别当前 Windows 用户。");
+            var directory = new DirectoryInfo(path);
+            const InheritanceFlags inherit = InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit;
+            if (checkExisting)
+            {
+                // Reapplying an unchanged inheritable ACL propagates it through the
+                // entire browser cache. Verify the actual directory on every open.
+                var current = directory.GetAccessControl(AccessControlSections.Owner | AccessControlSections.Access);
+                var descriptor = new RawSecurityDescriptor(current.GetSecurityDescriptorBinaryForm(), 0);
+                if (current.AreAccessRulesProtected && descriptor.Owner == user &&
+                    descriptor.DiscretionaryAcl is [CommonAce rule] && rule.AceType == AceType.AccessAllowed &&
+                    rule.SecurityIdentifier == user && rule.AccessMask == (int)FileSystemRights.FullControl &&
+                    rule.AceFlags == (AceFlags.ContainerInherit | AceFlags.ObjectInherit)) return;
+            }
             var acl = new DirectorySecurity();
             acl.SetAccessRuleProtection(true, false);
-            var user = WindowsIdentity.GetCurrent().User ?? throw new InvalidOperationException("无法识别当前 Windows 用户。");
             acl.SetOwner(user);
-            acl.AddAccessRule(new FileSystemAccessRule(user, FileSystemRights.FullControl, InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
-            new DirectoryInfo(path).SetAccessControl(acl);
+            acl.AddAccessRule(new FileSystemAccessRule(user, FileSystemRights.FullControl, inherit, PropagationFlags.None, AccessControlType.Allow));
+            directory.SetAccessControl(acl);
         }
     }
     public void DeleteProfile(string id)
