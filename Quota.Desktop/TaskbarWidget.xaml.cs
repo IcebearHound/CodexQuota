@@ -55,6 +55,7 @@ public partial class TaskbarWidget : Window
     private RgbColor? lastBackground;
     private string? lastAccent;
     private RgbColor? lastTextColor;
+    private bool menuBackground;
     public bool NativeWindowAlive => host.WindowAlive;
     internal void RefreshPlacement() { host.InvalidateLayout(); Align(); }
     public int? DockError { get; private set; }
@@ -161,6 +162,7 @@ public partial class TaskbarWidget : Window
             if (closed) return;
             if (host.VisibilityChanged()) Align();
             else host.RestoreIfCovered();
+            UpdateMenuBackground();
             visibilityCheck.Interval = host.CheckInterval();
         };
         host.LayoutAvailable += () => { if (IsLoaded) Align(); };
@@ -197,9 +199,21 @@ public partial class TaskbarWidget : Window
                 catch (Exception failure) when (failure is IOException or UnauthorizedAccessException) { }
         }
         visibilityCheck.IsEnabled = host.IsDocked || host.Suppressed;
+        UpdateMenuBackground();
         UpdateStatus();
         if ((host.LayoutReady || host.Suppressed) && Application.Current is App app && app.EarlyStrip is { } early)
             early.TransferTo(this);
+    }
+    private void UpdateMenuBackground()
+    {
+        if (menuBackground == host.BesideMenu) return;
+        menuBackground = host.BesideMenu;
+        if (!menuBackground) Bar.ClearValue(System.Windows.Controls.Border.BackgroundProperty);
+        else
+        {
+            var color = host.BackgroundColor ?? new RgbColor(32, 32, 32);
+            Bar.Background = new SolidColorBrush(Color.FromRgb(color.Red, color.Green, color.Blue));
+        }
     }
     private void AccountsChanged(object? sender, NotifyCollectionChangedEventArgs args)
     {

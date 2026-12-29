@@ -23,6 +23,8 @@ internal sealed class TaskbarWindowHost : IDisposable
     private readonly Dispatcher dispatcher = Dispatcher.CurrentDispatcher;
     private nint taskbar;
     private nint handle;
+    private PixelRect? menuHome;
+    internal bool BesideMenu => menuHome.HasValue;
     private bool probing;
     private long lastProbe;
     private long? waitingForLayoutSince;
@@ -57,6 +59,7 @@ internal sealed class TaskbarWindowHost : IDisposable
         IsDocked = false;
         ShowsMetrics = ShowsApi = ShowsBudget = ShowsQuotaPair = false;
         waitingForLayoutSince = null;
+        menuHome = null;
         if (Visible) ShowWindow(handle, 0);
     }
     public void InvalidateLayout() { layoutRevision++; lastProbe = 0; snapshot = null; }
@@ -144,6 +147,11 @@ internal sealed class TaskbarWindowHost : IDisposable
         var age = measured is null ? TimeSpan.MaxValue : Stopwatch.GetElapsedTime(measured.ReadAt);
         var sameTaskbar = measured is not null && measured.Taskbar == shell && measured.Bounds == TaskbarBounds;
         LayoutReady = sameTaskbar && age <= TimeSpan.FromSeconds(15);
+        if (menuHome.HasValue)
+        {
+            if (!alreadyDocked || !sameTaskbar || !Visible) menuHome = null;
+            else if (UpdateMenuPosition()) return true;
+        }
         // Let Explorer handle input over its buttons before refreshing cached data.
         // Leave five seconds for a new measurement even if the pointer stays put.
         var deferRefresh = LayoutReady && GetCursorPos(out var mouse) && ShouldDeferRefresh(measured!.Occupied, age, mouse.X, mouse.Y);
@@ -215,8 +223,57 @@ internal sealed class TaskbarWindowHost : IDisposable
 
     public void RestoreIfCovered()
     {
-        if (IsDocked && Visible)
-            EnsureAboveTaskbar(Bounds); // Normal alignment can retry and report a native failure.
+        if (!IsDocked || !Visible || menuHome.HasValue && UpdateMenuPosition()) return;
+        if (WindowAtCenter(Bounds) == handle) return;
+        EnsureAboveTaskbar(Bounds);
+        // With Start open Explorer can be above even HWND_TOPMOST. Only move
+        // if the taskbar itself still covers us after a normal stacking repair.
+        if (GetAncestor(WindowAtCenter(Bounds), GaRoot) == taskbar) UpdateMenuPosition();
+    }
+
+    private bool UpdateMenuPosition()
+    {
+        var home = menuHome ?? Bounds;
+        var target = home;
+        var menu = GetForegroundWindow();
+        if (menu != 0 && menu != taskbar && GetWindowRect(menu, out var rect) &&
+            (Math.Abs(rect.Bottom - home.Top) <= home.Height || Math.Abs(rect.Top - home.Bottom) <= home.Height))
+        {
+            var name = new StringBuilder(64);
+            GetClassName(menu, name, name.Capacity);
+            if (name.ToString() == "Windows.UI.Core.CoreWindow" && IsWindowVisible(menu) &&
+                DwmGetWindowAttribute(menu, 14, out var cloaked, sizeof(int)) == 0 && cloaked == 0 &&
+                MonitorGeometry.FromWindow(taskbar, out _, out var work))
+                target = BesideShellMenu(home, work, new(rect.Left, rect.Top, rect.Right - rect.Left, rect.Bottom - rect.Top));
+        }
+        if (target != Bounds)
+        {
+            if (!SetWindowPos(handle, -1, target.Left, target.Top, 0, 0, SwpNoSize | SwpNoActivate | SwpNoOwnerZOrder))
+                return BesideMenu;
+            Bounds = target;
+        }
+        menuHome = target == home ? null : home;
+        return BesideMenu;
+    }
+
+    internal static PixelRect BesideShellMenu(PixelRect home, PixelRect work, PixelRect menu)
+    {
+        var gap = Math.Max(1, home.Height / 8);
+        if (work.Width < home.Width + 2 * gap || work.Height < home.Height + 2 * gap) return home;
+        var bottom = home.CenterY > work.CenterY;
+        var top = bottom ? work.Bottom - home.Height - gap : work.Top + gap;
+        var left = Math.Clamp((long)home.Left, work.Left + gap, work.Right - home.Width - gap);
+        if (left < menu.Right + gap && left + home.Width + gap > menu.Left)
+        {
+            var before = menu.Left - home.Width - gap;
+            var after = menu.Right + gap;
+            if (before >= work.Left + gap && (after + home.Width + gap > work.Right || left - before <= after - left))
+                left = before;
+            else if (after + home.Width + gap <= work.Right) left = after;
+            else top = bottom ? menu.Top - home.Height - gap : menu.Bottom + gap;
+        }
+        if (top < work.Top || top + home.Height > work.Bottom) return home;
+        return home with { Left = (int)left, Top = (int)top };
     }
 
     private bool EnsureAboveTaskbar(PixelRect bounds)

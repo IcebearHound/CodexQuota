@@ -25,6 +25,18 @@ internal static class TaskbarPerformanceSmoke
         Check(TaskbarWindowHost.ShouldDeferRefresh(buttons, TimeSpan.FromSeconds(6), 130, 924), "defer periodic UIA and screen reads over a taskbar button");
         Check(!TaskbarWindowHost.ShouldDeferRefresh(buttons, TimeSpan.FromSeconds(6), 160, 924), "resume refresh away from Explorer buttons");
         Check(!TaskbarWindowHost.ShouldDeferRefresh(buttons, TimeSpan.FromSeconds(10), 130, 924), "a parked pointer cannot starve layout refresh");
+        var work = new PixelRect(0, 0, 2560, 1528);
+        var start = new PixelRect(636, 193, 1287, 1335);
+        var home = new PixelRect(0, 1528, 417, 72);
+        var lifted = TaskbarWindowHost.BesideShellMenu(home, work, start);
+        Check(lifted.Left > 0 && lifted.Right < start.Left && lifted.Bottom < home.Top && lifted.Width == home.Width,
+            "Start leaves the left strip just above the taskbar");
+        var shifted = TaskbarWindowHost.BesideShellMenu(home with { Left = 1650 }, work, start);
+        Check(shifted.Left > start.Right && shifted.Right < work.Right, "avoid the right edge of Start");
+        var upper = TaskbarWindowHost.BesideShellMenu(new(-960, 0, 260, 48), new(-960, 48, 960, 690), new(-960, 48, 960, 500));
+        Check(upper.Left < 0 && upper.Right <= 0 && upper.Top > 548 && upper.Bottom <= 738,
+            "a full-width menu on a negative-origin screen leaves room below it");
+        Check(TaskbarWindowHost.BesideShellMenu(home, work, work) == home, "never move outside the work area when Start fills it");
         var groups = (ObservableCollection<AccountGroupViewModel>)typeof(MainWindow).GetField("visibleAccounts", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(main)!;
         var settings = (WidgetSettings)typeof(MainWindow).GetField("settings", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(main)!;
         var hostType = typeof(MainWindow).Assembly.GetType("Quota.Desktop.TaskbarWindowHost", true)!;
