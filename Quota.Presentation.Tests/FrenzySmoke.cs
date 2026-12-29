@@ -21,15 +21,23 @@ internal static class FrenzySmoke
         L.Apply("zh-CN");
         Call("ApplySettings");
         var now = DateTimeOffset.UtcNow;
-        var primary = new PromotionalReset("fixture", PromotionalResetKind.Global, now.AddHours(-1), now.AddHours(10), null);
+        var expected = now.AddHours(10);
         var outIndex = Array.IndexOf(args, "--preview-dir");
         var output = outIndex < 0 ? null : args[outIndex + 1];
         var sounds = 0;
         Field("playResetSound").SetValue(main, (Action<bool>)(_ => sounds++));
-        Field("promotionalReset").SetValue(main, primary);
-        Field("lastResetFeedSuccess").SetValue(main, now);
-        Call("UpdateFrenzyPresentation");
+        using var previewHttp = new HttpClient(new ResetFeed(
+            new { official_signal = new { tweet_id = "fixture", at = now.AddHours(-1), url = "https://x.com/thsottiaux/status/42",
+                signal_type = "dated_commitment", window = new { target_at = expected } } },
+            new { events = new[] { new { id = "fixture", scope = "global", type = "reset", preview = true } } }));
+        Field("resetHttp").SetValue(main, previewHttp);
+        settings.NotifyGlobalReset = false;
+        await PollFeed();
+        settings.NotifyGlobalReset = true;
         await Settle(main);
+        var primary = main.ResetStatus.Current ?? throw new Exception("Missing global commitment on a preview");
+        Check(main.ResetStatus.UpcomingGlobalResetAt == expected && settings.LastGlobalResetArrivalNotice is null,
+            "The preview sets the countdown without recording an arrival, even with alerts muted");
         var mainTitle = (Button)main.FindName("MainTitleButton");
         Check(main.FindName("NotificationButton") is Button { IsVisible: true } full && HasIcon(full, "bell-compact") && full.ActualWidth > 50
             && Descendants<BrandIcon>(mainTitle).Single().IsVisible
@@ -62,7 +70,7 @@ internal static class FrenzySmoke
         tabs.Single(tab => AutomationProperties.GetName(tab) == "账号").IsChecked = true;
         await Settle(preferences);
         var ordinarySwitch = Descendants<CheckBox>(preferences).Single(box => AutomationProperties.GetName(box) == "额度耗尽时自动切换账号");
-        Check(AutomationProperties.GetHelpText(ordinarySwitch).Contains("与狂暴模式的选账号设置独立"), "Ordinary switching explains its independence");
+        Check(AutomationProperties.GetHelpText(ordinarySwitch).Contains("与狂暴模式独立"), "Ordinary switching explains its independence");
         tabs[noticesIndex + 1].IsChecked = true;
         await Settle(preferences);
         Check(!Descendants<CheckBox>(preferences).Any(box => AutomationProperties.GetName(box).Contains("弹窗和声音")), "Frenzy has no notification settings");
@@ -170,6 +178,9 @@ internal static class FrenzySmoke
                 Check(Field("frenzyDialog").GetValue(main) is Window { IsVisible: true }, "Inactive flyout wordmark opens Frenzy, not the dashboard");
                 ((Window)Field("frenzyDialog").GetValue(main)!).Close();
                 Check(flyoutBell.IsVisible && flyoutBell.Content is StatusLamp, "The flyout integrates notifications with its status light");
+                Check(Descendants<TextBlock>(flyout).Any(label => label is { Name: "CardResetLabel", IsVisible: true }
+                    && label.Text.Contains("自然 ") && label.Text.Contains("全局 ≈")),
+                    "The flyout shows the preview countdown alongside the scheduled reset");
                 Capture(flyout, "notifications-flyout");
                 Click(flyoutBell);
                 center = Application.Current.Windows.OfType<NotificationCenterWindow>().Single();
@@ -367,7 +378,9 @@ internal static class FrenzySmoke
         void Quota(UsageSnapshot reading) => Call("ObserveFrenzyQuota", source, reading);
         var beforeReset = observationAt.AddSeconds(-15);
         var afterReset = observationAt.AddSeconds(15);
-        Field("resetHttp").SetValue(main, new HttpClient(new ObservedResetFeed(observationAt)));
+        Field("resetHttp").SetValue(main, new HttpClient(new ResetFeed(
+            new { official_signal = (object?)null, last_reset_at = observationAt.AddDays(-1) },
+            new { events = new[] { new { id = "observed", scope = "global", type = "reset", observation_result = "reset_observed", observed_at = observationAt } } })));
         async Task PollFeed()
         {
             Field("nextResetFeedRead").SetValue(main, default(DateTimeOffset));
@@ -424,17 +437,14 @@ internal static class FrenzySmoke
         Buckets = [new() { LimitId = "codex", Windows = [new() { Kind = "primary", DurationMinutes = 300, UsedPercent = used, ResetsAt = reset.ToUnixTimeSeconds() }] }]
     };
 
-    private sealed class ObservedResetFeed(DateTimeOffset at) : HttpMessageHandler
+    private sealed class ResetFeed(object forecast, object feed) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var content = request.RequestUri?.AbsolutePath switch
             {
-                "/api/forecast" => JsonSerializer.Serialize(new { official_signal = (object?)null, last_reset_at = at.AddDays(-1) }),
-                "/api/feed" => JsonSerializer.Serialize(new
-                {
-                    events = new[] { new { id = "observed", scope = "global", type = "reset", observation_result = "reset_observed", observed_at = at } }
-                }),
+                "/api/forecast" => JsonSerializer.Serialize(forecast),
+                "/api/feed" => JsonSerializer.Serialize(feed),
                 _ => throw new InvalidOperationException("Unexpected reset feed URL")
             };
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(content) });

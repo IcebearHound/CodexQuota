@@ -6,6 +6,44 @@ internal static class FrenzyDeliveryRegression
     private static readonly DateTimeOffset ResetAt = new(2026, 12, 2, 4, 46, 2, TimeSpan.Zero);
     private const int Week = 7 * 24 * 60;
 
+    public static Task PreviewCommitment()
+    {
+        var now = new DateTimeOffset(2026, 12, 29, 2, 5, 0, TimeSpan.Zero);
+        var deadline = new DateTimeOffset(2026, 12, 30, 7, 59, 59, 999, TimeSpan.Zero);
+        static JsonElement Forecast(string type, DateTimeOffset? target) => JsonSerializer.SerializeToElement(new
+        {
+            official_signal = new
+            {
+                tweet_id = "42", at = "2026-12-29T00:58:05Z", url = "https://x.com/thsottiaux/status/42",
+                signal_type = type, window = new { target_at = target }
+            }
+        });
+        var forecast = Forecast("dated_commitment", deadline);
+        var preview = Read("""
+            {"events":[{"id":"42","scope":"global","type":"reset","preview":true,"announcement_state":"hinted",
+             "observation_result":"unknown","reset_verification_status":"pending"}]}
+            """);
+        var state = PromotionalResetFeed.ParseState(forecast, preview, now);
+        Check(state is { Notice: { Id: "42", Kind: PromotionalResetKind.Global, IsAnnouncement: true, ExpectedAt: var target },
+            LatestGlobalReset: null } && target == deadline, "A dated commitment supplies a countdown even while the feed shows a preview");
+        Check(PromotionalResetFeed.ParseState(forecast, preview, deadline).LatestGlobalReset is null,
+            "Reaching the announced deadline is not an observation");
+        Check(PromotionalResetFeed.Parse(Forecast("promise", null), preview, now) is { IsAnnouncement: true, ExpectedAt: null },
+            "An untimed promise on a preview is visible without an invented deadline");
+        Check(PromotionalResetFeed.Parse(Forecast("tease", deadline), preview, now) is null,
+            "A hint alone cannot promote a preview, even with a target time");
+        var banked = Read("""{"events":[{"id":"42","group":"credits","preview":true,"banked_state":"announced"}]}""");
+        Check(PromotionalResetFeed.Parse(forecast, banked, now) is null, "A banked preview remains excluded");
+        var delivered = Read("""
+            {"events":[{"id":"42","scope":"global","type":"reset","preview":false,
+             "observation_result":"reset_observed","observed_at":"2026-12-30T07:59:59.999Z"}]}
+            """);
+        Check(PromotionalResetFeed.ParseState(forecast, delivered, deadline)
+            is { Notice: null, LatestGlobalReset: { Id: "42", At: var at } } && at == deadline,
+            "A positive observation replaces the preview even while the forecast still carries the commitment");
+        return Task.CompletedTask;
+    }
+
     public static Task ForecastAndObservation()
     {
         var upcoming = Read("""

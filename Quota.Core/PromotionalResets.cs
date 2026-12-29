@@ -69,8 +69,7 @@ public sealed class PromotionalResetFeed(HttpClient http)
 
         static bool Banked(JsonElement evt) => evt.Str("reset_kind") == "banked" || evt.Str("group") == "credits"
             || evt.Bool("banked_grant") == true || evt.Str("kind") is "banked" or "banked_announcement";
-        static bool GlobalReset(JsonElement evt) => evt.Str("scope") == "global" && evt.Str("type") == "reset"
-            && !Banked(evt) && evt.Bool("preview") != true;
+        static bool GlobalReset(JsonElement evt) => evt.Str("scope") == "global" && evt.Str("type") == "reset" && !Banked(evt);
         static bool Completed(JsonElement evt) => evt.Bool("confirmed") == true
             || evt.Str("reset_verification_status") == "verified" || evt.Str("observation_result") == "reset_observed";
         static bool SourcePost(JsonElement evt) => Uri.TryCreate(evt.Str("url"), UriKind.Absolute, out var uri)
@@ -90,16 +89,18 @@ public sealed class PromotionalResetFeed(HttpClient http)
         var id = signal.Str("tweet_id");
         var rows = events.EnumerateArray().Where(evt => evt.ValueKind == JsonValueKind.Object).ToArray();
         var lastResetAt = At(forecast, "last_reset_at");
+        // A preview can back an explicit forecast commitment, but never a past reset or an arrival.
+        var recordedResets = rows.Where(evt => GlobalReset(evt) && evt.Bool("preview") != true);
         // The forecast clock can advance on a completed announcement. Only the feed's
         // positive quota observation is evidence of arrival, and it can publish separately.
-        var observed = rows.Where(GlobalReset)
+        var observed = recordedResets
             .Where(evt => evt.Str("observation_result") == "reset_observed" && evt.Str("id") is { Length: > 0 }
                 && At(evt, "observed_at") is { } at && at <= now)
             .Select(evt => new GlobalResetObservation(evt.Str("id")!, At(evt, "observed_at")!.Value))
             .MaxBy(evt => evt.At);
         if (!forecastAvailable) return new(null, observed, ForecastAvailable: false);
         var lastResetId = lastResetAt is { } last && last <= now
-            ? rows.FirstOrDefault(evt => GlobalReset(evt) && Completed(evt)
+            ? recordedResets.FirstOrDefault(evt => Completed(evt)
                 && (At(evt, "observed_at") == last || At(evt, "effective_at") == last)).Str("id")
             : null;
         var matching = rows.FirstOrDefault(evt => evt.Str("id") == id && id is not null);
@@ -121,7 +122,7 @@ public sealed class PromotionalResetFeed(HttpClient http)
             }
             var notice = new PromotionalReset(id, banked ? PromotionalResetKind.Banked : PromotionalResetKind.Global, announced, target, end,
                 banked && matching.Str("banked_state") == "available");
-            if ((global || banked) && matching.Bool("preview") != true && now <= notice.WatchUntil) return new(notice, observed);
+            if ((global || banked && matching.Bool("preview") != true) && now <= notice.WatchUntil) return new(notice, observed);
         }
 
         // A historical grant can trigger a notification, but cannot stand in for a current forecast.

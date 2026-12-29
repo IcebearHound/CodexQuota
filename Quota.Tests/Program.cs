@@ -92,6 +92,7 @@ await Test("repair never changes proxy on blocked or unverified connections", ()
 await Test("project relink changes only the verified single-root registration and reads back the result", () => CodexRepairRegression.Project(testRoot));
 await Test("promotional feed recognizes dated global, banked, and non-announcements", FrenzyRegression.Announcements);
 await Test("a late observation of the previous global reset preserves the next announcement", FrenzyRegression.OverlappingAnnouncements);
+await Test("an explicit global commitment on a preview starts a countdown, not an arrival", FrenzyDeliveryRegression.PreviewCommitment);
 await Test("the feed exposes a missed global rollout separately from the next forecast", FrenzyDeliveryRegression.ForecastAndObservation);
 await Test("frenzy replays live samples when the rollout report arrives late", FrenzyDeliveryRegression.DelayedConfirmation);
 await Test("frenzy never pauses on a public reset without per-account evidence", FrenzyDeliveryRegression.NoUnverifiedPause);
