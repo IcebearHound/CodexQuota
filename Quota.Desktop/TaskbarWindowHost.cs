@@ -16,7 +16,7 @@ namespace Quota.Desktop;
 
 internal sealed class TaskbarWindowHost : IDisposable
 {
-    private const uint GaRoot = 2;
+    private const uint GaRoot = 2, GaRootOwner = 3, GwHwndPrev = 3;
     private const uint SwpNoSize = 0x0001, SwpNoMove = 0x0002, SwpNoActivate = 0x0010, SwpShowWindow = 0x0040, SwpNoOwnerZOrder = 0x0200;
     private const int GwlExStyle = -20;
     private const long WsExNoActivate = 0x08000000, WsExLayered = 0x00080000;
@@ -25,6 +25,7 @@ internal sealed class TaskbarWindowHost : IDisposable
     private nint handle;
     private bool probing;
     private long lastProbe;
+    private long? waitingForLayoutSince;
     private int layoutRevision;
     private double weatherWidth = 152;
     private LayoutSnapshot? snapshot;
@@ -54,6 +55,8 @@ internal sealed class TaskbarWindowHost : IDisposable
     public void Hide()
     {
         IsDocked = false;
+        ShowsMetrics = ShowsApi = ShowsBudget = ShowsQuotaPair = false;
+        waitingForLayoutSince = null;
         if (Visible) ShowWindow(handle, 0);
     }
     public void InvalidateLayout() { layoutRevision++; lastProbe = 0; snapshot = null; }
@@ -104,11 +107,9 @@ internal sealed class TaskbarWindowHost : IDisposable
 
     internal bool DockHandle(nint widget, Window? window, bool detailed, string position, bool includeMetrics, bool includeApi, bool includeBudget, bool includeQuotaPair)
     {
-        IsDocked = false;
+        var alreadyDocked = IsDocked && widget == handle;
         LayoutReady = false;
         Suppressed = false;
-        ShowsMetrics = false;
-        ShowsApi = ShowsBudget = ShowsQuotaPair = false;
         var shell = FindWindow("Shell_TrayWnd", null);
         if (shell != taskbar)
         {
@@ -141,12 +142,26 @@ internal sealed class TaskbarWindowHost : IDisposable
         }
         var measured = snapshot;
         var age = measured is null ? TimeSpan.MaxValue : Stopwatch.GetElapsedTime(measured.ReadAt);
-        LayoutReady = measured is not null && measured.Taskbar == shell && measured.Bounds == TaskbarBounds && age <= TimeSpan.FromSeconds(15);
+        var sameTaskbar = measured is not null && measured.Taskbar == shell && measured.Bounds == TaskbarBounds;
+        LayoutReady = sameTaskbar && age <= TimeSpan.FromSeconds(15);
         // Let Explorer handle input over its buttons before refreshing cached data.
         // Leave five seconds for a new measurement even if the pointer stays put.
         var deferRefresh = LayoutReady && GetCursorPos(out var mouse) && ShouldDeferRefresh(measured!.Occupied, age, mouse.X, mouse.Y);
         if (!deferRefresh) ProbeLayout(shell, TaskbarBounds);
-        if (!LayoutReady) { Hide(); return false; }
+        if (!LayoutReady)
+        {
+            // Explorer can delay UIA while tracking a menu. Keep only the existing
+            // placement for a bounded wait; never dock a new strip on stale data.
+            if (alreadyDocked && sameTaskbar && Visible &&
+                Stopwatch.GetElapsedTime(waitingForLayoutSince ??= Stopwatch.GetTimestamp()) < TimeSpan.FromSeconds(15))
+            {
+                RestoreIfCovered();
+                return true;
+            }
+            Hide();
+            return false;
+        }
+        waitingForLayoutSince = null;
         OccupiedBounds = measured!.Occupied;
         if (measured.Widgets is { Width: > 0 } widgets && widgets.Width / scale >= 96) weatherWidth = widgets.Width / scale;
         var (placement, showsMetrics, showsApi, showsBudget, showsQuotaPair) = TaskbarLayout.FindQuotaStripSpace(TaskbarBounds, scale, measured.StartAlignedLeft, measured.Widgets, measured.Tray, OccupiedBounds,
@@ -166,7 +181,7 @@ internal sealed class TaskbarWindowHost : IDisposable
         {
             if (!SetWindowPos(handle, -1, target.Left, target.Top, target.Width, target.Height, SwpNoActivate | SwpShowWindow | SwpNoOwnerZOrder)) throw new Win32Exception(Marshal.GetLastPInvokeError());
         }
-        else if (CoveredByTaskbar(shell, target) && !RaiseWithoutActivation(handle))
+        else if (!EnsureAboveTaskbar(target))
             throw new Win32Exception(Marshal.GetLastPInvokeError());
         GetWindowRect(handle, out var actual);
         Bounds = new(actual.Left, actual.Top, actual.Right - actual.Left, actual.Bottom - actual.Top);
@@ -200,13 +215,34 @@ internal sealed class TaskbarWindowHost : IDisposable
 
     public void RestoreIfCovered()
     {
-        // Explorer may have risen above the strip without any change in focus or geometry.
-        // Leave other overlays alone and avoid a full alignment (UIA and screen readback).
-        if (IsDocked && Visible && CoveredByTaskbar(taskbar, Bounds))
-            RaiseWithoutActivation(handle); // Normal alignment can retry and report a native failure.
+        if (IsDocked && Visible)
+            EnsureAboveTaskbar(Bounds); // Normal alignment can retry and report a native failure.
     }
 
-    private static bool CoveredByTaskbar(nint shell, PixelRect bounds) => GetAncestor(WindowAtCenter(bounds), GaRoot) == shell;
+    private bool EnsureAboveTaskbar(PixelRect bounds)
+    {
+        var hit = WindowAtCenter(bounds);
+        if (hit == handle) return true;
+        // A menu or its input surface may own the hit-test even when Explorer
+        // has risen above the strip. Check the stack, not just the center pixel.
+        if (GetAncestor(hit, GaRoot) != taskbar)
+        {
+            var above = handle;
+            // Bound the walk in case windows are being reordered concurrently.
+            for (var i = 0; i < 64 && above != taskbar; i++)
+            {
+                above = GetWindow(above, GwHwndPrev);
+                if (above == 0) return true;
+            }
+            if (above != taskbar) return true;
+        }
+
+        // Insert immediately above Explorer, leaving the menu in front and focused.
+        var previous = GetWindow(taskbar, GwHwndPrev);
+        return previous == handle || SetWindowPos(handle, previous == 0 ? -1 : previous, 0, 0, 0, 0,
+            SwpNoSize | SwpNoMove | SwpNoActivate | SwpNoOwnerZOrder);
+    }
+
     private static bool RaiseWithoutActivation(nint window) => SetWindowPos(window, -1, 0, 0, 0, 0, SwpNoSize | SwpNoMove | SwpNoActivate | SwpNoOwnerZOrder);
 
     private static RgbColor? SampleBackground(PixelRect bounds)
@@ -266,11 +302,13 @@ internal sealed class TaskbarWindowHost : IDisposable
             bar.Right > monitor.Right || bar.Bottom > monitor.Bottom ||
             DwmGetWindowAttribute(shell, dwmwaCloaked, out var cloaked, sizeof(int)) == 0 && cloaked != 0) return true;
         var foreground = GetForegroundWindow();
-        if (CoversScreen(foreground, shell, monitor)) return true;
         // A popup or a window on another monitor can take focus while a fullscreen
         // surface still covers Explorer. Look through the strip's transparent gutter.
         var atBar = GetAncestor(WindowFromPoint(new NativePoint { X = (int)bar.CenterX, Y = bar.Top + 1 }), GaRoot);
-        return atBar != foreground && CoversScreen(atBar, shell, monitor);
+        if (CoversScreen(atBar, shell, monitor)) return true;
+        if (atBar == foreground || !CoversScreen(foreground, shell, monitor)) return false;
+        // A layered popup can span the monitor but be transparent over the taskbar.
+        return atBar != shell || (GetWindowLongPtr(foreground, GwlExStyle).ToInt64() & WsExLayered) == 0;
     }
 
     private bool CoversScreen(nint window, nint shell, PixelRect monitor)
@@ -278,9 +316,10 @@ internal sealed class TaskbarWindowHost : IDisposable
         if (window == 0 || window == shell || window == handle || window == flyoutHandle || IsIconic(window) || !IsWindowVisible(window)) return false;
         if (!GetWindowRect(window, out var bounds) ||
             !TaskbarLayout.CoversMonitor(new(bounds.Left, bounds.Top, bounds.Right - bounds.Left, bounds.Bottom - bounds.Top), monitor)) return false;
+        if (GetAncestor(window, GaRootOwner) == shell) return false;
         var className = new StringBuilder(128);
         GetClassName(window, className, className.Capacity);
-        return className.ToString() is not ("Progman" or "WorkerW");
+        return className.ToString() is not ("Progman" or "WorkerW" or "#32768" or "Xaml_WindowedPopupClass");
     }
 
     private void ProbeLayout(nint parent, PixelRect bounds)
@@ -382,6 +421,7 @@ internal sealed class TaskbarWindowHost : IDisposable
     [DllImport("user32.dll")] private static extern bool IsIconic(nint window);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(nint window, StringBuilder className, int length);
     [DllImport("user32.dll")] private static extern nint GetAncestor(nint window, uint flags);
+    [DllImport("user32.dll")] private static extern nint GetWindow(nint window, uint command);
     [DllImport("user32.dll")] private static extern nint WindowFromPoint(NativePoint point);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern nint FindWindow(string className, string? name);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern nint FindWindowEx(nint parent, nint after, string className, string? name);

@@ -108,15 +108,55 @@ internal static class TaskbarLifecycleSmoke
             bool OnTaskbar() => widget.DockVisible && !widget.DockSuppressed && HitTest(widget, widgetHandle);
             await WaitFor(OnTaskbar, "initial widget is on top of the taskbar");
 
+            var host = (TaskbarWindowHost)typeof(TaskbarWidget).GetField("host", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(widget)!;
+            void ExpireMeasurement()
+            {
+                var snapshot = host.GetType().GetField("snapshot", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(host)!;
+                var staleAt = Stopwatch.GetTimestamp() - 30 * Stopwatch.Frequency;
+                snapshot.GetType().GetProperty("ReadAt")!.SetValue(snapshot, staleAt);
+                host.GetType().GetField("lastProbe", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(host, staleAt);
+            }
+
+            // A busy Explorer can leave a refresh pending while a taskbar menu is open.
+            // No dispatcher turn below: the new measurement cannot have arrived yet.
+            var priorBounds = host.Bounds;
+            ExpireMeasurement();
+            widget.Align();
+            if (!OnTaskbar() || !host.IsDocked || host.LayoutReady || host.Bounds != priorBounds)
+                throw new InvalidOperationException("a pending refresh removed or moved the existing strip");
+            await WaitFor(() => host.LayoutReady && OnTaskbar(), "completed refresh updates the dock without manual alignment");
+            ExpireMeasurement();
+            widget.Align();
+            host.GetType().GetField("waitingForLayoutSince", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .SetValue(host, Stopwatch.GetTimestamp() - 20 * Stopwatch.Frequency);
+            widget.Align();
+            if (widget.DockVisible || host.IsDocked)
+                throw new InvalidOperationException("an unconfirmed placement must not cover Explorer indefinitely");
+            await WaitFor(() => host.LayoutReady && OnTaskbar(), "a fresh layout restores the strip after timeout");
+            Console.WriteLine("PASS delayed taskbar refresh keeps the strip clickable, expires safely and recovers");
+
+            // A menu host can span the monitor with transparent space around
+            // the actual popup. Its bounds alone must not imply fullscreen.
+            var popup = FixtureWindow();
+            popup.AllowsTransparency = true;
+            popup.Background = Brushes.Transparent;
+            popup.Content = new Border { Width = 180, Height = 100, Background = Brushes.DimGray };
+            try
+            {
+                var popupHandle = ShowAt(popup, full);
+                await WaitFor(() => GetForegroundWindow() == popupHandle, "menu host gains focus");
+                await Task.Delay(350);
+                if (!OnTaskbar() || GetForegroundWindow() != popupHandle)
+                    throw new InvalidOperationException("transparent popup host hid the taskbar strip or lost focus");
+                Console.WriteLine("PASS screen-sized transparent popup leaves the strip visible without losing focus");
+            }
+            finally { popup.Close(); }
+
             var gameHandle = ShowAt(game, full);
             await WaitFor(() => GetForegroundWindow() == gameHandle && widget.DockSuppressed && !widget.DockVisible,
                 "switching to fullscreen hides the widget");
             // Age the real Explorer measurement as if the game had been in fullscreen for a while.
-            var host = typeof(TaskbarWidget).GetField("host", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(widget)!;
-            var snapshot = host.GetType().GetField("snapshot", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(host)!;
-            var staleAt = Stopwatch.GetTimestamp() - 16 * Stopwatch.Frequency;
-            snapshot.GetType().GetProperty("ReadAt")!.SetValue(snapshot, staleAt);
-            host.GetType().GetField("lastProbe", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(host, staleAt);
+            ExpireMeasurement();
             var watch = Stopwatch.StartNew();
             main.Activate(); game.Hide();
             await WaitFor(() => OnTaskbar() && GetForegroundWindow() == desktopHandle,

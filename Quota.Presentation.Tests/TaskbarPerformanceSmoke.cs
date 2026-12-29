@@ -199,12 +199,25 @@ internal static class TaskbarPerformanceSmoke
         {
             overlay.Show();
             var overlayHandle = new WindowInteropHelper(overlay).Handle;
-            Check(SetWindowPos(overlayHandle, -1, center.X - 20, center.Y - 20, 40, 40, noActivate), "fixture covers the widget with another window");
+            Check(SetWindowPos(overlayHandle, -1, center.X - 6, center.Y - 20, 12, 40, noActivate), "fixture covers the widget with another window");
             Check(WindowFromPoint(center) == overlayHandle, "fixture overlay is above the widget");
             await Task.Delay(300);
             Check(WindowFromPoint(center) == overlayHandle, "visibility checks do not raise the widget over another overlay");
             widget.Align();
             Check(WindowFromPoint(center) == overlayHandle, "widget does not raise over an unrelated overlay");
+
+            // A menu can own the center hit-test while Explorer covers the rest.
+            var side = new NativePoint { X = bounds.Left + bounds.Width / 4, Y = center.Y };
+            var menuForeground = GetForegroundWindow();
+            Check(SetWindowPos(handle, taskbar, 0, 0, 0, 0, keepBounds | noActivate | noOwnerZOrder)
+                && WindowFromPoint(center) == overlayHandle && GetAncestor(WindowFromPoint(side), 2) == taskbar,
+                "menu remains above Explorer and the strip");
+            var wait = Stopwatch.StartNew();
+            while (WindowFromPoint(side) != handle && wait.ElapsedMilliseconds < 600) await Task.Delay(15);
+            Check(WindowFromPoint(side) == handle && WindowFromPoint(center) == overlayHandle,
+                "restore the strip above Explorer but beneath the open menu before it closes");
+            Check(GetForegroundWindow() == menuForeground, "restoring beneath a menu does not take focus");
+            Console.WriteLine("PASS taskbar recovery beneath a menu that covers the hit-test point");
         }
         finally { overlay.Close(); }
 
