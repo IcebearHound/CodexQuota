@@ -1259,6 +1259,7 @@ await Test("automatic failover requires fresh exhausted quota and a different us
     AccountFailoverRegression.CheckQuota(); return Task.CompletedTask;
 });
 await Test("restart reopens the latest actionable chat and preserves credentials on shutdown failure", () => AccountFailoverRegression.CheckRestart(testRoot));
+await Test("profile repair preserves both Store layers, rolls back on interruption and detects late warnings", () => ProfileRecoveryRegression.Run(testRoot));
 await Test("sidebar sync preserves target groups, pins and chats across account switches", () => SidebarGroupSyncRegression.Run(testRoot));
 await Test("interrupted Codex sessions survive monitor and Codex restarts until resumed", () =>
 {

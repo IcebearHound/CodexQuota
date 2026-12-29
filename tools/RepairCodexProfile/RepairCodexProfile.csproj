@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>Exe</OutputType>
+    <Version>5.4.6</Version>
     <ApplicationIcon>../../Quota.Desktop/Assets/app.ico</ApplicationIcon>
     <Description>Codex Quota · 商店版 Codex 个人资料恢复</Description>
   </PropertyGroup>

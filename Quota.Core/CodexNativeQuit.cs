@@ -38,6 +38,24 @@ internal static class CodexNativeQuit
         return GetClassNameW(window, name, name.Capacity) == 0 ? "" : name.ToString();
     }
 
+    // MainWindowHandle can point at the browser even while a profile warning is open.
+    internal static DesktopWindow VisibleWindow(HashSet<int> owners)
+    {
+        if (owners.Count == 0) return DesktopWindow.Missing;
+        var result = DesktopWindow.Missing;
+        EnumWindows((window, _) =>
+        {
+            if (!IsWindowVisible(window)) return true;
+            GetWindowThreadProcessId(window, out var pid);
+            if (!owners.Contains(pid)) return true;
+            var kind = CodexDesktopRestart.ClassifyWindow(WindowClass(window));
+            if (kind == DesktopWindow.Dialog) { result = kind; return false; }
+            if (kind == DesktopWindow.Ready && GetWindow(window, 4) == 0) result = kind;
+            return true;
+        }, 0);
+        return result;
+    }
+
     private static void Request(nint window, int pid, CancellationToken deadline)
     {
         var thread = GetWindowThreadProcessId(window, out var owner);

@@ -114,7 +114,7 @@ public static class CodexDesktopRestart
             return await RestartPreparedAsync(captureSession, () => CloseDesktopAsync(targets, sessionId, allowForce, cancellationToken),
                 switchAuthentication, session => LaunchAsync(session, () => ActivateApplication(applicationId),
                     WaitForDesktopWindowAsync, OpenSession), cancellationToken, () => ReadDesktopWindow(sessionId) == DesktopWindow.Missing,
-                async () => await CodexDesktopProfile.WaitForReleaseAsync(CodexDesktopProfile.Root, TimeSpan.FromSeconds(8))
+                async () => await CodexDesktopProfile.WaitForReleaseAsync(CodexDesktopProfile.Root, TimeSpan.FromSeconds(8), CodexDesktopProfile.RoamingRoot)
                     && !DesktopRunning(sessionId));
         }
         finally { foreach (var process in processes) process.Dispose(); }
@@ -234,15 +234,27 @@ public static class CodexDesktopRestart
     {
         using var current = Process.GetCurrentProcess();
         var sessionId = current.SessionId;
+        return await WaitForStableWindowAsync(() => ReadDesktopWindow(sessionId), TimeSpan.FromSeconds(1));
+    }
+
+    internal static async Task<DesktopWindow> WaitForStableWindowAsync(Func<DesktopWindow> read, TimeSpan stableFor)
+    {
         var elapsed = Stopwatch.StartNew();
-        DesktopWindow window;
-        do
+        TimeSpan? readyAt = null;
+        while (elapsed.Elapsed < TimeSpan.FromSeconds(10) + stableFor)
         {
-            window = ReadDesktopWindow(sessionId);
-            if (window == DesktopWindow.Ready) return window;
-            await Task.Delay(250).ConfigureAwait(false);
-        } while (elapsed.Elapsed < TimeSpan.FromSeconds(10));
-        return window;
+            var window = read();
+            // Remember a prompt even when it disappears before the main window settles.
+            if (window == DesktopWindow.Dialog) return window;
+            if (window == DesktopWindow.Ready)
+            {
+                readyAt ??= elapsed.Elapsed;
+                if (elapsed.Elapsed - readyAt >= stableFor) return window;
+            }
+            else readyAt = null;
+            await Task.Delay(150).ConfigureAwait(false);
+        }
+        return DesktopWindow.Missing;
     }
 
     public static bool HasNewDesktopWindow(DateTimeOffset since)
@@ -256,20 +268,18 @@ public static class CodexDesktopRestart
         var processes = Process.GetProcessesByName("ChatGPT");
         try
         {
+            var owners = new HashSet<int>();
             foreach (var process in processes)
             {
                 try
                 {
-                    if (process.SessionId != sessionId || process.MainWindowHandle == 0
-                        || !IsDesktopExecutable(UpdateMaintenance.ProcessImage(process))) continue;
+                    if (DesktopPath(process, sessionId) is null) continue;
                     if (startedAfter is { } cutoff && (StartedUtc(process) is not { } start || start <= cutoff)) continue;
-                    // A native profile warning can be the first visible, ownerless window.
-                    var window = ClassifyWindow(CodexNativeQuit.WindowClass(process.MainWindowHandle));
-                    if (window != DesktopWindow.Missing) return window;
+                    owners.Add(process.Id);
                 }
                 catch (Exception error) when (error is Win32Exception or InvalidOperationException) { }
             }
-            return DesktopWindow.Missing;
+            return CodexNativeQuit.VisibleWindow(owners);
         }
         finally { foreach (var process in processes) process.Dispose(); }
     }

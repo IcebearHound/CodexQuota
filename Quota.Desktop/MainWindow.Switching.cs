@@ -223,8 +223,8 @@ public partial class MainWindow
         _ => null
     };
 
-    internal static string CodexStartupDialogMessage => L.F("请先处理 Codex 的启动弹窗，再到主窗口检查登录账号和原会话。",
-        "Resolve the Codex startup dialog, then check your account and chat in the main window.");
+    internal static string CodexStartupDialogMessage => L.F("请先处理 Codex 的启动弹窗。如果反复提示个人资料错误，请退出 Codex，在「设置 → 账号」中备份并重建浏览器资料。",
+        "Resolve the Codex startup dialog. If the profile error keeps appearing, quit Codex and use Back up and rebuild under Settings → Accounts.");
 
     private void ClearAutomaticSwitchNotice(SwitchReason? reason = null)
     {

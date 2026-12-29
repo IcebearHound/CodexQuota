@@ -210,11 +210,15 @@ internal static class GuideSmoke
         Check(Toggle(guide, resumeLabel).IsChecked == true && store.LoadSettings().ResumeAfterAutoSwitch, "resumption preference persists and is shared with the guide");
         Toggle(settings, groupsLabel).IsChecked = false; await Settle(guide);
         Check(Toggle(guide, groupsLabel).IsChecked == false && !store.LoadSettings().SyncSidebarProjectGroups, "group sync can be disabled independently");
+        var rebuild = Descendants<Button>(settings).Single(button => AutomationProperties.GetName(button) == "Back up and rebuild");
+        Check(rebuild.IsEnabled, "profile repair is available independently of group sync");
         var preview = Array.IndexOf(args, "--preview-dir");
         if (preview >= 0)
         {
             Toggle(settings, groupsLabel).BringIntoView(); await Settle(settings);
             Capture(settings, args[preview + 1], "settings-auto-switch-en.png");
+            rebuild.BringIntoView(); await Settle(settings);
+            Capture(settings, args[preview + 1], "profile-repair.png");
         }
         Toggle(settings, resumeLabel).IsChecked = false;
         Toggle(settings).IsChecked = false; await Settle(guide);

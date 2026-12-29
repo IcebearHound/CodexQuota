@@ -294,6 +294,7 @@ public partial class MainWindow
         actions.Children.Add(SettingsControls.Action("删除同步账号", "x", () => { RemoveSyncedAccounts(); QueueSettingsRender(); })); connections.Children.Add(actions);
         if (settingsConnectionResult is { } result) connections.Children.Add(DialogLayout.Text(result.Description, 12, true));
         BuildAccountSwitchingOptions(body);
+        BuildProfileRecovery(body);
         var management = SettingsControls.Section(body, "管理账号", "user-round");
         SettingsControls.Toggle(management, "隐藏账号邮箱", "eye-off", settings.Privacy, value => { settings.Privacy = value; CommitSettings(); QueueSettingsRender(); });
         foreach (var group in visibleAccounts.ToArray())
