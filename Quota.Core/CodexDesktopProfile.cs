@@ -13,20 +13,32 @@ internal static class CodexDesktopProfile
     internal static string RoamingRoot => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
         "Codex", "web", "Codex");
 
+    private static readonly string[] ProfileFiles = ["Preferences", "Secure Preferences",
+        .. new[] { "History", "Favicons", "Web Data", "Account Web Data" }
+            .SelectMany(database => new[] { database, database + "-journal", database + "-wal", database + "-shm" })];
     private static readonly string[] StartupFiles = ["lockfile", "Local State",
         .. new[] { "Default", "codex-browser-app", @"Default\Partitions\codex-browser-app" }
-            .SelectMany(folder => new[] { "Preferences", "Secure Preferences", "History", "History-journal", "Web Data", "Account Web Data" }
-                .Select(file => Path.Combine(folder, file)))];
+            .SelectMany(folder => ProfileFiles.Select(file => Path.Combine(folder, file)))];
 
-    internal static async Task<bool> WaitForReleaseAsync(string root, TimeSpan timeout, string? roaming = null)
+    internal static async Task<bool> WaitForReleaseAsync(string root, TimeSpan timeout, string? roaming = null,
+        TimeSpan quietFor = default, Func<bool>? desktopRunning = null)
     {
         var elapsed = Stopwatch.StartNew();
-        while (!Released(root) || (roaming is not null && !Released(roaming)))
+        TimeSpan? freeSince = null;
+        while (true)
         {
+            // A late file owner can appear after the first successful probe. Never keep
+            // probing for exclusive access if another desktop is already starting up.
+            if (desktopRunning?.Invoke() == true) return false;
+            if (Released(root) && (roaming is null || Released(roaming)))
+            {
+                freeSince ??= elapsed.Elapsed;
+                if (elapsed.Elapsed - freeSince >= quietFor) return desktopRunning?.Invoke() != true;
+            }
+            else freeSince = null;
             if (elapsed.Elapsed >= timeout) return false;
             await Task.Delay(200).ConfigureAwait(false);
         }
-        return true;
     }
 
     private static bool Released(string root)

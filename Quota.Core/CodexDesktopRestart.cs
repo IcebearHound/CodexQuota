@@ -53,6 +53,10 @@ public static class CodexDesktopRestart
         Func<CancellationToken, Task>? switchAuthentication, bool allowForce, CancellationToken cancellationToken)
         => OpenOrRestartCoreAsync(captureSession, switchAuthentication, allowForce, cancellationToken, null);
 
+    public static Task<CodexRestartOutcome> RestartAfterUserExitAsync(Func<CancellationToken, Task<string?>> captureSession,
+        Func<CancellationToken, Task> beforeLaunch, CancellationToken cancellationToken)
+        => OpenOrRestartCoreAsync(captureSession, beforeLaunch, false, cancellationToken, null, waitForUser: true);
+
     public static Task<CodexRestartOutcome> OpenForTunAsync(DateTime readySinceUtc,
         Func<CancellationToken, Task<string?>>? captureSession, CancellationToken cancellationToken)
         => OpenOrRestartCoreAsync(captureSession, null, true, cancellationToken, readySinceUtc);
@@ -78,7 +82,8 @@ public static class CodexDesktopRestart
     }
 
     private static async Task<CodexRestartOutcome> OpenOrRestartCoreAsync(Func<CancellationToken, Task<string?>>? captureSession,
-        Func<CancellationToken, Task>? switchAuthentication, bool allowForce, CancellationToken cancellationToken, DateTime? readySinceUtc)
+        Func<CancellationToken, Task>? switchAuthentication, bool allowForce, CancellationToken cancellationToken, DateTime? readySinceUtc,
+        bool waitForUser = false)
     {
         using var current = Process.GetCurrentProcess();
         var sessionId = current.SessionId;
@@ -102,30 +107,42 @@ public static class CodexDesktopRestart
                 // The desktop does not manage interactive CLI sessions. Leave them and their authentication alone.
                 if (switchAuthentication is null) return CodexRestartOutcome.Unavailable;
                 if (CodexProcessMonitor.Read().Found) return CodexRestartOutcome.OtherSessionDetected;
-                await switchAuthentication(cancellationToken);
-                return CodexRestartOutcome.SwitchedWhileOffline;
+                if (!waitForUser)
+                {
+                    await switchAuthentication(cancellationToken);
+                    return CodexRestartOutcome.SwitchedWhileOffline;
+                }
             }
             // Resolve the registered entry before closing anything. Starting the EXE
             // directly bypasses packaged activation and can split taskbar grouping.
-            var applicationId = FindApplicationId(executable);
+            var applicationId = executable is null ? InstalledApplicationId() : FindApplicationId(executable);
             if (applicationId is null) return CodexRestartOutcome.Unavailable;
             // Another switch must not force-quit a desktop paused at its startup prompt.
             if (ReadDesktopWindow(sessionId) == DesktopWindow.Dialog) return CodexRestartOutcome.StartupDialog;
-            return await RestartPreparedAsync(captureSession, () => CloseDesktopAsync(targets, sessionId, allowForce, cancellationToken),
+            async Task<bool> ProfileAvailable()
+            {
+                var readyToStart = await CodexDesktopProfile.WaitForReleaseAsync(CodexDesktopProfile.Root, TimeSpan.FromSeconds(8),
+                    CodexDesktopProfile.RoamingRoot, TimeSpan.FromSeconds(1), () => DesktopRunning(sessionId));
+                if (waitForUser) cancellationToken.ThrowIfCancellationRequested();
+                return readyToStart;
+            }
+            return await RestartPreparedAsync(captureSession, () => CloseDesktopAsync(targets, sessionId, allowForce, cancellationToken, waitForUser),
                 switchAuthentication, session => LaunchAsync(session, () => ActivateApplication(applicationId),
-                    WaitForDesktopWindowAsync, OpenSession), cancellationToken, () => ReadDesktopWindow(sessionId) == DesktopWindow.Missing,
-                async () => await CodexDesktopProfile.WaitForReleaseAsync(CodexDesktopProfile.Root, TimeSpan.FromSeconds(8), CodexDesktopProfile.RoamingRoot)
-                    && !DesktopRunning(sessionId));
+                    WaitForDesktopWindowAsync, OpenSession), cancellationToken,
+                () => !waitForUser && ReadDesktopWindow(sessionId) == DesktopWindow.Missing, ProfileAvailable);
         }
         finally { foreach (var process in processes) process.Dispose(); }
     }
 
-    private static async Task<bool> CloseDesktopAsync(IReadOnlyList<Process> targets, int sessionId, bool allowForce, CancellationToken token)
+    private static async Task<bool> CloseDesktopAsync(IReadOnlyList<Process> targets, int sessionId, bool allowForce, CancellationToken token,
+        bool waitForUser = false)
     {
         var servers = CodexProcessMonitor.DesktopServers(targets);
         try
         {
-            if (!await CloseAsync(targets, allowForce, token, servers)) return false;
+            if (waitForUser)
+                await WaitForUserExitAsync(targets, servers, token);
+            else if (!await CloseAsync(targets, allowForce, token, servers)) return false;
             // A replacement desktop or late app server was not part of our shutdown.
             // Don't kill it or change the login underneath it.
             servers.AddRange(CodexProcessMonitor.DesktopServers(targets));
@@ -133,6 +150,14 @@ public static class CodexDesktopRestart
             return !DesktopRunning(sessionId);
         }
         finally { foreach (var server in servers) server.Dispose(); }
+    }
+
+    // Passive by design: neither send a shortcut nor fall back to killing a slow browser.
+    internal static async Task WaitForUserExitAsync(IReadOnlyList<Process> targets, IReadOnlyList<Process> servers,
+        CancellationToken token)
+    {
+        await Task.WhenAll(targets.Concat(servers).Select(process => process.WaitForExitAsync(token)));
+        token.ThrowIfCancellationRequested();
     }
 
     internal static bool DesktopRunning(int sessionId)
@@ -156,6 +181,10 @@ public static class CodexDesktopRestart
         catch (OperationCanceledException)
         {
             if (!allowForce || cancellationToken.IsCancellationRequested) return false;
+            // Quit can itself open a dialog. Never force through a prompt that wasn't
+            // present when the restart was requested.
+            if (CodexNativeQuit.VisibleWindow(targets.Where(p => !p.HasExited).Select(p => p.Id).ToHashSet()) == DesktopWindow.Dialog)
+                return false;
             // Only the captured desktop processes and their app servers own this restart.
             // A recursive kill can also terminate independent tools launched from the desktop.
             foreach (var process in owners)
@@ -187,13 +216,18 @@ public static class CodexDesktopRestart
         // Don't start a second owner or commit a background switch while the profile is locked.
         if (profileAvailable is not null && !await profileAvailable()) return CodexRestartOutcome.ProfileBusy;
 
-        // Once the profile is available, reopen even if committing new credentials fails.
+        // Sidebar sync and preparing queued work can take seconds. Check again at
+        // the actual launch boundary, including when a failed commit needs a reopen.
         CodexRestartOutcome outcome;
         try
         {
             if (switchAuthentication is not null) await switchAuthentication(cancellationToken);
         }
-        finally { outcome = await launch(session); }
+        finally
+        {
+            outcome = switchAuthentication is not null && profileAvailable is not null && !await profileAvailable()
+                ? CodexRestartOutcome.ProfileBusy : await launch(session);
+        }
         return outcome;
     }
 

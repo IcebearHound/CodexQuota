@@ -14,6 +14,8 @@ After connecting a backup, enable **Switch accounts when quota runs out** in the
 
 When you switch through CodexQuota, missing local project groups are filled in after Codex closes, as long as the destination already has local sidebar settings. Existing assignments take priority. Choose **Restart now** for the most reliable handoff. Turn this off in **Settings → Accounts**.
 
+For a profile error only when switching, select **Wait for me to quit Codex** after the new login is saved. Choose whether to resume tasks and click **Start waiting**. Save your work and press **Ctrl+Q** in Codex. CodexQuota waits for the desktop and its app servers to exit and the profile files to become available before reopening Codex. It never forces a shutdown in this mode. **Stop waiting** leaves the new login saved.
+
 If the Store version of Codex shows a profile error even on a normal start, save your work and quit Codex with **Ctrl+Q**. In CodexQuota, select **Settings → Accounts → Codex profile repair → Back up and rebuild**. After confirmation, CodexQuota backs up the Store and legacy browser profiles and reopens Codex. You may need to sign in to websites again. The tool leaves sign-ins and chats in `.codex` alone. To undo, quit Codex and choose **Restore last backup**. The newer browser profile is kept separately. Switching accounts never runs this repair automatically.
 
 Select the dashboard bell to open **Notification Center**. On the compact widget and taskbar, a blue ring around the status light indicates unread notifications. Amber indicates unread warnings or errors. Hover for the count. Select the light to open Notification Center unless there are session issues, which take priority. In that case, use the context menu for notifications.

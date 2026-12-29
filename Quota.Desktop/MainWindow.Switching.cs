@@ -18,6 +18,8 @@ public partial class MainWindow
     private (SwitchReason Reason, string? AccountId, string Detail)? automaticSwitchNotice;
     private Func<Func<CancellationToken, Task<string?>>?, Func<CancellationToken, Task>?, bool, CancellationToken, Task<CodexRestartOutcome>>
         restartCodex = CodexDesktopRestart.RestartWithSessionAsync;
+    private Func<Func<CancellationToken, Task<string?>>, Func<CancellationToken, Task>, CancellationToken, Task<CodexRestartOutcome>>
+        restartAfterUserExit = CodexDesktopRestart.RestartAfterUserExitAsync;
     private Func<string, string, string, bool, CancellationToken, Task<SidebarGroupSyncResult>>
         syncSidebarGroups = CodexSidebarGroupSync.ApplyAsync;
     private CancellationTokenSource? deferredSidebarSync;
@@ -223,8 +225,8 @@ public partial class MainWindow
         _ => null
     };
 
-    internal static string CodexStartupDialogMessage => L.F("请先处理 Codex 的启动弹窗。如果反复提示个人资料错误，请退出 Codex，在「设置 → 账号」中备份并重建浏览器资料。",
-        "Resolve the Codex startup dialog. If the profile error keeps appearing, quit Codex and use Back up and rebuild under Settings → Accounts.");
+    internal static string CodexStartupDialogMessage => L.F("请先处理 Codex 的启动弹窗。若换号时提示个人资料错误，下次可选择「等我手动退出 Codex」。正常打开也报错时，再到「设置 → 账号」检查个人资料。",
+        "Resolve the Codex startup dialog. For profile errors when switching, try “Wait for me to quit Codex” next time. If normal starts also fail, see Settings → Accounts.");
 
     private void ClearAutomaticSwitchNotice(SwitchReason? reason = null)
     {
@@ -313,29 +315,63 @@ public partial class MainWindow
                 resume.Margin = new Thickness(0, 8, 0, 12);
                 resume.IsEnabled = newIdentity is not null;
                 if (resume.IsEnabled) root.Children.Insert(root.Children.IndexOf(actions), resume);
+                var manual = SettingsControls.CreateToggle(L.F("等我手动退出 Codex", "Wait for me to quit Codex"), "shield-check", false,
+                    L.F("适合换号时反复出现个人资料错误的情况。不会强制关闭，等你退出且资料文件不再被占用后自动重启。",
+                        "For profile errors when switching. No forced shutdown. Codex reopens when you quit and the profile files are free."));
+                manual.Margin = new Thickness(0, 0, 0, 14);
+                if (!demo) root.Children.Insert(root.Children.IndexOf(actions), manual);
+                CancellationTokenSource? waiting = null;
                 var later = new Button { Content = L.T("稍后重启"), Style = (Style)dialog.FindResource("QuietButton"), Margin = new Thickness(0, 0, 8, 0) };
-                later.Click += (_, _) => dialog.Close();
+                later.Click += (_, _) =>
+                {
+                    if (waiting is null) dialog.Close();
+                    else { later.IsEnabled = false; waiting.Cancel(); }
+                };
                 var restart = new Button();
                 restart.SetResourceReference(Control.BackgroundProperty, "SelectedFill");
                 restart.SetResourceReference(Control.BorderBrushProperty, "Accent");
-                void LabelRestart() => restart.Content = resume.IsChecked == true
+                void LabelRestart() => restart.Content = manual.IsChecked == true
+                    ? L.F("开始等待", "Start waiting") : resume.IsChecked == true
                     ? L.F("重启并续跑", "Restart and resume") : L.T("立即重启");
                 resume.Checked += (_, _) => LabelRestart();
                 resume.Unchecked += (_, _) => LabelRestart();
+                manual.Checked += (_, _) => LabelRestart();
+                manual.Unchecked += (_, _) => LabelRestart();
                 LabelRestart();
                 restart.Click += async (_, _) =>
                 {
-                    restart.IsEnabled = false; later.IsEnabled = false; resume.IsEnabled = false; restarting = true;
+                    if (restarting) return;
+                    restart.IsEnabled = later.IsEnabled = resume.IsEnabled = manual.IsEnabled = false;
+                    restarting = true;
+                    using var wait = manual.IsChecked == true ? CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token) : null;
+                    if (wait is not null)
+                    {
+                        waiting = wait;
+                        heading.Text = L.F("等待退出 Codex", "Waiting for Codex to quit");
+                        message.Text = L.F("请保存工作，在 Codex 中按 Ctrl+Q 完全退出，或从托盘选择退出。无需手动重新打开。",
+                            "Save your work and press Ctrl+Q in Codex, or quit from its tray menu. Codex will reopen automatically.");
+                        later.Content = L.F("停止等待", "Stop waiting");
+                        later.IsEnabled = true;
+                        restart.Visibility = resume.Visibility = manual.Visibility = Visibility.Collapsed;
+                        progress.Visibility = Visibility.Visible;
+                    }
                     var continueWork = resume.IsChecked == true && newIdentity is not null;
                     var watch = continueWork ? carriedWatch : null;
                     IReadOnlyList<FrenzyChat> work = [];
                     FrenzyDelivery? delivery = null;
                     var cutoff = default(DateTimeOffset);
                     var afterClose = false;
+                    var closeOnly = false;
                     try
                     {
-                        Func<CancellationToken, Task>? beforeLaunch = continueWork || sidebarTransfer is not null ? async token =>
+                        async Task BeforeLaunch(CancellationToken token)
                         {
+                            if (wait is not null)
+                            {
+                                waiting = null;
+                                later.IsEnabled = false;
+                                message.Text = L.F("Codex 已退出，正在准备重新打开…", "Codex has quit. Preparing to reopen it…");
+                            }
                             afterClose = true;
                             cutoff = DateTimeOffset.UtcNow;
                             if (sidebarTransfer is { } transfer)
@@ -357,8 +393,8 @@ public partial class MainWindow
                                 KeepDeferred(delivery, work, cutoff);
                                 frenzyQuotaBlocked = frenzySawExhaustion = frenzyParked.Count > 0;
                             }
-                        } : null;
-                        var outcome = demo ? CodexRestartOutcome.Restarted : await restartCodex(async token =>
+                        }
+                        async Task<string?> Capture(CancellationToken token)
                         {
                             if (!continueWork) return await CaptureRestartSessionAsync(token);
                             var since = watch?.StartedAt ?? DateTimeOffset.UtcNow;
@@ -366,7 +402,10 @@ public partial class MainWindow
                             work = CaptureSwitchWork(observed, since,
                                 includeParked: watch is not null && ReferenceEquals(frenzy, watch));
                             return PreferredSwitchThread(work) ?? observed.RestartThreadId ?? observed.QuotaBlockedThreadId;
-                        }, beforeLaunch, true, lifetime.Token);
+                        }
+                        var outcome = demo ? CodexRestartOutcome.Restarted
+                            : wait is not null ? await restartAfterUserExit(Capture, BeforeLaunch, wait.Token)
+                            : await restartCodex(Capture, continueWork || sidebarTransfer is not null ? BeforeLaunch : null, true, lifetime.Token);
                         if (outcome is CodexRestartOutcome.ProfileBusy or CodexRestartOutcome.StartupDialog)
                         {
                             heading.Text = L.F("新账号已保存", "New login saved");
@@ -375,7 +414,8 @@ public partial class MainWindow
                                     "The Codex profile is still in use. Quit Codex completely, then reopen it from Start.")
                                 : CodexStartupDialogMessage;
                             // Retrying here could force-close the dialog or queue the same work again.
-                            restart.Visibility = resume.Visibility = Visibility.Collapsed;
+                            closeOnly = true;
+                            restart.Visibility = resume.Visibility = manual.Visibility = Visibility.Collapsed;
                             later.Content = L.T("关闭");
                             later.Margin = new Thickness(0, 8, 0, 0);
                             return;
@@ -418,6 +458,11 @@ public partial class MainWindow
                             ShowNotice(L.F("Codex 已重启。未找到符合续跑条件的原任务。", "Codex restarted. No eligible tasks were found to resume."));
                         restarting = false; dialog.Close();
                     }
+                    catch (OperationCanceledException) when (wait?.IsCancellationRequested == true && !afterClose)
+                    {
+                        message.Text = L.F("已停止等待。新账号已保存，重启 Codex 后生效。",
+                            "Stopped waiting. Your new login will take effect when Codex restarts.");
+                    }
                     catch (Exception error) when (error is CodexException or IOException or UnauthorizedAccessException or JsonException
                         or System.ComponentModel.Win32Exception or System.Runtime.InteropServices.COMException or InvalidOperationException or OperationCanceledException)
                     {
@@ -428,7 +473,20 @@ public partial class MainWindow
                                 "Could not finish restarting and resuming. Check Codex and the original chats, or turn off task resumption and retry.")
                             : L.T("Codex 未能自动重启，请手动启动并恢复会话。");
                     }
-                    finally { restarting = false; restart.IsEnabled = true; later.IsEnabled = true; resume.IsEnabled = newIdentity is not null; }
+                    finally
+                    {
+                        restarting = false;
+                        waiting = null;
+                        progress.Visibility = Visibility.Collapsed;
+                        if (wait is not null && dialog.IsVisible && !closeOnly)
+                        {
+                            heading.Text = L.F("重启 Codex", "Restart Codex");
+                            later.Content = L.T("稍后重启");
+                            restart.Visibility = resume.Visibility = manual.Visibility = Visibility.Visible;
+                        }
+                        restart.IsEnabled = later.IsEnabled = manual.IsEnabled = true;
+                        resume.IsEnabled = newIdentity is not null;
+                    }
                 };
                 actions.Children.Add(later); actions.Children.Add(restart);
             }

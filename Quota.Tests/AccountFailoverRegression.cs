@@ -121,6 +121,44 @@ internal static class AccountFailoverRegression
             Check(await pending == CodexRestartOutcome.SessionRequested && order.SequenceEqual(["capture", "close", "commit", "launch"])
                 && File.ReadAllBytes(history).SequenceEqual(original), "resume once after release and preserve the database");
             order.Clear();
+
+            // A file can be free on shutdown and become busy while sidebar sync or
+            // work preparation is running. A second launch here causes a profile error.
+            var historyJournal = history + "-journal";
+            var journalBytes = new byte[8720];
+            journalBytes[14] = 7;
+            File.WriteAllBytes(historyJournal, journalBytes);
+            FileStream? lateOwner = null;
+            try
+            {
+                outcome = await CodexDesktopRestart.RestartPreparedAsync(Capture, Close, token =>
+                {
+                    lateOwner = File.Open(historyJournal, FileMode.Open, FileAccess.Read, FileShare.None);
+                    return Commit(token);
+                }, Launch, default, profileAvailable: () => CodexDesktopProfile.WaitForReleaseAsync(profile, TimeSpan.Zero));
+                Check(outcome == CodexRestartOutcome.ProfileBusy && order.SequenceEqual(["capture", "close", "commit"]),
+                    "a late journal lock blocks launch without retrying a completed commit");
+            }
+            finally { lateOwner?.Dispose(); }
+            Check(File.ReadAllBytes(historyJournal).SequenceEqual(journalBytes), "never discard a rollback journal");
+            order.Clear();
+
+            var probes = 0;
+            var partition = Directory.CreateDirectory(Path.Combine(profile, "Default", "Partitions", "codex-browser-app"));
+            var favicons = Path.Combine(partition.FullName, "Favicons");
+            File.WriteAllText(favicons, "untouched");
+            var ready = CodexDesktopProfile.WaitForReleaseAsync(profile, TimeSpan.FromSeconds(4),
+                quietFor: TimeSpan.FromMilliseconds(300), desktopRunning: () => { probes++; return false; });
+            Check(!ready.IsCompleted, "one free sample cannot start the desktop");
+            using (File.Open(favicons, FileMode.Open, FileAccess.Read, FileShare.None))
+            {
+                await Task.Delay(500);
+                Check(probes > 1 && !ready.IsCompleted, "a late partition lock interrupts the quiet interval");
+            }
+            var released = Stopwatch.StartNew();
+            Check(await ready && released.ElapsedMilliseconds >= 290, "wait for a new quiet interval after the last lock");
+            Check(!await CodexDesktopProfile.WaitForReleaseAsync(profile, TimeSpan.Zero, desktopRunning: () => true),
+                "a replacement desktop owns startup even before it starts opening files");
         }
         try
         {
@@ -140,6 +178,13 @@ internal static class AccountFailoverRegression
                 foreach (var fixture in new[] { hidden, unrelated })
                     Check(await fixture.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(10)) == "ready",
                         "isolated tray fixture created its window");
+                using var cancelled = new CancellationTokenSource();
+                var passive = CodexDesktopRestart.WaitForUserExitAsync([hidden], [], cancelled.Token);
+                await Task.Delay(200);
+                Check(!passive.IsCompleted && !hidden.HasExited, "waiting must not send Ctrl+Q or close the window");
+                cancelled.Cancel();
+                try { await passive; throw new Exception("expected cancelled wait"); }
+                catch (OperationCanceledException) { Check(!hidden.HasExited, "cancelling the wait leaves the desktop alone"); }
                 order.Clear();
                 outcome = await CodexDesktopRestart.RestartPreparedAsync(Capture,
                     () => CodexDesktopRestart.CloseAsync([hidden], allowForce: false, CancellationToken.None),
@@ -160,6 +205,18 @@ internal static class AccountFailoverRegression
             }
 
             // These fixtures have no window and stay alive reading stdin.
+            using (var desktop = Fixture())
+            using (var server = Fixture())
+            using (var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10)))
+            {
+                var passive = CodexDesktopRestart.WaitForUserExitAsync([desktop], [server], deadline.Token);
+                desktop.StandardInput.Close();
+                await desktop.WaitForExitAsync(deadline.Token);
+                Check(!passive.IsCompleted && !server.HasExited, "the app server still owns the user-requested restart");
+                server.StandardInput.Close();
+                await passive;
+                Check(server.HasExited, "the user can quit normally before the clean restart");
+            }
             using var window = Fixture();
             using var stubborn = Fixture();
             using var cli = Fixture();

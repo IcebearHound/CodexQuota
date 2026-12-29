@@ -239,7 +239,7 @@ internal static class SwitchingSmoke
     {
         var home = AccountSwitcher.CurrentHome;
         var now = DateTimeOffset.UtcNow;
-        var saved = new[] { "restartCodex", "frenzyActivityReader", "queueFrenzy", "openThread" }.ToDictionary(name => name, name => Field(name).GetValue(main));
+        var saved = new[] { "restartCodex", "restartAfterUserExit", "frenzyActivityReader", "queueFrenzy", "openThread" }.ToDictionary(name => name, name => Field(name).GetValue(main));
         var settings = (WidgetSettings)Field("settings").GetValue(main)!;
         var sync = settings.SyncSidebarProjectGroups;
         var timer = (DispatcherTimer)Field("activityTimer").GetValue(main)!;
@@ -268,8 +268,18 @@ internal static class SwitchingSmoke
                 var wakes = new List<string>();
                 var closeCalled = false;
                 var queued = false;
+                var quit = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
                 Field("frenzyActivityReader").SetValue(main, (Func<CancellationToken, Task<CodexActivitySnapshot>>)(_ => Task.FromResult(work)));
                 Field("restartCodex").SetValue(main, (Func<Func<CancellationToken, Task<string?>>?, Func<CancellationToken, Task>?, bool, CancellationToken, Task<CodexRestartOutcome>>)Restart);
+                Field("restartAfterUserExit").SetValue(main, (Func<Func<CancellationToken, Task<string?>>, Func<CancellationToken, Task>, CancellationToken, Task<CodexRestartOutcome>>)
+                    (async (capture, prepare, token) =>
+                    {
+                        Check(await capture(token) == original.ThreadId && !queued, "capture before waiting for the user");
+                        await quit.Task.WaitAsync(token);
+                        closeCalled = true;
+                        await prepare(token);
+                        return CodexRestartOutcome.SessionRequested;
+                    }));
                 Field("queueFrenzy").SetValue(main, (Func<string, string, IReadOnlyList<FrenzyChat>, DateTimeOffset, Func<UsageSnapshot, bool>, CancellationToken, Task<FrenzyDelivery>>)Queue);
                 Field("openThread").SetValue(main, (Action<Uri>)(uri =>
                 {
@@ -318,7 +328,23 @@ internal static class SwitchingSmoke
                         resume.IsChecked = true;
                         await dialog.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
                         if (withWatch && preview is not null) GuideSmoke.Capture(dialog, preview, "switch-account-resume.png");
-                        Descendants<Button>(dialog).Single(button => Equals(button.Content, "Restart and resume")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                        void Click(string label) => Descendants<Button>(dialog).Single(button => Equals(button.Content, label)).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                        if (withWatch) Click("Restart and resume");
+                        else
+                        {
+                            var manual = Descendants<CheckBox>(dialog).Single(box => AutomationProperties.GetName(box) == "Wait for me to quit Codex");
+                            Check(manual.IsChecked == false, "manual quit is an explicit choice");
+                            manual.IsChecked = true;
+                            Click("Start waiting");
+                            await dialog.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
+                            if (preview is not null) GuideSmoke.Capture(dialog, preview, "switch-wait-for-quit.png");
+                            Click("Stop waiting");
+                            await WaitFor(() => manual.IsVisible && manual.IsEnabled, "stop waiting restores the choice");
+                            Check(!queued && !closeCalled && current.AwaitingRestart, "cancelling a passive wait leaves the saved login pending");
+                            Click("Start waiting");
+                            Check(!queued && !closeCalled, "no automatic quit or continuation before the user exits");
+                            quit.SetResult();
+                        }
                         await WaitFor(() => !dialog.IsVisible, "restart and resume completes");
                     }
                     finally { if (dialog is { IsVisible: true }) dialog.Close(); }
