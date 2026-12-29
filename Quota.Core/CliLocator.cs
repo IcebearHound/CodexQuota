@@ -6,6 +6,8 @@ namespace Quota.Core;
 
 public static class CliLocator
 {
+    internal const string PackageFamily = "OpenAI.Codex_2p2nqsd0c76g0";
+
     public static string? Find(string? preferred = null) => Find(preferred, null);
     internal static string? FindAlternative(string? current) => Find(null, current);
 
@@ -73,15 +75,14 @@ public static class CliLocator
 
     private static IEnumerable<string> InstalledPackagePaths()
     {
-        const string family = "OpenAI.Codex_2p2nqsd0c76g0";
         uint count = 0, bufferLength = 0;
-        if (GetPackagesByPackageFamily(family, ref count, IntPtr.Zero, ref bufferLength, IntPtr.Zero) != 122 || count == 0) yield break;
+        if (GetPackagesByPackageFamily(PackageFamily, ref count, IntPtr.Zero, ref bufferLength, IntPtr.Zero) != 122 || count == 0) yield break;
         var names = Marshal.AllocHGlobal(checked((int)count * IntPtr.Size));
         var buffer = Marshal.AllocHGlobal(checked((int)bufferLength * sizeof(char)));
         var found = new List<string>();
         try
         {
-            if (GetPackagesByPackageFamily(family, ref count, names, ref bufferLength, buffer) == 0)
+            if (GetPackagesByPackageFamily(PackageFamily, ref count, names, ref bufferLength, buffer) == 0)
             {
                 for (var index = 0; index < count; index++)
                 {

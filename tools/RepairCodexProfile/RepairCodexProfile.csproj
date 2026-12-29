@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <ApplicationIcon>../../Quota.Desktop/Assets/app.ico</ApplicationIcon>
+    <Description>Codex Quota · 商店版 Codex 个人资料恢复</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../Quota.Core/Quota.Core.csproj" />
+  </ItemGroup>
+</Project>

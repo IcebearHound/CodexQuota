@@ -7,8 +7,9 @@ using System.Xml.Linq;
 
 namespace Quota.Core;
 
-public enum CodexRestartOutcome { Unavailable, StillRunning, SwitchedWhileOffline, Restarted, SessionRequested, SessionUnavailable, Opened, OtherSessionDetected }
+public enum CodexRestartOutcome { Unavailable, StillRunning, SwitchedWhileOffline, Restarted, SessionRequested, SessionUnavailable, Opened, OtherSessionDetected, ProfileBusy, StartupDialog }
 public enum CodexExitOutcome { Stopped, DesktopStillRunning, OtherSessionDetected }
+internal enum DesktopWindow { Missing, Dialog, Ready }
 
 public static class CodexDesktopRestart
 {
@@ -108,9 +109,13 @@ public static class CodexDesktopRestart
             // directly bypasses packaged activation and can split taskbar grouping.
             var applicationId = FindApplicationId(executable);
             if (applicationId is null) return CodexRestartOutcome.Unavailable;
+            // Another switch must not force-quit a desktop paused at its startup prompt.
+            if (ReadDesktopWindow(sessionId) == DesktopWindow.Dialog) return CodexRestartOutcome.StartupDialog;
             return await RestartPreparedAsync(captureSession, () => CloseDesktopAsync(targets, sessionId, allowForce, cancellationToken),
                 switchAuthentication, session => LaunchAsync(session, () => ActivateApplication(applicationId),
-                    WaitForDesktopWindowAsync, OpenSession), cancellationToken, () => !HasDesktopWindow(sessionId));
+                    WaitForDesktopWindowAsync, OpenSession), cancellationToken, () => ReadDesktopWindow(sessionId) == DesktopWindow.Missing,
+                async () => await CodexDesktopProfile.WaitForReleaseAsync(CodexDesktopProfile.Root, TimeSpan.FromSeconds(8))
+                    && !DesktopRunning(sessionId));
         }
         finally { foreach (var process in processes) process.Dispose(); }
     }
@@ -125,11 +130,16 @@ public static class CodexDesktopRestart
             // Don't kill it or change the login underneath it.
             servers.AddRange(CodexProcessMonitor.DesktopServers(targets));
             if (servers.Any(server => !server.HasExited)) return false;
-            var remaining = Process.GetProcessesByName("ChatGPT");
-            try { return !remaining.Any(process => DesktopPath(process, sessionId) is not null); }
-            finally { foreach (var process in remaining) process.Dispose(); }
+            return !DesktopRunning(sessionId);
         }
         finally { foreach (var server in servers) server.Dispose(); }
+    }
+
+    internal static bool DesktopRunning(int sessionId)
+    {
+        var processes = Process.GetProcessesByName("ChatGPT");
+        try { return processes.Any(process => DesktopPath(process, sessionId) is not null); }
+        finally { foreach (var process in processes) process.Dispose(); }
     }
 
     internal static async Task<bool> CloseAsync(IReadOnlyList<Process> targets, bool allowForce, CancellationToken cancellationToken,
@@ -163,7 +173,7 @@ public static class CodexDesktopRestart
 
     internal static async Task<CodexRestartOutcome> RestartPreparedAsync(Func<CancellationToken, Task<string?>>? captureSession,
         Func<Task<bool>> close, Func<CancellationToken, Task>? switchAuthentication, Func<Uri?, Task<CodexRestartOutcome>> launch,
-        CancellationToken cancellationToken, Func<bool>? windowMissing = null)
+        CancellationToken cancellationToken, Func<bool>? windowMissing = null, Func<Task<bool>>? profileAvailable = null)
     {
         var session = captureSession is null ? null : CodexThreadLink.Create(await captureSession(cancellationToken));
         cancellationToken.ThrowIfCancellationRequested();
@@ -174,7 +184,10 @@ public static class CodexDesktopRestart
             return CodexRestartOutcome.StillRunning;
         }
 
-        // Once the old desktop is closed, reopen it even if committing new credentials fails.
+        // Don't start a second owner or commit a background switch while the profile is locked.
+        if (profileAvailable is not null && !await profileAvailable()) return CodexRestartOutcome.ProfileBusy;
+
+        // Once the profile is available, reopen even if committing new credentials fails.
         CodexRestartOutcome outcome;
         try
         {
@@ -185,7 +198,7 @@ public static class CodexDesktopRestart
     }
 
     internal static async Task<CodexRestartOutcome> LaunchAsync(Uri? session, Action activate,
-        Func<Task<bool>> waitForWindow, Action<Uri> openSession)
+        Func<Task<DesktopWindow>> waitForWindow, Action<Uri> openSession)
     {
         // A cold codex: activation can start only the background host. Open the registered
         // desktop first, and don't let session or Frenzy wake links race window creation.
@@ -197,7 +210,9 @@ public static class CodexDesktopRestart
                 await Task.Delay(500);
                 continue;
             }
-            if (!await waitForWindow()) continue;
+            var window = await waitForWindow();
+            if (window == DesktopWindow.Dialog) return CodexRestartOutcome.StartupDialog;
+            if (window != DesktopWindow.Ready) continue;
             if (session is null) return CodexRestartOutcome.Restarted;
             try
             {
@@ -215,26 +230,28 @@ public static class CodexDesktopRestart
         using var launched = Process.Start(new ProcessStartInfo(session.AbsoluteUri) { UseShellExecute = true });
     }
 
-    private static async Task<bool> WaitForDesktopWindowAsync()
+    internal static async Task<DesktopWindow> WaitForDesktopWindowAsync()
     {
         using var current = Process.GetCurrentProcess();
         var sessionId = current.SessionId;
         var elapsed = Stopwatch.StartNew();
+        DesktopWindow window;
         do
         {
-            if (HasDesktopWindow(sessionId)) return true;
+            window = ReadDesktopWindow(sessionId);
+            if (window == DesktopWindow.Ready) return window;
             await Task.Delay(250).ConfigureAwait(false);
         } while (elapsed.Elapsed < TimeSpan.FromSeconds(10));
-        return false;
+        return window;
     }
 
     public static bool HasNewDesktopWindow(DateTimeOffset since)
     {
         using var current = Process.GetCurrentProcess();
-        return HasDesktopWindow(current.SessionId, since.UtcDateTime);
+        return ReadDesktopWindow(current.SessionId, since.UtcDateTime) == DesktopWindow.Ready;
     }
 
-    internal static bool HasDesktopWindow(int sessionId, DateTime? startedAfter = null)
+    internal static DesktopWindow ReadDesktopWindow(int sessionId, DateTime? startedAfter = null)
     {
         var processes = Process.GetProcessesByName("ChatGPT");
         try
@@ -243,16 +260,26 @@ public static class CodexDesktopRestart
             {
                 try
                 {
-                    if (process.SessionId == sessionId && process.MainWindowHandle != 0
-                        && (startedAfter is null || StartedUtc(process) > startedAfter)
-                        && IsDesktopExecutable(UpdateMaintenance.ProcessImage(process))) return true;
+                    if (process.SessionId != sessionId || process.MainWindowHandle == 0
+                        || !IsDesktopExecutable(UpdateMaintenance.ProcessImage(process))) continue;
+                    if (startedAfter is { } cutoff && (StartedUtc(process) is not { } start || start <= cutoff)) continue;
+                    // A native profile warning can be the first visible, ownerless window.
+                    var window = ClassifyWindow(CodexNativeQuit.WindowClass(process.MainWindowHandle));
+                    if (window != DesktopWindow.Missing) return window;
                 }
                 catch (Exception error) when (error is Win32Exception or InvalidOperationException) { }
             }
-            return false;
+            return DesktopWindow.Missing;
         }
         finally { foreach (var process in processes) process.Dispose(); }
     }
+
+    internal static DesktopWindow ClassifyWindow(string windowClass) => windowClass switch
+    {
+        "Chrome_WidgetWin_1" => DesktopWindow.Ready,
+        "#32770" => DesktopWindow.Dialog,
+        _ => DesktopWindow.Missing
+    };
 
     internal static string? FindApplicationId(string executable)
     {

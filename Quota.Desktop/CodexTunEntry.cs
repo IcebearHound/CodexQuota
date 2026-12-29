@@ -58,6 +58,9 @@ internal static class CodexTunEntry
 
     internal static string? OpenFailure(CodexRestartOutcome outcome) => outcome switch
     {
+        CodexRestartOutcome.ProfileBusy => L.F("Codex 个人资料仍被占用。请完全退出 Codex，再通过 TUN 打开。",
+            "The Codex profile is still in use. Quit Codex completely, then open it with TUN again."),
+        CodexRestartOutcome.StartupDialog => MainWindow.CodexStartupDialogMessage,
         CodexRestartOutcome.Unavailable => L.F("未找到可用的商店版 Codex 启动入口。", "The Microsoft Store Codex launch entry was not found."),
         CodexRestartOutcome.StillRunning => L.F("未能退出 Codex。请退出 Codex 后，再通过 TUN 打开。",
             "Codex did not close. Quit Codex, then open it with TUN again."),

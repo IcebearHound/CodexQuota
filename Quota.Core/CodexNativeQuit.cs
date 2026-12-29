@@ -18,8 +18,7 @@ internal static class CodexNativeQuit
             {
                 GetWindowThreadProcessId(window, out var pid);
                 if (!ids.Contains(pid) || GetWindow(window, 4 /* GW_OWNER */) != 0) return true;
-                var name = new StringBuilder(64);
-                if (GetClassNameW(window, name, name.Capacity) == 0 || name.ToString() != "Chrome_WidgetWin_1") return true;
+                if (WindowClass(window) != "Chrome_WidgetWin_1") return true;
                 // One accelerator per browser process. A tray-hidden window still handles Quit.
                 if (!windows.TryGetValue(pid, out var best) || !IsWindowVisible(best) && IsWindowVisible(window))
                     windows[pid] = window;
@@ -31,6 +30,12 @@ internal static class CodexNativeQuit
                 Request(window, pid, deadline);
             }
         }, deadline);
+    }
+
+    internal static string WindowClass(nint window)
+    {
+        var name = new StringBuilder(64);
+        return GetClassNameW(window, name, name.Capacity) == 0 ? "" : name.ToString();
     }
 
     private static void Request(nint window, int pid, CancellationToken deadline)

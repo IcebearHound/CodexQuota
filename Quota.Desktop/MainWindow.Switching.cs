@@ -211,6 +211,9 @@ public partial class MainWindow
 
     private static string? RestartBlockedMessage(CodexRestartOutcome outcome) => outcome switch
     {
+        CodexRestartOutcome.ProfileBusy => L.F("Codex 个人资料仍被占用，自动切换已暂缓。请完全退出 Codex，再从开始菜单打开。",
+            "Switch deferred because the Codex profile is still in use. Quit Codex completely, then open it from Start."),
+        CodexRestartOutcome.StartupDialog => CodexStartupDialogMessage,
         CodexRestartOutcome.StillRunning => L.F("自动切换已暂缓。请从菜单或托盘退出 Codex，稍后会自动重试。",
             "Switch deferred. Quit Codex from its menu or system tray. The app will retry automatically."),
         CodexRestartOutcome.OtherSessionDetected => L.F("自动切换已暂缓。请检查是否还有命令行或后台 Codex 会话在运行。",
@@ -219,6 +222,9 @@ public partial class MainWindow
             "Account unchanged. The Codex desktop launch entry is missing. Check Codex in the Start menu."),
         _ => null
     };
+
+    internal static string CodexStartupDialogMessage => L.F("请先处理 Codex 的启动弹窗，再到主窗口检查登录账号和原会话。",
+        "Resolve the Codex startup dialog, then check your account and chat in the main window.");
 
     private void ClearAutomaticSwitchNotice(SwitchReason? reason = null)
     {
@@ -361,6 +367,19 @@ public partial class MainWindow
                                 includeParked: watch is not null && ReferenceEquals(frenzy, watch));
                             return PreferredSwitchThread(work) ?? observed.RestartThreadId ?? observed.QuotaBlockedThreadId;
                         }, beforeLaunch, true, lifetime.Token);
+                        if (outcome is CodexRestartOutcome.ProfileBusy or CodexRestartOutcome.StartupDialog)
+                        {
+                            heading.Text = L.F("新账号已保存", "New login saved");
+                            message.Text = outcome == CodexRestartOutcome.ProfileBusy
+                                ? L.F("Codex 个人资料仍被占用。请完全退出 Codex，稍后从开始菜单打开。",
+                                    "The Codex profile is still in use. Quit Codex completely, then reopen it from Start.")
+                                : CodexStartupDialogMessage;
+                            // Retrying here could force-close the dialog or queue the same work again.
+                            restart.Visibility = resume.Visibility = Visibility.Collapsed;
+                            later.Content = L.T("关闭");
+                            later.Margin = new Thickness(0, 8, 0, 0);
+                            return;
+                        }
                         if (outcome == CodexRestartOutcome.Unavailable)
                         {
                             message.Text = L.T("未找到可用的 Codex 注册启动入口，请从开始菜单启动 Codex。");

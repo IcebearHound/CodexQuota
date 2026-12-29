@@ -94,6 +94,34 @@ internal static class AccountFailoverRegression
         Check(outcome == CodexRestartOutcome.StillRunning && order.SequenceEqual(["capture", "restore"]),
             "a failed switch restores a tray-hidden window without changing credentials or reporting a successful restart");
         order.Clear();
+        if (OperatingSystem.IsWindows())
+        {
+            var profile = Directory.CreateDirectory(Path.Combine(root, "desktop-profile")).FullName;
+            var history = Path.Combine(Directory.CreateDirectory(Path.Combine(profile, "Default")).FullName, "History");
+            Check(await CodexDesktopProfile.WaitForReleaseAsync(profile, TimeSpan.Zero) && !File.Exists(history),
+                "a missing database does not block first launch or get created by the probe");
+            using (var db = new SessionDatabaseFixture(history))
+                db.Execute("DROP TABLE threads; PRAGMA journal_mode=DELETE; VACUUM");
+            Check(!CodexDesktopProfile.HasHistorySchema(profile), "an empty SQLite page is not a rebuilt history database");
+            using (var db = new SessionDatabaseFixture(history)) db.Execute("CREATE TABLE urls (id INTEGER)");
+            Check(CodexDesktopProfile.HasHistorySchema(profile), "read the initialized schema header without querying browser data");
+            var original = File.ReadAllBytes(history);
+            Task<CodexRestartOutcome> pending;
+            using (File.Open(history, FileMode.Open, FileAccess.Read, FileShare.None))
+            {
+                outcome = await CodexDesktopRestart.RestartPreparedAsync(Capture, Close, Commit, Launch, default,
+                    profileAvailable: () => CodexDesktopProfile.WaitForReleaseAsync(profile, TimeSpan.Zero));
+                Check(outcome == CodexRestartOutcome.ProfileBusy && order.SequenceEqual(["capture", "close"]),
+                    "a locked History must not trigger a new desktop or commit credentials");
+                order.Clear();
+                pending = CodexDesktopRestart.RestartPreparedAsync(Capture, Close, Commit, Launch, default,
+                    profileAvailable: () => CodexDesktopProfile.WaitForReleaseAsync(profile, TimeSpan.FromSeconds(3)));
+                Check(!pending.IsCompleted && order.SequenceEqual(["capture", "close"]), "wait for a late file owner");
+            }
+            Check(await pending == CodexRestartOutcome.SessionRequested && order.SequenceEqual(["capture", "close", "commit", "launch"])
+                && File.ReadAllBytes(history).SequenceEqual(original), "resume once after release and preserve the database");
+            order.Clear();
+        }
         try
         {
             await CodexDesktopRestart.RestartPreparedAsync(Capture, Close, _ => throw new IOException("test commit failure"), Launch, CancellationToken.None);
@@ -167,28 +195,33 @@ internal static class AccountFailoverRegression
         var events = new List<string>();
         void Activate() => events.Add("activate");
         void Open(Uri uri) { Check(uri == session, "request the captured chat"); events.Add("chat"); }
-        var visible = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var visible = new TaskCompletionSource<DesktopWindow>(TaskCreationOptions.RunContinuationsAsynchronously);
         var launch = CodexDesktopRestart.LaunchAsync(session, Activate, () => visible.Task, Open);
         Check(events.SequenceEqual(["activate"]) && !launch.IsCompleted, "a background process alone must not signal restart or open the chat");
-        visible.SetResult(true);
+        visible.SetResult(CodexDesktopRestart.ClassifyWindow("Chrome_WidgetWin_1"));
         Check(await launch == CodexRestartOutcome.SessionRequested && events.SequenceEqual(["activate", "chat"]),
             "open the original chat once the window is visible");
 
         events.Clear();
-        var windows = new Queue<bool>([false, true]);
+        var windows = new Queue<DesktopWindow>([DesktopWindow.Missing, DesktopWindow.Ready]);
         var outcome = await CodexDesktopRestart.LaunchAsync(session, Activate, () => Task.FromResult(windows.Dequeue()), Open);
         Check(outcome == CodexRestartOutcome.SessionRequested && events.SequenceEqual(["activate", "activate", "chat"]),
             "retry a windowless activation without duplicating the chat request");
 
         events.Clear();
-        outcome = await CodexDesktopRestart.LaunchAsync(null, Activate, () => Task.FromResult(true), Open);
+        outcome = await CodexDesktopRestart.LaunchAsync(session, Activate,
+            () => Task.FromResult(CodexDesktopRestart.ClassifyWindow("#32770")), Open);
+        Check(outcome == CodexRestartOutcome.StartupDialog && events.SequenceEqual(["activate"]),
+            "a profile warning is not a desktop window, and must not start another instance or receive the chat");
+        events.Clear();
+        outcome = await CodexDesktopRestart.LaunchAsync(null, Activate, () => Task.FromResult(DesktopWindow.Ready), Open);
         Check(outcome == CodexRestartOutcome.Restarted && events.SequenceEqual(["activate"]), "restart without a chat");
-        outcome = await CodexDesktopRestart.LaunchAsync(session, Activate, () => Task.FromResult(true), _ => throw new System.ComponentModel.Win32Exception());
+        outcome = await CodexDesktopRestart.LaunchAsync(session, Activate, () => Task.FromResult(DesktopWindow.Ready), _ => throw new System.ComponentModel.Win32Exception());
         Check(outcome == CodexRestartOutcome.SessionUnavailable && events.SequenceEqual(["activate", "activate"]),
             "a missing protocol handler leaves the visible desktop running");
 
         events.Clear();
-        try { await CodexDesktopRestart.LaunchAsync(session, Activate, () => Task.FromResult(false), Open); }
+        try { await CodexDesktopRestart.LaunchAsync(session, Activate, () => Task.FromResult(DesktopWindow.Missing), Open); }
         catch (InvalidOperationException)
         {
             Check(events.SequenceEqual(["activate", "activate"]), "bound retries and do not send a chat to a windowless host");

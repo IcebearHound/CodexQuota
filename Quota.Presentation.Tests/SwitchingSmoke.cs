@@ -89,21 +89,33 @@ internal static class SwitchingSmoke
                         Check(ReadAccount(home) == "new-current", "target authentication was committed");
                         Check(current.Snapshot?.AccountId == "old-current" && groups.Single(group => group.IsCurrent).CurrentTaskbarWindow?.Remaining == 1
                             && store.LoadCache("current")?.AccountId == "old-current", "current panel, taskbar and cache retain the old login before restart");
+                        var later = Descendants<Button>(dialog).Single(button => Equals(button.Content, L.T("稍后重启")));
                         if (verificationFails)
                         {
                             var original = Field("restartCodex").GetValue(main);
                             try
                             {
+                                var outcome = CodexRestartOutcome.StillRunning;
                                 Field("restartCodex").SetValue(main,
                                     (Func<Func<CancellationToken, Task<string?>>?, Func<CancellationToken, Task>?, bool, CancellationToken, Task<CodexRestartOutcome>>)
-                                    ((_, _, _, _) => Task.FromResult(CodexRestartOutcome.StillRunning)));
-                                Descendants<Button>(dialog).Single(button => Equals(button.Content, L.T("立即重启"))).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                                    ((_, _, _, _) => Task.FromResult(outcome)));
+                                var restart = Descendants<Button>(dialog).Single(button => Equals(button.Content, L.T("立即重启")));
+                                restart.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                                 Check(dialog.IsVisible && current.AwaitingRestart && current.Snapshot?.AccountId == "old-current",
                                     "blocked relaunch keeps the old account visible");
+                                outcome = CodexRestartOutcome.StartupDialog;
+                                restart.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                                Check(!restart.IsVisible && Equals(later.Content, L.T("关闭")) && current.AwaitingRestart
+                                    && Descendants<TextBlock>(dialog).Any(text => text.Text.Contains("startup dialog")),
+                                    "a startup dialog keeps the switch pending without offering a duplicate restart");
+                                if (preview is not null)
+                                {
+                                    await dialog.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
+                                    GuideSmoke.Capture(dialog, preview, "switch-startup-dialog.png");
+                                }
                             }
                             finally { Field("restartCodex").SetValue(main, original); }
                         }
-                        var later = Descendants<Button>(dialog).Single(button => Equals(button.Content, L.T("稍后重启")));
                         later.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                     }
                     finally
