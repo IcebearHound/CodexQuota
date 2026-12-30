@@ -173,9 +173,10 @@ internal static class AccountFailoverRegression
                 { UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true })!;
             using var hidden = Fixture("--native-quit-window");
             using var unrelated = Fixture("--native-quit-window");
+            using var reopening = Fixture("--native-quit-window");
             try
             {
-                foreach (var fixture in new[] { hidden, unrelated })
+                foreach (var fixture in new[] { hidden, unrelated, reopening })
                     Check(await fixture.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(10)) == "ready",
                         "isolated tray fixture created its window");
                 using var cancelled = new CancellationTokenSource();
@@ -185,6 +186,16 @@ internal static class AccountFailoverRegression
                 cancelled.Cancel();
                 try { await passive; throw new Exception("expected cancelled wait"); }
                 catch (OperationCanceledException) { Check(!hidden.HasExited, "cancelling the wait leaves the desktop alone"); }
+                var startup = new CodexNativeQuit.StartupWindow();
+                Check(CodexNativeQuit.VisibleWindow([reopening.Id]) == DesktopWindow.Missing
+                    && CodexNativeQuit.VisibleWindow([reopening.Id], startup) == DesktopWindow.Starting,
+                    "a hidden browser is not yet a usable window, and a passive check does not show it");
+                var shown = await CodexDesktopRestart.WaitForStableWindowAsync(
+                    () => CodexNativeQuit.VisibleWindow([reopening.Id], startup), TimeSpan.FromMilliseconds(150))
+                    .WaitAsync(TimeSpan.FromSeconds(8));
+                Check(shown == DesktopWindow.Ready && CodexNativeQuit.VisibleWindow([unrelated.Id]) == DesktopWindow.Missing,
+                    "show only the target window and wait for actual visibility, without activating another process");
+                reopening.Kill();
                 order.Clear();
                 outcome = await CodexDesktopRestart.RestartPreparedAsync(Capture,
                     () => CodexDesktopRestart.CloseAsync([hidden], allowForce: false, CancellationToken.None),
@@ -201,6 +212,7 @@ internal static class AccountFailoverRegression
             finally
             {
                 if (!hidden.HasExited) hidden.Kill();
+                if (!reopening.HasExited) reopening.Kill();
                 if (!unrelated.HasExited) unrelated.Kill();
             }
 
@@ -250,7 +262,7 @@ internal static class AccountFailoverRegression
     private static async Task CheckDesktopActivation(Uri session)
     {
         var events = new List<string>();
-        void Activate() => events.Add("activate");
+        Task Activate() { events.Add("activate"); return Task.CompletedTask; }
         void Open(Uri uri) { Check(uri == session, "request the captured chat"); events.Add("chat"); }
         var visible = new TaskCompletionSource<DesktopWindow>(TaskCreationOptions.RunContinuationsAsynchronously);
         var launch = CodexDesktopRestart.LaunchAsync(session, Activate, () => visible.Task, Open);
@@ -258,6 +270,25 @@ internal static class AccountFailoverRegression
         visible.SetResult(CodexDesktopRestart.ClassifyWindow("Chrome_WidgetWin_1"));
         Check(await launch == CodexRestartOutcome.SessionRequested && events.SequenceEqual(["activate", "chat"]),
             "open the original chat once the window is visible");
+
+        events.Clear();
+        var clock = new LaunchClock();
+        var times = new Queue<int>([0, 11, 22, 23, 24]);
+        var cold = await CodexDesktopRestart.LaunchAsync(session, Activate, () =>
+            CodexDesktopRestart.WaitForStableWindowAsync(() =>
+            {
+                clock.Seconds = times.Dequeue();
+                return clock.Seconds < 23 ? DesktopWindow.Starting : DesktopWindow.Ready;
+            }, TimeSpan.FromSeconds(1), clock), Open);
+        Check(cold == CodexRestartOutcome.SessionRequested && times.Count == 0 && events.SequenceEqual(["activate", "chat"]),
+            "a 23-second cold start must not trigger a second activation or lose the chat");
+
+        events.Clear();
+        var stalled = await CodexDesktopRestart.LaunchAsync(session, Activate, () =>
+            CodexDesktopRestart.WaitForStableWindowAsync(() => { clock.Seconds += 40; return DesktopWindow.Starting; },
+                TimeSpan.FromSeconds(1), clock), Open);
+        Check(stalled == CodexRestartOutcome.WindowNotShown && events.SequenceEqual(["activate", "activate"]),
+            "a persistent background host is not a successful restart and receives no chat");
 
         events.Clear();
         var windows = new Queue<DesktopWindow>([DesktopWindow.Missing, DesktopWindow.Ready]);
@@ -285,6 +316,13 @@ internal static class AccountFailoverRegression
             return;
         }
         throw new Exception("A windowless host must not be reported as restarted.");
+    }
+
+    private sealed class LaunchClock : TimeProvider
+    {
+        internal long Seconds;
+        public override long TimestampFrequency => 1;
+        public override long GetTimestamp() => Seconds;
     }
 
     private static void Check(bool condition, string message) { if (!condition) throw new InvalidOperationException(message); }

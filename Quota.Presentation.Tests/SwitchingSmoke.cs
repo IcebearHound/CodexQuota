@@ -269,6 +269,7 @@ internal static class SwitchingSmoke
                 var closeCalled = false;
                 var queued = false;
                 var quit = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                var shown = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
                 Field("frenzyActivityReader").SetValue(main, (Func<CancellationToken, Task<CodexActivitySnapshot>>)(_ => Task.FromResult(work)));
                 Field("restartCodex").SetValue(main, (Func<Func<CancellationToken, Task<string?>>?, Func<CancellationToken, Task>?, bool, CancellationToken, Task<CodexRestartOutcome>>)Restart);
                 Field("restartAfterUserExit").SetValue(main, (Func<Func<CancellationToken, Task<string?>>, Func<CancellationToken, Task>, CancellationToken, Task<CodexRestartOutcome>>)
@@ -278,6 +279,7 @@ internal static class SwitchingSmoke
                         await quit.Task.WaitAsync(token);
                         closeCalled = true;
                         await prepare(token);
+                        await shown.Task.WaitAsync(token);
                         return CodexRestartOutcome.SessionRequested;
                     }));
                 Field("queueFrenzy").SetValue(main, (Func<string, string, IReadOnlyList<FrenzyChat>, DateTimeOffset, Func<UsageSnapshot, bool>, CancellationToken, Task<FrenzyDelivery>>)Queue);
@@ -344,6 +346,16 @@ internal static class SwitchingSmoke
                             Click("Start waiting");
                             Check(!queued && !closeCalled, "no automatic quit or continuation before the user exits");
                             quit.SetResult();
+                            try
+                            {
+                                await WaitFor(() => Descendants<TextBlock>(dialog).Any(text => text.Text.StartsWith("Reopening Codex · ")),
+                                    "the reopening phase stays visible and shows elapsed time while startup is slow");
+                                Check(wakes.Count == 0 && current.AwaitingRestart && !Descendants<Button>(dialog)
+                                    .Any(button => button.IsVisible && Equals(button.Content, "Stop waiting")),
+                                    "no wake, second restart or confirmation during startup");
+                                if (preview is not null) GuideSmoke.Capture(dialog, preview, "switch-reopening.png");
+                            }
+                            finally { shown.TrySetResult(); }
                         }
                         await WaitFor(() => !dialog.IsVisible, "restart and resume completes");
                     }

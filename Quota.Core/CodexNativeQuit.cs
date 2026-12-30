@@ -38,22 +38,66 @@ internal static class CodexNativeQuit
         return GetClassNameW(window, name, name.Capacity) == 0 ? "" : name.ToString();
     }
 
+    // Only a requested launch may show a window. Routine process/usage checks and
+    // shutdown probes must leave tray-hidden and minimized windows alone.
+    internal sealed class StartupWindow
+    {
+        private nint candidate;
+        private long since;
+        private nint restored;
+
+        internal void Observe(nint window, int pid)
+        {
+            if (window != candidate)
+            {
+                candidate = window;
+                since = Stopwatch.GetTimestamp();
+                return;
+            }
+            // Give the app time to finish laying out its own window. A queued show
+            // request isn't evidence of success; the next polls must see it on screen.
+            if (window == 0 || window == restored || Stopwatch.GetElapsedTime(since) < TimeSpan.FromSeconds(2)) return;
+            if (GetWindowThreadProcessId(window, out var owner) == 0 || owner != pid || !IsMainWindow(window)) return;
+            if (ShowWindowAsync(window, IsIconic(window) ? 9 /* SW_RESTORE */ : 5 /* SW_SHOW */)) restored = window;
+        }
+
+        internal static bool IsMainWindow(nint window)
+        {
+            const int toolOrNoActivate = 0x80 | 0x08000000;
+            return GetWindow(window, 4 /* GW_OWNER */) == 0 && WindowClass(window) == "Chrome_WidgetWin_1"
+                && (GetWindowLongW(window, -20 /* GWL_EXSTYLE */) & toolOrNoActivate) == 0
+                && GetWindowTextLengthW(window) > 0 && GetWindowRect(window, out var bounds)
+                && bounds.Right > bounds.Left && bounds.Bottom > bounds.Top;
+        }
+    }
+
     // MainWindowHandle can point at the browser even while a profile warning is open.
-    internal static DesktopWindow VisibleWindow(HashSet<int> owners)
+    internal static DesktopWindow VisibleWindow(HashSet<int> owners, StartupWindow? startup = null)
     {
         if (owners.Count == 0) return DesktopWindow.Missing;
         var result = DesktopWindow.Missing;
+        nint hidden = 0;
+        var hiddenPid = 0;
         EnumWindows((window, _) =>
         {
-            if (!IsWindowVisible(window)) return true;
+            var visible = IsWindowVisible(window);
+            if (!visible && startup is null) return true;
             GetWindowThreadProcessId(window, out var pid);
             if (!owners.Contains(pid)) return true;
             var kind = CodexDesktopRestart.ClassifyWindow(WindowClass(window));
-            if (kind == DesktopWindow.Dialog) { result = kind; return false; }
-            if (kind == DesktopWindow.Ready && GetWindow(window, 4) == 0) result = kind;
+            if (visible && kind == DesktopWindow.Dialog) { result = kind; return false; }
+            if (kind != DesktopWindow.Ready || GetWindow(window, 4) != 0) return true;
+            if (startup is null) result = kind;
+            else if (StartupWindow.IsMainWindow(window))
+            {
+                if (visible && !IsIconic(window)) result = kind;
+                else if (hidden == 0) { hidden = window; hiddenPid = pid; }
+            }
             return true;
         }, 0);
-        return result;
+        if (result != DesktopWindow.Missing || startup is null) return result;
+        startup.Observe(hidden, hiddenPid);
+        return DesktopWindow.Starting;
     }
 
     private static void Request(nint window, int pid, CancellationToken deadline)
@@ -95,6 +139,13 @@ internal static class CodexNativeQuit
     }
 
     private delegate bool EnumWindow(nint window, nint data);
+    [StructLayout(LayoutKind.Sequential)]
+    private struct WindowRect { internal int Left, Top, Right, Bottom; }
+    [DllImport("user32.dll")] private static extern bool GetWindowRect(nint window, out WindowRect bounds);
+    [DllImport("user32.dll", ExactSpelling = true)] private static extern int GetWindowLongW(nint window, int index);
+    [DllImport("user32.dll", ExactSpelling = true)] private static extern int GetWindowTextLengthW(nint window);
+    [DllImport("user32.dll")] private static extern bool IsIconic(nint window);
+    [DllImport("user32.dll")] private static extern bool ShowWindowAsync(nint window, int command);
     [DllImport("user32.dll")] private static extern bool EnumWindows(EnumWindow callback, nint data);
     [DllImport("user32.dll")] private static extern nint GetWindow(nint window, uint command);
     [DllImport("user32.dll")] private static extern bool IsWindowVisible(nint window);

@@ -7,9 +7,9 @@ using System.Xml.Linq;
 
 namespace Quota.Core;
 
-public enum CodexRestartOutcome { Unavailable, StillRunning, SwitchedWhileOffline, Restarted, SessionRequested, SessionUnavailable, Opened, OtherSessionDetected, ProfileBusy, StartupDialog }
+public enum CodexRestartOutcome { Unavailable, StillRunning, SwitchedWhileOffline, Restarted, SessionRequested, SessionUnavailable, Opened, OtherSessionDetected, ProfileBusy, StartupDialog, WindowNotShown }
 public enum CodexExitOutcome { Stopped, DesktopStillRunning, OtherSessionDetected }
-internal enum DesktopWindow { Missing, Dialog, Ready }
+internal enum DesktopWindow { Missing, Dialog, Ready, Starting }
 
 public static class CodexDesktopRestart
 {
@@ -127,7 +127,7 @@ public static class CodexDesktopRestart
                 return readyToStart;
             }
             return await RestartPreparedAsync(captureSession, () => CloseDesktopAsync(targets, sessionId, allowForce, cancellationToken, waitForUser),
-                switchAuthentication, session => LaunchAsync(session, () => ActivateApplication(applicationId),
+                switchAuthentication, session => LaunchAsync(session, () => Task.Run(() => ActivateApplication(applicationId)),
                     WaitForDesktopWindowAsync, OpenSession), cancellationToken,
                 () => !waitForUser && ReadDesktopWindow(sessionId) == DesktopWindow.Missing, ProfileAvailable);
         }
@@ -231,14 +231,14 @@ public static class CodexDesktopRestart
         return outcome;
     }
 
-    internal static async Task<CodexRestartOutcome> LaunchAsync(Uri? session, Action activate,
+    internal static async Task<CodexRestartOutcome> LaunchAsync(Uri? session, Func<Task> activate,
         Func<Task<DesktopWindow>> waitForWindow, Action<Uri> openSession)
     {
         // A cold codex: activation can start only the background host. Open the registered
         // desktop first, and don't let session or Frenzy wake links race window creation.
         for (var attempt = 0; attempt < 2; attempt++)
         {
-            try { activate(); }
+            try { await activate(); }
             catch (Exception error) when (attempt == 0 && error is Win32Exception or COMException or InvalidOperationException)
             {
                 await Task.Delay(500);
@@ -246,6 +246,7 @@ public static class CodexDesktopRestart
             }
             var window = await waitForWindow();
             if (window == DesktopWindow.Dialog) return CodexRestartOutcome.StartupDialog;
+            if (window == DesktopWindow.Starting && attempt == 1) return CodexRestartOutcome.WindowNotShown;
             if (window != DesktopWindow.Ready) continue;
             if (session is null) return CodexRestartOutcome.Restarted;
             try
@@ -268,27 +269,35 @@ public static class CodexDesktopRestart
     {
         using var current = Process.GetCurrentProcess();
         var sessionId = current.SessionId;
-        return await WaitForStableWindowAsync(() => ReadDesktopWindow(sessionId), TimeSpan.FromSeconds(1));
+        var startup = new CodexNativeQuit.StartupWindow();
+        return await WaitForStableWindowAsync(() => CodexNativeQuit.VisibleWindow(DesktopOwners(sessionId), startup),
+            TimeSpan.FromSeconds(1));
     }
 
-    internal static async Task<DesktopWindow> WaitForStableWindowAsync(Func<DesktopWindow> read, TimeSpan stableFor)
+    internal static async Task<DesktopWindow> WaitForStableWindowAsync(Func<DesktopWindow> read, TimeSpan stableFor,
+        TimeProvider? clock = null)
     {
-        var elapsed = Stopwatch.StartNew();
+        clock ??= TimeProvider.System;
+        var started = clock.GetTimestamp();
         TimeSpan? readyAt = null;
-        while (elapsed.Elapsed < TimeSpan.FromSeconds(10) + stableFor)
+        while (true)
         {
             var window = read();
+            var elapsed = clock.GetElapsedTime(started);
             // Remember a prompt even when it disappears before the main window settles.
             if (window == DesktopWindow.Dialog) return window;
             if (window == DesktopWindow.Ready)
             {
-                readyAt ??= elapsed.Elapsed;
-                if (elapsed.Elapsed - readyAt >= stableFor) return window;
+                readyAt ??= elapsed;
+                if (elapsed - readyAt >= stableFor) return window;
             }
             else readyAt = null;
-            await Task.Delay(150).ConfigureAwait(false);
+            // The Store process may spend tens of seconds initializing before it
+            // creates its first window. Don't launch another copy during a cold start.
+            if (window == DesktopWindow.Missing && elapsed >= TimeSpan.FromSeconds(10)) return DesktopWindow.Missing;
+            if (elapsed >= TimeSpan.FromSeconds(35) + stableFor) return DesktopWindow.Starting;
+            await Task.Delay(200).ConfigureAwait(false);
         }
-        return DesktopWindow.Missing;
     }
 
     public static bool HasNewDesktopWindow(DateTimeOffset since)
@@ -298,6 +307,9 @@ public static class CodexDesktopRestart
     }
 
     internal static DesktopWindow ReadDesktopWindow(int sessionId, DateTime? startedAfter = null)
+        => CodexNativeQuit.VisibleWindow(DesktopOwners(sessionId, startedAfter));
+
+    private static HashSet<int> DesktopOwners(int sessionId, DateTime? startedAfter = null)
     {
         var processes = Process.GetProcessesByName("ChatGPT");
         try
@@ -313,7 +325,7 @@ public static class CodexDesktopRestart
                 }
                 catch (Exception error) when (error is Win32Exception or InvalidOperationException) { }
             }
-            return CodexNativeQuit.VisibleWindow(owners);
+            return owners;
         }
         finally { foreach (var process in processes) process.Dispose(); }
     }

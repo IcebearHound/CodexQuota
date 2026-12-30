@@ -216,6 +216,7 @@ public partial class MainWindow
         CodexRestartOutcome.ProfileBusy => L.F("Codex 个人资料仍被占用，自动切换已暂缓。请完全退出 Codex，再从开始菜单打开。",
             "Switch deferred because the Codex profile is still in use. Quit Codex completely, then open it from Start."),
         CodexRestartOutcome.StartupDialog => CodexStartupDialogMessage,
+        CodexRestartOutcome.WindowNotShown => CodexWindowNotShownMessage,
         CodexRestartOutcome.StillRunning => L.F("自动切换已暂缓。请从菜单或托盘退出 Codex，稍后会自动重试。",
             "Switch deferred. Quit Codex from its menu or system tray. The app will retry automatically."),
         CodexRestartOutcome.OtherSessionDetected => L.F("自动切换已暂缓。请检查是否还有命令行或后台 Codex 会话在运行。",
@@ -227,6 +228,9 @@ public partial class MainWindow
 
     internal static string CodexStartupDialogMessage => L.F("请先处理 Codex 的启动弹窗。若换号时提示个人资料错误，下次可选择「等我手动退出 Codex」。正常打开也报错时，再到「设置 → 账号」检查个人资料。",
         "Resolve the Codex startup dialog. For profile errors when switching, try “Wait for me to quit Codex” next time. If normal starts also fail, see Settings → Accounts.");
+
+    internal static string CodexWindowNotShownMessage => L.F("Codex 进程已启动，但主窗口还没有显示。请从托盘或开始菜单打开 Codex，无需再次换号。",
+        "Codex is running, but its main window has not appeared. Open it from the tray or Start without switching accounts again.");
 
     private void ClearAutomaticSwitchNotice(SwitchReason? reason = null)
     {
@@ -344,10 +348,21 @@ public partial class MainWindow
                     restart.IsEnabled = later.IsEnabled = resume.IsEnabled = manual.IsEnabled = false;
                     restarting = true;
                     using var wait = manual.IsChecked == true ? CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token) : null;
+                    var phase = System.Diagnostics.Stopwatch.StartNew();
+                    var elapsed = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+                    var afterClose = false;
+                    void ShowPhase()
+                    {
+                        var title = afterClose ? L.F("正在重新打开 Codex", "Reopening Codex") : L.F("等待退出 Codex", "Waiting for Codex to quit");
+                        heading.Text = phase.Elapsed.TotalSeconds < 1 ? title
+                            : L.F("{0} · {1} 秒", "{0} · {1}s", title, (int)phase.Elapsed.TotalSeconds);
+                    }
                     if (wait is not null)
                     {
                         waiting = wait;
-                        heading.Text = L.F("等待退出 Codex", "Waiting for Codex to quit");
+                        ShowPhase();
+                        elapsed.Tick += (_, _) => ShowPhase();
+                        elapsed.Start();
                         message.Text = L.F("请保存工作，在 Codex 中按 Ctrl+Q 完全退出，或从托盘选择退出。无需手动重新打开。",
                             "Save your work and press Ctrl+Q in Codex, or quit from its tray menu. Codex will reopen automatically.");
                         later.Content = L.F("停止等待", "Stop waiting");
@@ -360,19 +375,21 @@ public partial class MainWindow
                     IReadOnlyList<FrenzyChat> work = [];
                     FrenzyDelivery? delivery = null;
                     var cutoff = default(DateTimeOffset);
-                    var afterClose = false;
                     var closeOnly = false;
                     try
                     {
                         async Task BeforeLaunch(CancellationToken token)
                         {
+                            afterClose = true;
                             if (wait is not null)
                             {
                                 waiting = null;
-                                later.IsEnabled = false;
-                                message.Text = L.F("Codex 已退出，正在准备重新打开…", "Codex has quit. Preparing to reopen it…");
+                                later.Visibility = Visibility.Collapsed;
+                                phase.Restart();
+                                ShowPhase();
+                                message.Text = L.F("Codex 已退出。主窗口可能需要几十秒才能显示，请稍候，不用手动启动。",
+                                    "Codex has quit. The main window can take a few more seconds to appear. No need to open it yourself.");
                             }
-                            afterClose = true;
                             cutoff = DateTimeOffset.UtcNow;
                             if (sidebarTransfer is { } transfer)
                             {
@@ -406,13 +423,13 @@ public partial class MainWindow
                         var outcome = demo ? CodexRestartOutcome.Restarted
                             : wait is not null ? await restartAfterUserExit(Capture, BeforeLaunch, wait.Token)
                             : await restartCodex(Capture, continueWork || sidebarTransfer is not null ? BeforeLaunch : null, true, lifetime.Token);
-                        if (outcome is CodexRestartOutcome.ProfileBusy or CodexRestartOutcome.StartupDialog)
+                        if (outcome is CodexRestartOutcome.ProfileBusy or CodexRestartOutcome.StartupDialog or CodexRestartOutcome.WindowNotShown)
                         {
                             heading.Text = L.F("新账号已保存", "New login saved");
                             message.Text = outcome == CodexRestartOutcome.ProfileBusy
                                 ? L.F("Codex 个人资料仍被占用。请完全退出 Codex，稍后从开始菜单打开。",
                                     "The Codex profile is still in use. Quit Codex completely, then reopen it from Start.")
-                                : CodexStartupDialogMessage;
+                                : outcome == CodexRestartOutcome.WindowNotShown ? CodexWindowNotShownMessage : CodexStartupDialogMessage;
                             // Retrying here could force-close the dialog or queue the same work again.
                             closeOnly = true;
                             restart.Visibility = resume.Visibility = manual.Visibility = Visibility.Collapsed;
@@ -475,8 +492,10 @@ public partial class MainWindow
                     }
                     finally
                     {
+                        elapsed.Stop();
                         restarting = false;
                         waiting = null;
+                        later.Visibility = Visibility.Visible;
                         progress.Visibility = Visibility.Collapsed;
                         if (wait is not null && dialog.IsVisible && !closeOnly)
                         {

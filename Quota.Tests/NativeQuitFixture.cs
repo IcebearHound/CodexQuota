@@ -14,7 +14,7 @@ internal static class NativeQuitFixture
             Procedure = Marshal.GetFunctionPointerForDelegate(Handler)
         };
         if (RegisterClassW(ref type) == 0 ||
-            CreateWindowExW(0, type.Name, "", 0, 0, 0, 0, 0, 0, 0, type.Instance, 0) == 0) return 1;
+            CreateWindowExW(0, type.Name, "CodexQuota startup test", 0, 0, 0, 260, 60, 0, 0, type.Instance, 0) == 0) return 1;
         Console.WriteLine("ready");
         while (GetMessageW(out var message, 0, 0, 0) > 0) DispatchMessageW(ref message);
         return 2;
