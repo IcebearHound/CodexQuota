@@ -9,8 +9,22 @@ public partial class MainWindow
     internal const string DiagnosticsPage = "诊断中心";
     private CodexDiagnosticsPanel? diagnosticsPanel;
     private void ShowCodexHealth() => ShowSettingsPage(DiagnosticsPage);
-    private CodexDiagnosticsPanel GetDiagnosticsPanel() =>
-        diagnosticsPanel ??= new(demo, ConnectionPreferences, SaveConnectionPreferences, lifetime.Token);
+    private CodexDiagnosticsPanel GetDiagnosticsPanel()
+    {
+        if (diagnosticsPanel is not null) return diagnosticsPanel;
+        diagnosticsPanel = new(demo, ConnectionPreferences, SaveConnectionPreferences, lifetime.Token,
+            new CodexHealthWorkflow(profileDiagnostics), ProfileActions);
+        diagnosticsPanel.UpdateProfile(profileStatus);
+        diagnosticsPanel.ProfileChecked += ObserveProfile;
+        return diagnosticsPanel;
+    }
+
+    private void ShowProfileDiagnostics()
+    {
+        ShowCodexHealth();
+        settingsScroll?.ScrollToTop();
+        if (!demo) CheckProfile();
+    }
 
     private CodexConnectionPreferences ConnectionPreferences() => new(settings.CodexProxyMode, settings.CodexProxyAddress, settings.CodexPath);
 

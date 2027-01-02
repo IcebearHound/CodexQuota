@@ -189,7 +189,7 @@ public partial class MainWindow
     {
         if (healthy)
         {
-            if (previous is not null && Notice.Text == previous) NoticeBorder.Visibility = Visibility.Collapsed;
+            if (previous is not null && Notice.Text == previous) FinishNotice();
             return null;
         }
         if (previous is null) { ShowNotice(message, destination: destination); return message; }

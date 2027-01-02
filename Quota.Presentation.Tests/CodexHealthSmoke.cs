@@ -36,6 +36,32 @@ internal static class CodexHealthSmoke
         var previewIndex = Array.IndexOf(args, "--preview-dir");
         var output = previewIndex >= 0 ? args[previewIndex + 1] : null;
         if (output is not null) Directory.CreateDirectory(output);
+        Check(CodexDiagnosticsPanel.IsCodexPackage("OpenAI.Codex_26.1218.20922.0_x64__2p2nqsd0c76g0")
+            && !CodexDiagnosticsPanel.IsCodexPackage("OpenAI.ChatGPT_1.0_x64__2p2nqsd0c76g0"), "ignore non-Codex hang events");
+        L.Apply("zh-CN");
+        main.ObserveProfile(CodexProfileCheck.Unresponsive);
+        var toast = Application.Current.Windows.OfType<AttentionNotificationWindow>().Single(window => window.IsVisible);
+        var notifications = main.Inbox.Entries.Count;
+        await Settle(toast);
+        Check(HasText(toast, "持续未响应") && Button(toast, "查看诊断").IsVisible, "a sustained hang should raise a diagnostic alert");
+        if (output is not null) ProductScreenshotSmoke.Capture(toast, output, "hang-alert.png", toast);
+        main.ObserveProfile(CodexProfileCheck.Unresponsive);
+        Check(main.Inbox.Entries.Count == notifications, "repeated hang samples must not spam alerts");
+        main.ObserveProfile(CodexProfileCheck.InUse);
+        Check(!toast.IsVisible, "responsiveness recovery clears the hang alert");
+        main.ObserveProfile(CodexProfileCheck.PreferencesUnreadable);
+        await Settle(toast);
+        Check(toast.IsVisible && HasText(toast, "无法读取偏好设置"), "the preference-specific alert is distinct");
+        if (output is not null) ProductScreenshotSmoke.Capture(toast, output, "profile-alert.png", toast);
+        Click(Button(toast, "查看修复选项"));
+        var repairPage = Application.Current.Windows.OfType<Window>().Single(window => window.Title == "设置");
+        await Settle(repairPage);
+        Check(main.Inbox.Entries[0].IsRead && HasText(repairPage, "无法读取偏好设置")
+            && !Button(repairPage, "备份并重建").IsEnabled, "alert opens the diagnostic without initiating repair in demo mode");
+        if (output is not null) ProductScreenshotSmoke.Capture(repairPage, output, "profile-diagnostic.png");
+        repairPage.Close();
+        main.ObserveProfile(CodexProfileCheck.InUse);
+        L.Apply("en");
         var home = Directory.CreateDirectory(Path.Combine(store.Root, "diagnostic-home")).FullName;
         var missing = Path.Combine(home, "Moved project");
         var fake = Path.Combine(home, "verified-codex.exe");
@@ -47,6 +73,7 @@ internal static class CodexHealthSmoke
         var automatic = 0;
         var writes = 0;
         var intermittent = true;
+        var profile = CodexProfileCheck.PreferencesUnreadable;
         try
         {
             Environment.SetEnvironmentVariable("CODEX_HOME", home);
@@ -64,7 +91,7 @@ internal static class CodexHealthSmoke
                     { NativeProjects = [new(missing, PathMissing)] }),
                 _ => fake, _ => null,
                 _ => new(new(false, false, true, false), true, NetworkFileState.Read, null, [new("auth.openai.com", "127.0.0.1", 3)],
-                    true, [new("HTTPS_PROXY", true, true, false, true)], NetworkFileState.Read, ["SSL_CERT_FILE"]));
+                    true, [new("HTTPS_PROXY", true, true, false, true)], NetworkFileState.Read, ["SSL_CERT_FILE"]), inspectProfile: () => profile);
             CodexDiagnosticsPanel Open() => new(false, () => settings, (expected, replacement) =>
             {
                 Check(settings == expected, "A repair must not overwrite a different settings snapshot.");
@@ -86,7 +113,9 @@ internal static class CodexHealthSmoke
             Check(!Button(window, "Save proxy").IsEnabled, "Credentials are not accepted in the proxy address.");
             Click(Button(window, "Local checks only"));
             await WaitFor(() => HasText(window, "auth.openai.com → 127.0.0.1") && HasText(window, "process differs from saved Windows settings"));
-            Check(network == 0 && !CanRepair(window), "Local-only scan sends no probes and cannot apply changes.");
+            Check(network == 0 && !CanRepair(window) && HasText(window, "Could not read preferences"),
+                "Local-only scan checks preferences without network or automatic repair.");
+            profile = CodexProfileCheck.InUse;
             input.Text = initial.Address;
             Click(Button(window, "Scan settings"));
             Click(Button(window, "Start scan"));
@@ -111,9 +140,11 @@ internal static class CodexHealthSmoke
             window.Close();
 
             L.Apply("zh-CN"); ThemeService.ApplyAppearance("light", "ocean", "solid");
+            profile = CodexProfileCheck.Unresponsive;
             var localized = Mount(Open()); await Settle(localized);
             Click(Button(localized, "开始扫描"));
             await WaitFor(() => HasText(localized, "连接未通过检查") && Button(localized, "一键修复").IsEnabled);
+            Check(HasText(localized, "持续未响应"), "full scan also shows sustained hang evidence");
             await Capture(localized, "health-issues-zh");
             localized.Close();
             await CheckIpv6();

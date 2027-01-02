@@ -114,7 +114,6 @@ public partial class MainWindow
             result += history;
             if (history.Skipped == 0)
             {
-                inlineNotice = null; NoticeBorder.Visibility = Visibility.Collapsed;
                 resetNotices.Clear(); attentionNotification?.Dismiss(); resetPopup?.Close();
             }
             if (Application.Current is App { QuotaNotifications: { } toasts } && !toasts.ClearHistory())

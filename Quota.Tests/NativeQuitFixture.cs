@@ -6,16 +6,23 @@ internal static class NativeQuitFixture
 {
     private static readonly WindowProc Handler = Receive;
 
-    internal static int Run()
+    internal static int Run(string? mode)
     {
+        if (mode == "preferences")
+        {
+            var dialog = CreateWindowExW(0x08000080, "#32770", "发生个人资料错误", 0x10000000, -2000, -2000, 240, 90, 0, 0, 0, 0);
+            if (dialog == 0 || CreateWindowExW(0, "Static", "系统无法读取您的偏好设置。某些功能可能无法使用，并且对偏好设置所做的更改不会保存。",
+                0x50000000, 0, 0, 230, 80, dialog, 0, 0, 0) == 0) return 1;
+        }
         var type = new WindowClass
         {
             Name = "Chrome_WidgetWin_1", Instance = GetModuleHandleW(null),
             Procedure = Marshal.GetFunctionPointerForDelegate(Handler)
         };
         if (RegisterClassW(ref type) == 0 ||
-            CreateWindowExW(0, type.Name, "CodexQuota startup test", 0, 0, 0, 260, 60, 0, 0, type.Instance, 0) == 0) return 1;
+            CreateWindowExW(0, type.Name, "CodexQuota startup test", mode == "hang" ? 0x10000000 : 0, -2000, -2000, 260, 60, 0, 0, type.Instance, 0) == 0) return 1;
         Console.WriteLine("ready");
+        if (mode == "hang") Console.ReadLine();
         while (GetMessageW(out var message, 0, 0, 0) > 0) DispatchMessageW(ref message);
         return 2;
     }

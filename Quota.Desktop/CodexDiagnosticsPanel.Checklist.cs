@@ -25,6 +25,10 @@ internal sealed partial class CodexDiagnosticsPanel
         AutomationProperties.SetHeadingLevel(heading, AutomationHeadingLevel.Level2);
         list.Children.Add(heading);
 
+        Add(CodexScanCheck.Profile, "shield-check", L.F("Codex 桌面与个人资料", "Codex desktop & profile"));
+        hangHistory.Visibility = Visibility.Collapsed;
+        list.Children.Add(hangHistory);
+        list.Children.Add(profileTools);
         Add(CodexScanCheck.Network, "globe", L.F("网络与代理", "Network & proxy"));
         Add(CodexScanCheck.System, "monitor", L.F("系统网络配置", "System network"));
         Add(CodexScanCheck.Runtime, "activity", L.F("Codex 程序", "Codex runtime"));
@@ -57,6 +61,34 @@ internal sealed partial class CodexDiagnosticsPanel
         }
     }
 
+    internal void RefreshProfileActions() => profileTools.Content = profileActions?.Invoke();
+
+    internal void UpdateProfile(CodexProfileCheck profile)
+    {
+        if (busy || closed || lastProfile == profile) return;
+        if (report is not null) Present(report with { Profile = profile });
+        else RenderProfile(profile);
+    }
+
+    private void RenderProfile(CodexProfileCheck profile)
+    {
+        lastProfile = profile;
+        var row = checklist[CodexScanCheck.Profile];
+        row.Issues.Children.Clear();
+        profileTools.Visibility = profile == CodexProfileCheck.Unresponsive ? Visibility.Collapsed : Visibility.Visible;
+        var issue = ProfileIssue(profile);
+        row.Issues.Visibility = issue is null ? Visibility.Collapsed : Visibility.Visible;
+        if (issue is not null) row.Issues.Children.Add(BuildIssue(issue, null));
+        SetCheck(CodexScanCheck.Profile, issue is not null ? CodexScanState.Attention :
+            profile == CodexProfileCheck.Ready ? CodexScanState.Passed : CodexScanState.Skipped);
+        if (profile == CodexProfileCheck.InUse)
+        {
+            row.Status.Text = L.F("使用中", "In use");
+            row.Status.ToolTip = L.F("正在监测窗口响应和启动弹窗。完全退出 Codex 后可检查资料文件。",
+                "Watching responsiveness and startup errors. Quit Codex to check profile files.");
+        }
+    }
+
     private void ResetChecklist()
     {
         foreach (var (key, row) in checklist)
@@ -71,6 +103,7 @@ internal sealed partial class CodexDiagnosticsPanel
     {
         var row = checklist[key];
         row.State = state;
+        row.Status.ToolTip = null;
         var (kind, ink, caption) = state switch
         {
             CodexScanState.Checking => ("loader-circle", "DataBlue", L.F("检查中", "Checking")),
@@ -93,6 +126,7 @@ internal sealed partial class CodexDiagnosticsPanel
 
     private static CodexScanCheck Group(Issue issue) => issue.Key switch
     {
+        "profile" => CodexScanCheck.Profile,
         "connection" or "proxy" => CodexScanCheck.Network,
         "executable" or "config" => CodexScanCheck.Runtime,
         "account" => CodexScanCheck.Account,

@@ -5,7 +5,7 @@ public enum NotificationTone { Neutral, Success, Warning, Error }
 public enum NotificationDestination
 {
     None, SessionIssues, Updates, Frenzy,
-    Thread, AccountQuota, ResetCards, ResetAnnouncement, Accounts, Widgets, Proxy, CodexProgram, NotificationSettings
+    Thread, AccountQuota, ResetCards, ResetAnnouncement, Accounts, Widgets, Proxy, CodexProgram, NotificationSettings, ProfileRepair
 }
 
 public sealed record NotificationEntry(

@@ -226,8 +226,8 @@ public partial class MainWindow
         _ => null
     };
 
-    internal static string CodexStartupDialogMessage => L.F("请先处理 Codex 的启动弹窗。若换号时提示个人资料错误，下次可选择「等我手动退出 Codex」。正常打开也报错时，再到「设置 → 账号」检查个人资料。",
-        "Resolve the Codex startup dialog. For profile errors when switching, try “Wait for me to quit Codex” next time. If normal starts also fail, see Settings → Accounts.");
+    internal static string CodexStartupDialogMessage => L.F("请先处理 Codex 的启动弹窗。若换号时提示个人资料错误，下次可选择「等我手动退出 Codex」。正常打开也报错时，请到「诊断中心」检查个人资料。",
+        "Resolve the Codex startup dialog. For profile errors when switching, try “Wait for me to quit Codex” next time. If normal starts also fail, check the profile in Diagnostics.");
 
     internal static string CodexWindowNotShownMessage => L.F("Codex 进程已启动，但主窗口还没有显示。请从托盘或开始菜单打开 Codex，无需再次换号。",
         "Codex is running, but its main window has not appeared. Open it from the tray or Start without switching accounts again.");
@@ -235,7 +235,7 @@ public partial class MainWindow
     private void ClearAutomaticSwitchNotice(SwitchReason? reason = null)
     {
         if (automaticSwitchNotice is not { } notice || reason is not null && notice.Reason != reason) return;
-        if (Notice.Text == notice.Detail) NoticeBorder.Visibility = Visibility.Collapsed;
+        if (Notice.Text == notice.Detail) FinishNotice();
         if (attentionNotification is { IsVisible: true, NotificationKey: "quota/auto-switch-failed" } popup) popup.Dismiss();
         automaticSwitchNotice = null;
         nextAutomaticRestart = default;
@@ -273,6 +273,7 @@ public partial class MainWindow
         var completed = false;
         var restarting = false;
         var syncedDuringRestart = false;
+        var openDiagnostics = false;
         (string Source, string Target)? sidebarTransfer = null;
         dialog.Closing += (_, eventArgs) => { if (!completed || restarting) eventArgs.Cancel = true; };
         dialog.Closed += (_, _) =>
@@ -435,6 +436,12 @@ public partial class MainWindow
                             restart.Visibility = resume.Visibility = manual.Visibility = Visibility.Collapsed;
                             later.Content = L.T("关闭");
                             later.Margin = new Thickness(0, 8, 0, 0);
+                            if (outcome is CodexRestartOutcome.ProfileBusy or CodexRestartOutcome.StartupDialog)
+                            {
+                                var diagnostics = new Button { Content = L.T(DiagnosticsPage), Margin = new Thickness(8, 8, 0, 0) };
+                                diagnostics.Click += (_, _) => { openDiagnostics = true; dialog.Close(); };
+                                actions.Children.Add(diagnostics);
+                            }
                             return;
                         }
                         if (outcome == CodexRestartOutcome.Unavailable)
@@ -527,6 +534,7 @@ public partial class MainWindow
             }
             UpdateFrenzyPresentation();
         }
+        if (!exiting && openDiagnostics) ShowProfileDiagnostics();
     }
 
     private (string Source, string Target)? SidebarTransfer(string? source, string? target)

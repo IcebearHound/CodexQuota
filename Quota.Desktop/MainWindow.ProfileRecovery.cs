@@ -12,11 +12,16 @@ public partial class MainWindow
         var section = SettingsControls.Section(body, L.F("Codex 个人资料修复", "Codex profile repair"), "shield-check",
             L.F("仅在启动时反复提示个人资料错误时使用。先按 Ctrl+Q 退出 Codex。重建后，内置浏览器中的网站可能需要重新登录。",
                 "For recurring profile errors at startup. Quit Codex with Ctrl+Q first. Websites in the built-in browser may require signing in again."));
+        section.Children.Add(ProfileActions());
+    }
+
+    private WrapPanel ProfileActions()
+    {
         var buttons = new WrapPanel { IsEnabled = !demo };
         buttons.Children.Add(SettingsControls.Action(L.F("备份并重建", "Back up and rebuild"), "refresh-cw", () => RecoverProfile(null)));
         if (!demo && CodexProfileRecovery.LastBackup is { } backup)
             buttons.Children.Add(SettingsControls.Action(L.F("还原上次备份", "Restore last backup"), "rotate-cw", () => RecoverProfile(backup)));
-        section.Children.Add(buttons);
+        return buttons;
     }
 
     private async void RecoverProfile(DateTime? backup)
@@ -37,14 +42,17 @@ public partial class MainWindow
                     "Save the current browser profile separately, restore the backup from {0:yyyy-MM-dd HH:mm:ss}, and open Codex.", time)
                 : L.F("将商店版和旧版的浏览器资料改名备份，再打开 Codex 重建资料。内置浏览器的网站可能需要重新登录。",
                     "Move the Store and legacy browser profiles to a backup, then open Codex to rebuild them. You may need to sign in to websites again.");
-            description += L.F("\n\n不会改动 .codex 中的账号认证和会话。", "\n\nSign-in and chat files in .codex stay unchanged.");
+            description += L.F("\n\n请先保存工作，按 Ctrl+Q 完全退出 Codex，再确认。不会改动 .codex 中的账号认证和会话。",
+                "\n\nSave your work and quit Codex with Ctrl+Q before confirming. Sign-in and chat files in .codex stay unchanged.");
             if (!DialogLayout.Confirm(AccountDialogOwner, title, description,
                     backup is null ? L.F("备份并重建", "Back up and rebuild") : L.F("还原", "Restore"))) return;
             ShowNotice(L.F("正在处理浏览器资料并检查 Codex 启动…", "Updating the browser profile and checking Codex startup…"),
-                includeInHistory: false, destination: NotificationDestination.Accounts);
+                includeInHistory: false, destination: NotificationDestination.ProfileRepair);
             var result = await CodexProfileRecovery.RunAsync(backup);
             if (exiting) return;
             QueueSettingsRender();
+            diagnosticsPanel?.RefreshProfileActions();
+            CheckProfile();
             var done = backup is null ? L.F("原资料已备份。", "Original profile backed up. ") : L.F("备份已还原。", "Backup restored. ");
             var message = result switch
             {
@@ -59,8 +67,8 @@ public partial class MainWindow
                 ProfileRecoveryResult.Unverified => done + L.F("未通过启动检查。请从开始菜单检查 Codex。", "Startup could not be verified. Open Codex from Start to check."),
                 _ => L.F("操作失败。请确认 Codex 已退出、资料目录可写且未使用链接。", "Check that Codex is closed and the profile folders are writable and not linked.")
             };
-            ShowNotice(message, includeInHistory: false, destination: NotificationDestination.Accounts);
-            DialogLayout.Alert(AccountDialogOwner, title, message);
+            ShowNotice(message, destination: NotificationDestination.ProfileRepair);
+            if (result != ProfileRecoveryResult.Verified) DialogLayout.Alert(AccountDialogOwner, title, message);
         }
         finally { switching = false; }
     }

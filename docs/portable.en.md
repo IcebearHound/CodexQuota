@@ -18,9 +18,14 @@ For a profile error only when switching, select **Wait for me to quit Codex** af
 
 While **Reopening Codex** is displayed, wait for the main window instead of launching again. A cold start can take tens of seconds. CodexQuota tries to restore a hidden or minimized main window and waits for it to be visible before opening the original chat.
 
-If the Store version of Codex shows a profile error even on a normal start, save your work and quit Codex with **Ctrl+Q**. In CodexQuota, select **Settings → Accounts → Codex profile repair → Back up and rebuild**. After confirmation, CodexQuota backs up the Store and legacy browser profiles and reopens Codex. You may need to sign in to websites again. The tool leaves sign-ins and chats in `.codex` alone. To undo, quit Codex and choose **Restore last backup**. The newer browser profile is kept separately. Switching accounts never runs this repair automatically.
+**Settings → Diagnostics → Codex desktop & profile** is included in both **Start scan** and **Local checks only**. CodexQuota also watches for these issues in the background:
 
-Select the dashboard bell to open **Notification Center**. On the compact widget and taskbar, a blue ring around the status light indicates unread notifications. Amber indicates unread warnings or errors. Hover for the count. Select the light to open Notification Center unless there are session issues, which take priority. In that case, use the context menu for notifications.
+- **Unresponsive window**: select **View diagnostics**. Wait for the window to respond instead of launching another copy. Diagnostics lists the most recent Windows hang event for Codex in the past 24 hours separately.
+- **Unreadable preferences**: select **Review repair options**. After a forced exit, quit normally and wait before reopening. Once Codex exits, CodexQuota checks the format of existing preference files and database headers. A temporary lock alone does not indicate corruption.
+
+If the Store version of Codex shows a profile error even on a normal start, save your work and quit Codex with **Ctrl+Q**. In CodexQuota, select **Back up and rebuild** in **Diagnostics** or **Settings → Accounts → Codex profile repair**. After confirmation, CodexQuota backs up the Store and legacy browser profiles and reopens Codex. You may need to sign in to websites again. The tool leaves sign-ins and chats in `.codex` alone. To undo, quit Codex and choose **Restore last backup**. The newer browser profile is kept separately. Switching accounts never runs this repair automatically.
+
+Dashboard banners close after five seconds. Results are saved as read in Notification Center. Select the dashboard bell to open **Notification Center**. On the compact widget and taskbar, a blue ring around the status light indicates unread notifications. Amber indicates unread warnings or errors. Hover for the count. Select the light to open Notification Center unless there are session issues, which take priority. In that case, use the context menu for notifications.
 
 When a global reset is announced, account cards show both countdowns on one line. “≈” marks the global estimate. The taskbar strip and simplified widget count down to the earlier reset and identify it when it is global.
 

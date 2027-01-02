@@ -98,11 +98,26 @@ internal static class AccountFailoverRegression
         {
             var profile = Directory.CreateDirectory(Path.Combine(root, "desktop-profile")).FullName;
             var history = Path.Combine(Directory.CreateDirectory(Path.Combine(profile, "Default")).FullName, "History");
+            var legacy = Path.Combine(profile, "other");
+            CodexProfileCheck Inspect() => CodexDesktopProfile.InspectClosed(profile, legacy);
+            Check(Inspect() == CodexProfileCheck.Unknown, "first launch must not prompt repair");
+            var prefs = Path.Combine(profile, "Default", "Preferences");
+            File.WriteAllText(prefs, "{");
+            Check(Inspect() == CodexProfileCheck.Unknown, "a file being written is inconclusive");
+            File.SetLastWriteTimeUtc(prefs, DateTime.UtcNow.AddMinutes(-1));
+            Check(Inspect() == CodexProfileCheck.InvalidPreferences, "invalid preferences are distinct from read errors");
+            using (File.Open(prefs, FileMode.Open, FileAccess.Read, FileShare.None))
+                Check(Inspect() == CodexProfileCheck.Unknown, "a sharing conflict is not corruption");
+            File.WriteAllText(prefs, "{}");
+            File.SetLastWriteTimeUtc(prefs, DateTime.UtcNow.AddMinutes(-1));
+            Check(Inspect() == CodexProfileCheck.Ready, "a valid, stable preferences object should pass");
             Check(await CodexDesktopProfile.WaitForReleaseAsync(profile, TimeSpan.Zero) && !File.Exists(history),
                 "a missing database does not block first launch or get created by the probe");
             using (var db = new SessionDatabaseFixture(history))
                 db.Execute("DROP TABLE threads; PRAGMA journal_mode=DELETE; VACUUM");
             Check(!CodexDesktopProfile.HasHistorySchema(profile), "an empty SQLite page is not a rebuilt history database");
+            File.SetLastWriteTimeUtc(history, DateTime.UtcNow.AddMinutes(-1));
+            Check(Inspect() == CodexProfileCheck.InvalidDatabase, "an existing empty database should be diagnosed");
             using (var db = new SessionDatabaseFixture(history)) db.Execute("CREATE TABLE urls (id INTEGER)");
             Check(CodexDesktopProfile.HasHistorySchema(profile), "read the initialized schema header without querying browser data");
             var original = File.ReadAllBytes(history);
@@ -171,6 +186,41 @@ internal static class AccountFailoverRegression
         {
             Process Fixture(string args = "--fake normal") => Process.Start(new ProcessStartInfo(Environment.ProcessPath!, args)
                 { UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true })!;
+            using (var stalled = Fixture("--native-quit-window hang"))
+            using (var warning = Fixture("--native-quit-window preferences"))
+            {
+                try
+                {
+                    foreach (var fixture in new[] { stalled, warning })
+                        Check(await fixture.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(10)) == "ready",
+                            "diagnostics fixtures created");
+                    var clock = new LaunchClock();
+                    var observer = new CodexProfileDiagnostics(clock);
+                    CodexProfileCheck Probe(Process app, long second)
+                    {
+                        clock.Seconds = second;
+                        var owners = new HashSet<int> { app.Id };
+                        var sample = CodexNativeQuit.InspectWindows(owners);
+                        return observer.Observe(owners, sample.Owner, sample.State);
+                    }
+                    Check(Probe(stalled, 0) == CodexProfileCheck.InUse && Probe(stalled, 2) == CodexProfileCheck.InUse
+                        && Probe(stalled, 6) == CodexProfileCheck.Unresponsive, "only sustained timeouts on a visible main window indicate a hang");
+                    stalled.StandardInput.Close();
+                    await Task.Delay(150);
+                    Check(Probe(stalled, 8) == CodexProfileCheck.InUse, "the same window can recover without a restart");
+                    Check(Probe(warning, 9) == CodexProfileCheck.PreferencesUnreadable
+                        && observer.Observe([warning.Id], 0, CodexProfileCheck.InUse) == CodexProfileCheck.PreferencesUnreadable
+                        && observer.Observe([], 0, CodexProfileCheck.Unknown) == CodexProfileCheck.PreferencesUnreadable
+                        && Probe(stalled, 10) == CodexProfileCheck.InUse, "preference warning is scoped to this launch and survives dismissal");
+                    Check(!CodexNativeQuit.IsProfileErrorTitle("Open") && !CodexNativeQuit.IsPreferencesError("打开您的个人资料时出了点问题。")
+                        && CodexNativeQuit.IsPreferencesError("Your preferences can not be read."), "do not conflate other dialogs with unreadable preferences");
+                }
+                finally
+                {
+                    if (!stalled.HasExited) stalled.Kill();
+                    if (!warning.HasExited) warning.Kill();
+                }
+            }
             using var hidden = Fixture("--native-quit-window");
             using var unrelated = Fixture("--native-quit-window");
             using var reopening = Fixture("--native-quit-window");

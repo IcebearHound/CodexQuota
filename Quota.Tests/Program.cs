@@ -8,7 +8,7 @@ if (args.FirstOrDefault() == "--update-feed")
     Console.WriteLine(JsonSerializer.Serialize(new { Version = release?.Version.ToString(), release?.AssetName, release?.Size })); return;
 }
 
-if (args is ["--native-quit-window"]) { Environment.ExitCode = NativeQuitFixture.Run(); return; }
+if (args is ["--native-quit-window", ..]) { Environment.ExitCode = NativeQuitFixture.Run(args.ElementAtOrDefault(1)); return; }
 if (args.FirstOrDefault() == "--fake") { await Fake(args.ElementAtOrDefault(1) ?? "normal"); return; }
 if (args.FirstOrDefault() is "--cc-scan" or "--cc-import")
 {

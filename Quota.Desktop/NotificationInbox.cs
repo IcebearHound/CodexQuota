@@ -11,6 +11,7 @@ public enum NotificationBadge { None, Unread, Important }
 public sealed class NotificationInbox : Observable
 {
     internal const int Capacity = 200;
+    internal event Action? Cleared;
     private AccountStore? store;
     public IReadOnlyList<NotificationEntry> Entries { get; private set; } = [];
     internal NotificationEntry? PendingInput { get; private set; }
@@ -56,6 +57,11 @@ public sealed class NotificationInbox : Observable
         return entry;
     }
 
+    // Banners arrive after their display interval. Keep newer alerts ahead of them
+    // and save the read state in one write, without flashing the unread badge.
+    internal void ArchiveInline(NotificationEntry entry)
+        => Replace(Entries.Prepend(entry).OrderByDescending(item => item.OccurredAt).Take(Capacity).ToArray());
+
     internal void MarkRead(Guid id)
     {
         if (!Entries.Any(entry => entry.Id == id && !entry.IsRead)) return;
@@ -71,7 +77,7 @@ public sealed class NotificationInbox : Observable
     {
         var result = store?.ClearNotificationHistory() ?? default;
         Saved = result.Skipped == 0;
-        if (Saved) Replace([], save: false);
+        if (Saved) { Cleared?.Invoke(); Replace([], save: false); }
         else Raise("");
         return result;
     }

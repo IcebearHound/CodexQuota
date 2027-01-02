@@ -9,6 +9,7 @@ public sealed record CodexScanReport(CodexConnectionPreferences Preferences, str
     CodexNetworkAudit? Audit, CodexLocalCheck? Local, CodexServerCheck? Server, bool Offline)
 {
     public IReadOnlyList<CodexIpv6ProxyIssue> Ipv6Issues { get; init; } = [];
+    public CodexProfileCheck Profile { get; init; }
 }
 
 [Flags]
@@ -17,7 +18,7 @@ public enum CodexRepairOptions { None = 0, Retry = 1, Proxy = 2, Executable = 4 
 public sealed record CodexRepairReview(CodexScanReport Report, CodexConnectionPreferences Recommended, bool CheckedAgain,
     CodexRepairOptions Unverified);
 
-public enum CodexScanCheck { System, Network, Runtime, Account, Workspaces }
+public enum CodexScanCheck { System, Network, Runtime, Account, Workspaces, Profile }
 public enum CodexScanState { Waiting, Checking, Passed, Attention, Skipped }
 public sealed record CodexScanUpdate(CodexScanCheck Check, CodexScanState State);
 
@@ -29,19 +30,24 @@ public sealed class CodexHealthWorkflow
     private readonly Func<string?, CodexNetworkAudit> inspect;
     private readonly Func<CodexProxy, CodexNetworkCheck[], CancellationToken, Task<CodexIpv6ProxyIssue[]>> inspectIpv6;
     private readonly Func<Ipv6RefreshAdapter, Task<Ipv6RefreshResult>> refreshIpv6;
+    private readonly Func<CodexProfileCheck> inspectProfile;
 
-    public CodexHealthWorkflow() : this(CodexHealth.CheckNetworkAsync, CodexHealth.CheckServerAsync, CliLocator.Find,
-        CliLocator.FindAlternative, CodexNetworkAudit.Read, CodexIpv6Proxy.InspectAsync, CodexIpv6Proxy.RefreshAsync) { }
+    public CodexHealthWorkflow() : this(new CodexProfileDiagnostics()) { }
+
+    public CodexHealthWorkflow(CodexProfileDiagnostics profile) : this(CodexHealth.CheckNetworkAsync, CodexHealth.CheckServerAsync,
+        CliLocator.Find, CliLocator.FindAlternative, CodexNetworkAudit.Read, CodexIpv6Proxy.InspectAsync,
+        CodexIpv6Proxy.RefreshAsync, profile.Read) { }
 
     internal CodexHealthWorkflow(Func<CodexProxy, CancellationToken, Task<CodexNetworkCheck[]>> checkNetwork,
         Func<string, string, string?, CodexProxy, CancellationToken, Task<CodexServerCheck>> checkServer,
         Func<string?, string?> findCli, Func<string?, string?> findAlternate, Func<string?, CodexNetworkAudit> inspect,
         Func<CodexProxy, CodexNetworkCheck[], CancellationToken, Task<CodexIpv6ProxyIssue[]>>? inspectIpv6 = null,
-        Func<Ipv6RefreshAdapter, Task<Ipv6RefreshResult>>? refreshIpv6 = null)
+        Func<Ipv6RefreshAdapter, Task<Ipv6RefreshResult>>? refreshIpv6 = null, Func<CodexProfileCheck>? inspectProfile = null)
     {
         this.checkNetwork = checkNetwork; this.checkServer = checkServer; this.findCli = findCli; this.findAlternate = findAlternate; this.inspect = inspect;
         this.inspectIpv6 = inspectIpv6 ?? ((_, _, _) => Task.FromResult(Array.Empty<CodexIpv6ProxyIssue>()));
         this.refreshIpv6 = refreshIpv6 ?? (_ => Task.FromResult(new Ipv6RefreshResult(Ipv6RefreshOutcome.Unavailable)));
+        this.inspectProfile = inspectProfile ?? (() => CodexProfileCheck.Unknown);
     }
 
     public async Task<CodexScanReport> ScanAsync(CodexConnectionPreferences preferences, string home, string? folder,
@@ -61,7 +67,11 @@ public sealed class CodexHealthWorkflow
             return result;
         }
         var audit = Audit();
-        if (offline) return new(preferences, home, [], await audit.ConfigureAwait(false), null, null, true);
+        Begin(CodexScanCheck.Profile);
+        var profile = await Task.Run(inspectProfile, token).ConfigureAwait(false);
+        if (profile is CodexProfileCheck.Unknown or CodexProfileCheck.InUse) Update(CodexScanCheck.Profile, CodexScanState.Skipped);
+        else Finish(CodexScanCheck.Profile, profile == CodexProfileCheck.Ready);
+        if (offline) return new(preferences, home, [], await audit.ConfigureAwait(false), null, null, true) { Profile = profile };
 
         var route = preferences.Proxy;
         Begin(CodexScanCheck.Network);
@@ -94,7 +104,7 @@ public sealed class CodexHealthWorkflow
         await Task.WhenAll(network, audit, local, server).ConfigureAwait(false);
         var (endpoints, ipv6) = await network.ConfigureAwait(false);
         return new(preferences, home, endpoints, await audit.ConfigureAwait(false),
-            await local.ConfigureAwait(false), await server.ConfigureAwait(false), false) { Ipv6Issues = ipv6 };
+            await local.ConfigureAwait(false), await server.ConfigureAwait(false), false) { Ipv6Issues = ipv6, Profile = profile };
     }
 
     public async Task<Ipv6RefreshResult> RefreshIpv6Async(CodexScanReport report, CodexIpv6ProxyIssue issue, CancellationToken token)

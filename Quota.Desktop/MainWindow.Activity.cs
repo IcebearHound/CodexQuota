@@ -34,7 +34,12 @@ public partial class MainWindow
             activityStarted = true;
             RuntimeLamp.Status = CodexStatus;
             CodexStatus.OpenInterruptedTaskRequested += OpenInterruptedTask;
-            activityTimer.Tick += async (_, _) => await ReadActivityAsync();
+            activityTimer.Tick += async (_, _) =>
+            {
+                CheckProfile();
+                TryShowProfileWarning();
+                await ReadActivityAsync();
+            };
             Closed += (_, _) => activityTimer.Stop();
             if (demo)
             {
@@ -44,7 +49,7 @@ public partial class MainWindow
                 activity = new(kind, kind == CodexActivityKind.Working ? 1 : 0, kind == CodexActivityKind.NeedsInput ? 1 : 0, 1, "demo-input")
                 { OutputTokensPerSecond = kind == CodexActivityKind.Working ? 12.5 : 0 };
             }
-            else { activityTimer.Start(); _ = ReadActivityAsync(); }
+            else { StartProfileMonitor(); activityTimer.Start(); _ = ReadActivityAsync(); }
         }
         UpdateCodexStatus();
         ObserveFrenzyActivity(activity);

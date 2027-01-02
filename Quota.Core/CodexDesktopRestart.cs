@@ -309,7 +309,7 @@ public static class CodexDesktopRestart
     internal static DesktopWindow ReadDesktopWindow(int sessionId, DateTime? startedAfter = null)
         => CodexNativeQuit.VisibleWindow(DesktopOwners(sessionId, startedAfter));
 
-    private static HashSet<int> DesktopOwners(int sessionId, DateTime? startedAfter = null)
+    internal static HashSet<int> DesktopOwners(int sessionId, DateTime? startedAfter = null)
     {
         var processes = Process.GetProcessesByName("ChatGPT");
         try

@@ -33,6 +33,10 @@ internal sealed partial class CodexDiagnosticsPanel : UserControl, IDisposable
     private readonly Label addressLabel;
     private readonly Panel choices;
     private readonly bool demo;
+    private readonly Func<WrapPanel>? profileActions;
+    private readonly ContentControl profileTools = new() { Margin = new Thickness(46, 2, 0, 0) };
+    private CodexProfileCheck? lastProfile;
+    internal event Action<CodexProfileCheck>? ProfileChecked;
     private CodexScanReport? report;
     private (CodexConnectionPreferences Before, CodexConnectionPreferences After)? undoRecord;
     private string mode;
@@ -41,16 +45,19 @@ internal sealed partial class CodexDiagnosticsPanel : UserControl, IDisposable
 
     internal CodexDiagnosticsPanel(bool demo, Func<CodexConnectionPreferences> readPreferences,
         Func<CodexConnectionPreferences, CodexConnectionPreferences, string?> savePreferences, CancellationToken token,
-        CodexHealthWorkflow? workflow = null)
+        CodexHealthWorkflow? workflow = null, Func<WrapPanel>? profileActions = null)
     {
         this.demo = demo; this.readPreferences = readPreferences; this.savePreferences = savePreferences;
         this.workflow = workflow ?? new();
+        this.profileActions = profileActions;
+        RefreshProfileActions();
         var saved = readPreferences();
         mode = saved.Mode;
         lifetime = CancellationTokenSource.CreateLinkedTokenSource(token);
         var body = new StackPanel { Margin = new Thickness(0, 2, 10, 16), MaxWidth = 740 };
         body.Children.Add(BuildHero(out scan, out offline, out repair, out undo));
         body.Children.Add(BuildChecklist());
+        if (!demo && profileActions is not null) Loaded += (_, _) => RefreshHangHistory();
         advanced = BuildOptions(saved, out choices, out addressLabel, out address, out save, out browse, out clear);
         body.Children.Add(advanced);
         body.Children.Add(results);
@@ -157,7 +164,7 @@ internal sealed partial class CodexDiagnosticsPanel : UserControl, IDisposable
         scan.Style = (Style)FindResource(repair.Visibility == Visibility.Visible ? "DiagnosticsSecondary" : "GuidePrimaryButton");
         AutomationProperties.SetName(scan, report is null ? L.F("开始扫描", "Start scan") : L.F("重新扫描", "Scan again"));
         scan.Content = SettingsControls.Label(AutomationProperties.GetName(scan), "activity", 14);
-        results.IsEnabled = !busy;
+        results.IsEnabled = profileTools.IsEnabled = !busy;
         foreach (var row in checklist.Values) row.Issues.IsEnabled = !busy;
         var hint = !valid ? L.F("代理地址应为 HTTP、HTTPS 或 SOCKS5，例如 http://127.0.0.1:7890。不填写账号密码。",
             "Enter an HTTP, HTTPS, or SOCKS5 address, e.g. http://127.0.0.1:7890. Leave out credentials.")
@@ -180,6 +187,7 @@ internal sealed partial class CodexDiagnosticsPanel : UserControl, IDisposable
     {
         report = null;
         ResetChecklist();
+        if (lastProfile is { } profile) RenderProfile(profile);
         results.Children.Clear();
         progress.Visibility = Visibility.Collapsed;
         FooterNote(demo ? L.F("演示模式", "Demo mode") : L.F("尚未扫描", "Ready to scan"));
@@ -249,12 +257,13 @@ internal sealed partial class CodexDiagnosticsPanel : UserControl, IDisposable
     }
 
     private Task ScanAsync(bool offlineOnly) => WorkAsync(
-        offlineOnly ? L.F("正在读取本机网络设置…", "Reading local network settings…") : L.F("正在扫描…", "Scanning…"),
+        offlineOnly ? L.F("正在检查本机…", "Checking this device…") : L.F("正在扫描…", "Scanning…"),
         async token =>
         {
+            if (profileActions is not null) RefreshHangHistory();
             var asked = DraftEdited ? Draft : readPreferences();
             var selected = folder;
-            progress.Maximum = offlineOnly ? 1 : checklist.Count;
+            progress.Maximum = offlineOnly ? 2 : checklist.Count;
             progress.Value = 0;
             progress.Visibility = Visibility.Visible;
             advanced.Visibility = Visibility.Collapsed;
@@ -263,10 +272,10 @@ internal sealed partial class CodexDiagnosticsPanel : UserControl, IDisposable
             {
                 if (closed || !busy || report is not null) return;
                 SetCheck(update.Check, update.State);
-                progress.Value = checklist.Values.Count(row => row.State is CodexScanState.Passed or CodexScanState.Attention
-                    || !offlineOnly && row.State == CodexScanState.Skipped);
+                progress.Value = checklist.Count(pair => (!offlineOnly || pair.Key is CodexScanCheck.System or CodexScanCheck.Profile)
+                    && pair.Value.State is CodexScanState.Passed or CodexScanState.Attention or CodexScanState.Skipped);
             });
-            if (offlineOnly) foreach (var check in checklist.Keys.Where(check => check != CodexScanCheck.System)) SetCheck(check, CodexScanState.Skipped);
+            if (offlineOnly) foreach (var check in checklist.Keys.Where(check => check is not (CodexScanCheck.System or CodexScanCheck.Profile))) SetCheck(check, CodexScanState.Skipped);
             var next = await workflow.ScanAsync(asked, ReadHome(), selected, offlineOnly, updates, token);
             if (!closed) Present(next, animate: true);
         });

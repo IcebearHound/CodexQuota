@@ -130,6 +130,8 @@ public partial class MainWindow : Window
                 await RefreshQuotasAsync(unsyncedOnly: false);
         };
         timer.Start();
+        inlineTimer.Tick += (_, _) => FinishNotice();
+        Inbox.Cleared += () => FinishNotice(archive: false);
         Closing += OnClosing;
         Closed += MainClosed;
     }
@@ -150,6 +152,8 @@ public partial class MainWindow : Window
         closedHandled = true;
         var recover = nativeWindowLost && !exiting;
         exiting = true;
+        FinishNotice();
+        StopProfileMonitor();
         SaveStatistics(closing: true);
         Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= DisplaySettingsChanged;
         Microsoft.Win32.SystemEvents.UserPreferenceChanged -= SystemThemeChanged;
@@ -187,28 +191,38 @@ public partial class MainWindow : Window
     }
     private void ResizeFocusCard(object sender, SizeChangedEventArgs args)
         => FocusAccount.Height = Math.Min(NormalPanel.ActualHeight, Math.Max(216, OtherAccountList.ActualHeight));
+    private readonly DispatcherTimer inlineTimer = new() { Interval = TimeSpan.FromSeconds(5) };
     private NotificationEntry? inlineNotice;
     private void ShowNotice(string message, bool cli = false, bool includeInHistory = true, NotificationDestination destination = NotificationDestination.None)
     {
         var text = L.T(message);
         if (cli) destination = NotificationDestination.CodexProgram;
-        if (NoticeBorder.Visibility != Visibility.Visible || Notice.Text != text || inlineNotice?.Destination != destination)
-        {
-            var title = L.F("应用提示", "App notice");
-            inlineNotice = !exiting && includeInHistory
-                ? Inbox.Record(title, text, NotificationCategory.Application, destination: destination)
-                : new NotificationEntry(Guid.Empty, DateTimeOffset.UtcNow, title, text, NotificationCategory.Application, NotificationTone.Neutral, destination);
-        }
+        if (exiting || inlineNotice?.Destination == destination && Notice.Text == text) return;
+        FinishNotice();
+        inlineNotice = new NotificationEntry(includeInHistory ? Guid.NewGuid() : Guid.Empty, DateTimeOffset.UtcNow,
+            L.F("应用提示", "App notice"), text, NotificationCategory.Application, NotificationTone.Neutral, destination, IsRead: true);
         noticeIsCli = cli; Notice.Text = text; NoticeBorder.Visibility = Visibility.Visible;
+        inlineTimer.Start();
+    }
+    private NotificationEntry? FinishNotice(bool archive = true)
+    {
+        inlineTimer.Stop();
+        NoticeBorder.Visibility = Visibility.Collapsed;
+        noticeIsCli = false;
+        if (inlineNotice is not { } pending) return null;
+        inlineNotice = null;
+        var entry = pending with { Detail = Notice.Text };
+        if (archive && entry.Id != Guid.Empty) Inbox.ArchiveInline(entry);
+        return entry;
     }
     private void OpenInlineNotice(object sender, RoutedEventArgs e)
-    { if (inlineNotice is { } entry) OpenNotification(entry with { Detail = Notice.Text }); }
-    private void DismissNotice(object sender, RoutedEventArgs e) => NoticeBorder.Visibility = Visibility.Collapsed;
+    { if (FinishNotice() is { } entry) OpenNotification(entry); }
+    private void DismissNotice(object sender, RoutedEventArgs e) => FinishNotice();
     private string? GetCli() => ReportCli(CliLocator.Find(settings.CodexPath));
     private string? ReportCli(string? path)
     {
         if (path is null) ShowNotice(L.T("未找到 Codex。请打开设置，选择已安装的 codex.exe。"), true);
-        else if (noticeIsCli) { NoticeBorder.Visibility = Visibility.Collapsed; noticeIsCli = false; }
+        else if (noticeIsCli) FinishNotice();
         return path;
     }
     private Task RefreshAllAsync() => Task.WhenAll(RefreshApiAccountsAsync(), RefreshQuotasAsync(unsyncedOnly: false));

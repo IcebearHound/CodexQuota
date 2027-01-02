@@ -20,8 +20,10 @@ internal sealed partial class CodexDiagnosticsPanel
         report = scan;
         results.Children.Clear();
         var issues = Issues(scan);
+        RenderProfile(scan.Profile);
         foreach (var (check, row) in checklist)
         {
+            if (check == CodexScanCheck.Profile) continue;
             var matching = issues.Where(item => Group(item) == check).OrderByDescending(item => item.Automatic).ToArray();
             row.Issues.Children.Clear();
             foreach (var item in matching) row.Issues.Children.Add(BuildIssue(item, scan));
@@ -42,6 +44,7 @@ internal sealed partial class CodexDiagnosticsPanel
         FooterNote(issues.Count == 0 ? L.F("未发现问题", "No issues found")
             : L.F("发现 {0} 项问题", "Issues found: {0}", issues.Count), issues.Count == 0 ? "DataTeal" : "Warning");
         RevealResults(animate);
+        ProfileChecked?.Invoke(scan.Profile);
     }
 
     private static bool WasSkipped(CodexScanReport scan, CodexScanCheck check) => check switch
@@ -61,9 +64,30 @@ internal sealed partial class CodexDiagnosticsPanel
     private static IReadOnlyList<CodexFolderCheck> ListedFolders(CodexScanReport scan)
         => scan.Server?.NativeProjects is { Count: > 0 } paths ? paths : scan.Local?.Projects ?? [];
 
+    private static Issue? ProfileIssue(CodexProfileCheck profile) => profile switch
+    {
+        CodexProfileCheck.Unresponsive => new("profile", L.F("Codex 窗口持续未响应", "Codex is not responding"),
+            L.F("多次检测到主窗口未响应。先等它恢复，不要重复启动。恢复后保存工作，按 Ctrl+Q 正常退出。卡顿本身不代表资料损坏。",
+                "The window failed repeated checks. Wait for it to respond, save your work, then quit with Ctrl+Q. A freeze alone does not indicate profile damage."), "activity"),
+        CodexProfileCheck.PreferencesUnreadable => new("profile", L.F("无法读取偏好设置", "Could not read preferences"),
+            L.F("部分更改可能不会保存。若刚强制结束过 Codex，请先正常退出，稍后重新打开。仍报错时再考虑备份并重建。",
+                "Changes may not be saved. After a forced exit, quit normally and reopen after a pause. Only consider rebuilding if the error persists."), "shield-check"),
+        CodexProfileCheck.InvalidPreferences => new("profile", L.F("偏好设置格式异常", "Invalid preferences format"),
+            L.F("偏好设置文件不完整或格式不正确。可先备份再重建，内置浏览器的网站可能需要重新登录。",
+                "The preferences file is incomplete or invalid. Back up before rebuilding. Websites may require sign-in again."), "shield-check"),
+        CodexProfileCheck.StartupError => new("profile", L.F("启动时出现个人资料错误", "Profile error at startup"),
+            L.F("若反复出现，请保存工作，按 Ctrl+Q 完全退出 Codex，再备份并重建浏览器资料。",
+                "If this recurs, save your work, quit Codex with Ctrl+Q, then back up and rebuild the browser profile."), "shield-check"),
+        CodexProfileCheck.InvalidDatabase => new("profile", L.F("浏览器资料库结构异常", "Incomplete browser database"),
+            L.F("浏览历史或网站数据的文件头异常。若启动也报错，可备份并重建浏览器资料。",
+                "The history or web database header looks incomplete. If startup also fails, back up and rebuild the browser profile."), "shield-check"),
+        _ => null
+    };
+
     private static IReadOnlyList<Issue> Issues(CodexScanReport scan)
     {
         var issues = new List<Issue>();
+        if (ProfileIssue(scan.Profile) is { } profile) issues.Add(profile);
         var options = CodexHealthWorkflow.Options(scan);
         var route = scan.Preferences.Proxy;
         foreach (var ipv6 in scan.Ipv6Issues)
@@ -155,7 +179,7 @@ internal sealed partial class CodexDiagnosticsPanel
         return issues;
     }
 
-    private Border BuildIssue(Issue issue, CodexScanReport scan)
+    private Border BuildIssue(Issue issue, CodexScanReport? scan)
     {
         var row = new Grid();
         row.ColumnDefinitions.Add(new() { Width = GridLength.Auto }); row.ColumnDefinitions.Add(new());
@@ -165,19 +189,19 @@ internal sealed partial class CodexDiagnosticsPanel
         var title = Copy(issue.Title, 14, bold: true); title.Margin = new Thickness(0, 0, 9, 4);
         titles.Children.Add(title);
         var pill = new Border { Child = Copy(issue.Automatic ? L.F("可尝试修复", "Repair available")
-                : issue.Ipv6?.Adapter is not null ? L.F("需确认", "Confirm first")
+                : (issue.Key == "profile" && lastProfile != CodexProfileCheck.Unresponsive) || issue.Ipv6?.Adapter is not null ? L.F("需确认", "Confirm first")
                 : issue.MissingFolder is not null ? L.F("选择新位置", "Choose location") : L.F("需查看", "Review"),
                 12, color: issue.Automatic ? "DataBlue" : "Warning", bold: true), Padding = new Thickness(7, 3, 7, 3),
             CornerRadius = new CornerRadius(8), Margin = new Thickness(0, 0, 0, 4) };
         pill.SetResourceReference(Border.BackgroundProperty, "SelectedFill"); titles.Children.Add(pill);
         texts.Children.Add(titles); texts.Children.Add(Copy(issue.Reason, 14, true));
         if (issue.Evidence is { Length: > 0 } detail) row.ToolTip = detail;
-        if (issue.MissingFolder is { } missing)
+        if (scan is not null && issue.MissingFolder is { } missing)
         {
             var button = ActionButton(L.F("重新关联目录", "Relink folder"), "folder-search", async () => await RelinkAsync(scan, missing));
             button.Margin = new Thickness(0, 8, 0, 0); texts.Children.Add(button);
         }
-        if (issue.Ipv6 is { Adapter: not null } ipv6)
+        if (scan is not null && issue.Ipv6 is { Adapter: not null } ipv6)
         {
             var button = ActionButton(L.F("刷新 IPv6 地址", "Refresh IPv6 address"), "refresh-cw", async () => await RefreshIpv6Async(scan, ipv6));
             button.Margin = new Thickness(0, 8, 0, 0); texts.Children.Add(button);

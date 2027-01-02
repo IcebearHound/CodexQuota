@@ -69,9 +69,14 @@ internal static class NotificationCenterSmoke
             CodexStatusViewModel.ErrorColor, null, true, false, null, null, NotificationDestination.Frenzy, null);
         Call("ShowNotice", "本地项目分组已经同步。", false, true, NotificationDestination.None);
         notification.Dismiss(); notification.Dismiss();
+        var banner = (Border)main.FindName("NoticeBorder");
+        Check(banner.Visibility == Visibility.Visible && main.Inbox.Entries.Count == 5 && main.Inbox.UnreadCount == 4,
+            "inline notices stay out of history and the badge while displayed");
+        await Task.Delay(5300);
         await Settle();
-        Check(main.Inbox.Entries.Count == 6 && main.Inbox.UnreadCount == 5 && Find<ItemsControl>("HistoryList").Items.Count == 6
-            && main.Inbox.Entries[0].Category == NotificationCategory.Application
+        Check(banner.Visibility == Visibility.Collapsed && main.Inbox.Entries.Count == 6 && main.Inbox.UnreadCount == 4
+            && Find<ItemsControl>("HistoryList").Items.Count == 6
+            && main.Inbox.Entries[0] is { Category: NotificationCategory.Application, IsRead: true }
             && main.Inbox.Entries.Any(entry => entry.Title == "API 赠送额度即将到期" && entry.Category == NotificationCategory.Quota)
             && main.Inbox.Entries.Any(entry => entry.Destination == NotificationDestination.SessionIssues),
             "System quota alerts, queued, suppressed, inline and promotion notifications reach history once");
@@ -263,6 +268,20 @@ internal static class NotificationCenterSmoke
             "An inline update notice takes the user to the update section and marks its history entry read");
         ((Window)Field("settingsWindow").GetValue(main)!).Close();
 
+        var count = main.Inbox.Entries.Count;
+        Call("ShowNotice", "正在备份", false, false, NotificationDestination.ProfileRepair);
+        Call("ShowNotice", "原资料已备份。Codex 主窗口已打开，启动检查通过。", false, true, NotificationDestination.ProfileRepair);
+        Call("ShowNotice", "新信息", false, true, NotificationDestination.None);
+        Check(main.Inbox.Entries.Count == count + 1 && main.Inbox.Entries[0] is { IsRead: true, Destination: NotificationDestination.ProfileRepair }
+            && main.Inbox.Entries[0].Detail.StartsWith("原资料已备份"), "replacement archives only the repair result as read");
+        Call("DismissNotice", main, new RoutedEventArgs());
+        Call("DismissNotice", main, new RoutedEventArgs());
+        Check(main.Inbox.Entries.Count == count + 2 && main.Inbox.Entries[0] is { IsRead: true, Detail: "新信息" },
+            "manual dismissal archives once");
+        Call("ShowNotice", "清空前的提示", false, true, NotificationDestination.None);
+        main.Inbox.Clear();
+        Check(inline.Visibility == Visibility.Collapsed && !((DispatcherTimer)Field("inlineTimer").GetValue(main)!).IsEnabled,
+            "clearing history cancels pending inline archival");
         var bounded = new NotificationInbox();
         for (var i = 0; i <= NotificationInbox.Capacity; i++) bounded.Record(i.ToString(), "", NotificationCategory.Application);
         Check(bounded.Entries.Count == NotificationInbox.Capacity && bounded.Entries[^1].Title == "1", "History retains the newest entries");

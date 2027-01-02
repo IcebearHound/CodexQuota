@@ -65,6 +65,9 @@ public partial class MainWindow
             case NotificationDestination.Accounts:
                 ShowSettingsPage("账号");
                 return;
+            case NotificationDestination.ProfileRepair:
+                ShowProfileDiagnostics();
+                return;
             case NotificationDestination.Widgets:
                 ShowSettingsPage("小组件");
                 return;

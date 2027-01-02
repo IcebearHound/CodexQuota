@@ -19,9 +19,9 @@ public sealed class AttentionNotificationWindow : Window
     private readonly DispatcherTimer dismissTimer = new() { Interval = TimeSpan.FromSeconds(8) };
     private readonly Border body = new() { BorderThickness = new Thickness(1) };
     private readonly TextBlock sourceText = new() { FontSize = 11, Margin = new Thickness(0, 5, 0, 0), Visibility = Visibility.Collapsed };
-    private readonly Button frenzyAction;
+    private readonly Button secondaryAction;
     private readonly Button openAction;
-    private Action? openFrenzy;
+    private Action? secondaryClick;
     private Action? openContent;
     internal string NotificationKey { get; private set; } = "";
     internal event EventHandler? NotificationDismissed;
@@ -56,10 +56,10 @@ public sealed class AttentionNotificationWindow : Window
         openAction.Click += (_, _) => OpenAndDismiss(openContent);
         row.Children.Add(openAction);
         var actions = new StackPanel { Margin = new Thickness(38, 0, 0, 3) }; actions.Children.Add(sourceText);
-        frenzyAction = SettingsControls.Action(MainWindow.EnableFrenzyLabel, "flame", () => OpenAndDismiss(openFrenzy));
-        frenzyAction.Margin = new Thickness(0, 7, 0, 0);
-        frenzyAction.HorizontalAlignment = HorizontalAlignment.Left;
-        actions.Children.Add(frenzyAction);
+        secondaryAction = SettingsControls.Action(MainWindow.EnableFrenzyLabel, "flame", () => OpenAndDismiss(secondaryClick));
+        secondaryAction.Margin = new Thickness(0, 7, 0, 0);
+        secondaryAction.HorizontalAlignment = HorizontalAlignment.Left;
+        actions.Children.Add(secondaryAction);
         Grid.SetRow(actions, 1); row.Children.Add(actions);
         var close = new Button
         {
@@ -93,14 +93,16 @@ public sealed class AttentionNotificationWindow : Window
         sourceText.Inlines.Clear();
         sourceText.Visibility = source == Quota.Core.PromotionalResetFeed.Source ? Visibility.Visible : Visibility.Collapsed;
         if (sourceText.Visibility == Visibility.Visible) sourceText.Inlines.Add(ResetStatusViewModel.SourceLink());
-        this.openFrenzy = openFrenzy;
+        var profile = key is MainWindow.ProfileWarningKey or MainWindow.HangWarningKey;
+        secondaryClick = profile ? openContent : openFrenzy;
         this.openContent = openContent;
         openAction.ToolTip = L.F("打开相关内容", "Open related content");
         AutomationProperties.SetName(openAction, L.F("打开相关内容：{0}", "Open related content: {0}", title));
         AutomationProperties.SetHelpText(openAction, detail);
-        frenzyAction.Content = SettingsControls.Label(MainWindow.EnableFrenzyLabel, "flame", 12);
-        AutomationProperties.SetName(frenzyAction, MainWindow.EnableFrenzyLabel);
-        frenzyAction.Visibility = openFrenzy is null ? Visibility.Collapsed : Visibility.Visible;
+        var caption = key == MainWindow.HangWarningKey ? L.F("查看诊断", "View diagnostics") : profile ? L.F("查看修复选项", "Review repair options") : MainWindow.EnableFrenzyLabel;
+        secondaryAction.Content = SettingsControls.Label(caption, profile ? "shield-check" : "flame", 12);
+        AutomationProperties.SetName(secondaryAction, caption);
+        secondaryAction.Visibility = secondaryClick is null ? Visibility.Collapsed : Visibility.Visible;
         AutomationProperties.SetName(this, title + Environment.NewLine + detail);
         var anchorHandle = new WindowInteropHelper(anchor).Handle;
         if (!MonitorGeometry.FromWindow(anchorHandle, out _, out var area)) return;
@@ -129,7 +131,7 @@ public sealed class AttentionNotificationWindow : Window
     internal void Dismiss()
     {
         dismissTimer.Stop();
-        openFrenzy = null;
+        secondaryClick = null;
         openContent = null;
         if (!IsVisible) return;
         Hide();
