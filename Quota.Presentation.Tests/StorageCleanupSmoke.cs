@@ -74,6 +74,10 @@ internal static class StorageCleanupSmoke
         await Settle(preferences);
         Descendants<RadioButton>(preferences).Single(tab => AutomationProperties.GetName(tab) == "General").IsChecked = true;
         await Settle(preferences);
+        var cleanup = Descendants<Expander>(preferences).Single(item => AutomationProperties.GetName(item) == "Clean up storage");
+        Check(!cleanup.IsExpanded, "Cleanup is disclosed before a destructive action is offered.");
+        cleanup.IsExpanded = true;
+        await Settle(preferences);
         FindButton(preferences, "Clean up now").BringIntoView();
         await Settle(preferences);
         await Confirm(false);

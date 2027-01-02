@@ -4,7 +4,6 @@ using System.IO;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Threading;
 using Quota.Core;
 
 namespace Quota.Desktop;
@@ -57,10 +56,10 @@ public partial class MainWindow
                 ShowSessionIssues();
                 return;
             case NotificationDestination.Updates:
-                OpenNotificationSettingsSection(() => updateSettingsHeading);
+                ShowSettingsSection("通用", () => updateSettingsHeading);
                 return;
             case NotificationDestination.CodexProgram:
-                OpenNotificationSettingsSection(() => codexProgramHeading);
+                ShowSettingsSection("通用", () => codexProgramHeading);
                 return;
             case NotificationDestination.Accounts:
                 ShowSettingsPage("账号");
@@ -79,17 +78,6 @@ public partial class MainWindow
                 return;
         }
         ShowNotificationDetails(entry, owner);
-    }
-
-    private void OpenNotificationSettingsSection(Func<FrameworkElement?> heading)
-    {
-        ShowSettingsPage("通用");
-        // Activation can queue a settings refresh. Scroll the replacement section, not the old one.
-        Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, () =>
-        {
-            if (settingsWindow is not null && settingsPage == "通用" && settingsScroll is { } scroll && heading() is { } section)
-                scroll.ScrollToVerticalOffset(scroll.VerticalOffset + section.TranslatePoint(new Point(), scroll).Y - 8);
-        });
     }
 
     private bool TryOpenNotificationThread(string? id)

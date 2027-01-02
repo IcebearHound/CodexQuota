@@ -14,7 +14,12 @@ public partial class MainWindow
 
     private void BuildQuotaRecoveryOptions(Panel parent)
     {
-        var section = SettingsControls.Section(parent, L.F("额度自动化", "Quota automation"), "clock");
+        var section = SettingsDetails(parent, "quota-automation", L.F("额度自动化", "Quota automation"), "clock", () =>
+        {
+            var enabled = new[] { settings.AutoStartWeeklyCycle, settings.AutoSwitchForIdleWeek, settings.AutoRefreshScheduledReset }.Count(on => on);
+            return enabled == 0 ? L.F("自动启动周计时和重置后刷新均未开启", "Automatic weekly timers and reset refresh are off")
+                : L.F("已开启 {0} / 3 项 · 自动发送临时消息会消耗额度", "{0} of 3 on · Automatic messages use quota", enabled);
+        });
         SettingsControls.Toggle(section, L.F("周额度恢复后自动开始计时", "Start the weekly window after quota recovers"),
             "zap", settings.AutoStartWeeklyCycle, on =>
             {

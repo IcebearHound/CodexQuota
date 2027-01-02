@@ -9,9 +9,11 @@ public partial class MainWindow
 {
     private void BuildProfileRecovery(Panel body)
     {
-        var section = SettingsControls.Section(body, L.F("Codex 个人资料修复", "Codex profile repair"), "shield-check",
+        var section = SettingsDetails(body, "profile", L.F("Codex 个人资料修复", "Codex profile repair"), "shield-check",
+            () => L.F("启动时反复报错？备份、重建或还原个人资料。", "Back up, rebuild or restore a profile after repeated startup errors."));
+        section.Children.Add(DialogLayout.Text(
             L.F("仅在启动时反复提示个人资料错误时使用。先按 Ctrl+Q 退出 Codex。重建后，内置浏览器中的网站可能需要重新登录。",
-                "For recurring profile errors at startup. Quit Codex with Ctrl+Q first. Websites in the built-in browser may require signing in again."));
+                "For recurring profile errors at startup. Quit Codex with Ctrl+Q first. Websites in the built-in browser may require signing in again."), 12, true));
         section.Children.Add(ProfileActions());
     }
 

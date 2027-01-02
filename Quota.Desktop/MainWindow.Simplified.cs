@@ -80,6 +80,7 @@ public partial class MainWindow
         if (settings.SimplifiedMode == enabled) return;
         SavePlacement();
         settings.SimplifiedMode = enabled;
+        if (settingsPage == "外观") QueueSettingsRender();
         ApplySimplifiedLayout();
         ApplyPanelTopmost();
         WindowPlacementGuard.EnsureVisible(this);

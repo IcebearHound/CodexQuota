@@ -66,6 +66,7 @@ public partial class MainWindow
         settings.DetailedTaskbar = statusBar;
         SaveSettings();
         taskbarWidget?.QueueAlignment();
+        if (guideWindow is { IsActive: false }) guideWindow.RefreshWidgetPlacement();
         QueueSettingsRender();
     }
     internal void SetTaskbarBudgetVisibility(bool visible)

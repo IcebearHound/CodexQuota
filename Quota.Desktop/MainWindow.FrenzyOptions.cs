@@ -263,7 +263,11 @@ public partial class MainWindow
             status.Children.Add(label);
             status.Children.Add(SettingsControls.Action(frenzy is null ? L.F("开启狂暴模式", "Enable frenzy mode") : L.F("查看或停止狂暴模式", "View or stop frenzy"),
                 "flame", ShowFrenzyOptions, primary: true));
-            var intro = SettingsControls.Section(body, L.F("工作方式", "How it works"), "info", FrenzySwitchingHint);
+            status.Children.Add(DialogLayout.Text(L.F("换号会重启 Codex，退出超时会强制关闭。备用账号会收到任务上下文。",
+                "Switching restarts Codex and may force it to quit. Backup accounts receive task context."), 12, true));
+            var intro = SettingsDetails(body, "frenzy-help", L.F("工作方式", "How it works"), "info",
+                () => L.F("换号顺序、全局重置与自动停止条件", "Switch order, global resets and when Frenzy stops"));
+            intro.Children.Add(DialogLayout.Text(FrenzySwitchingHint, 12, true));
             intro.Children.Add(SettingsControls.Heading(L.F("先用当前账号", "Start on your current account"), "user-round",
                 L.F("主额度耗尽时，自动重启 Codex，用有额度的勾选账号恢复所有受影响的桌面会话和目标。正常退出超时会强制关闭。当前账号提前到账时，换到尚未到账的勾选账号。备用账号会收到原会话上下文。",
                     "When quota runs out, Frenzy restarts Codex and resumes all affected desktop chats and goals on a selected account with quota. It will force-close Codex if needed. An early reset moves work to a selected account still awaiting its reset. The backup account receives the original chat context.")));

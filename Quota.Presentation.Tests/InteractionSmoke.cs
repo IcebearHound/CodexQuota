@@ -119,8 +119,10 @@ internal static class InteractionSmoke
             await Settle(main);
             var group = groups.Single(group => group.Sources.Contains(current));
             Check(!group.HasError && group.HasMetric, "healthy alternate sources retain usable quota");
-            var summary = (TextBlock)main.FindName("Summary");
-            Check(summary.Text.Contains("2 source issues") && summary.ToolTip?.ToString()?.Contains(L.T("检查网络后刷新")) == true, "summary includes failed sources behind healthy quota");
+            Check(main.SummaryWarning.IsVisible && main.SummaryButton.ToolTip is string summary
+                && summary.Contains("2 source issues") && summary.Contains(L.T("检查网络后刷新"))
+                && AutomationProperties.GetName(main.SummaryButton) == summary,
+                "The visible warning discloses both failed sources and recovery guidance on hover and to screen readers");
             Exception? failure = null;
             _ = main.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () =>
             {

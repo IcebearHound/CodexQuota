@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -29,7 +30,7 @@ internal static class UiPolishSmoke
         try
         {
             await Settle(dialog);
-            var scroll = Descendants<ScrollViewer>(dialog).Single(v => v.Content is StackPanel);
+            var scroll = Descendants<ScrollViewer>(dialog).Single(v => v.Name == "SettingsContentScroll");
             var chrome = WindowChrome.GetWindowChrome(dialog);
             var root = dialog.Content;
             if (SystemParameters.ClientAreaAnimation && SystemParameters.WheelScrollLines > 0)
@@ -59,16 +60,21 @@ internal static class UiPolishSmoke
             var before = scroll.VerticalOffset;
             Method("RenderSettings").Invoke(main, null); await Settle(dialog);
             Check(ReferenceEquals(chrome, WindowChrome.GetWindowChrome(dialog)) && ReferenceEquals(root, dialog.Content) &&
-                ReferenceEquals(scroll, Descendants<ScrollViewer>(dialog).Single(v => v.Content is StackPanel)) &&
+                ReferenceEquals(scroll, Descendants<ScrollViewer>(dialog).Single(v => v.Name == "SettingsContentScroll")) &&
                 Math.Abs(scroll.VerticalOffset - before) < 1, "rebuilding a page keeps its offset, HWND chrome and outer surface");
             dialog.Width = 320; dialog.Height = 540; await Settle(dialog);
-            var narrow = Descendants<ScrollViewer>(dialog).Single(v => v.Content is StackPanel);
-            var pages = Descendants<RadioButton>(dialog).Where(button => button.GroupName == "settings-pages").ToArray();
-            Check(pages.Length == 8 && pages.All(page => Bounds(page, dialog).Right <= dialog.ActualWidth + 1) &&
-                narrow.ViewportHeight > 220 && narrow.ExtentWidth <= narrow.ViewportWidth + 1, "narrow settings navigation and content stay inside the viewport");
-            pages.Single(page => AutomationProperties.GetName(page) == L.T("通知")).IsChecked = true;
+            var narrow = Descendants<ScrollViewer>(dialog).Single(v => v.Name == "SettingsContentScroll");
+            var picker = Descendants<ToggleButton>(dialog).Single(button => button.Name == "SettingsPagePicker");
+            picker.IsChecked = true;
             await Settle(dialog);
-            Check(narrow.VerticalOffset == 0 && ReferenceEquals(root, dialog.Content), "new settings page starts at the top without replacing the window surface");
+            var pages = Descendants<RadioButton>(dialog).Where(button => button.GroupName == "settings-pages").ToArray();
+            Check(pages.Length == 11 && pages.All(page => page.IsVisible && Bounds(page, dialog).Right <= dialog.ActualWidth + 1) &&
+                narrow.ViewportHeight > 220 && narrow.ExtentWidth <= narrow.ViewportWidth + 1, "narrow settings navigation and content stay inside the viewport");
+            var alerts = pages.Single(page => AutomationProperties.GetName(page) == L.T("通知"));
+            alerts.IsChecked = true;
+            alerts.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            await Settle(dialog);
+            Check(picker.IsChecked == false && narrow.VerticalOffset == 0 && ReferenceEquals(root, dialog.Content), "new settings page starts at the top without replacing the window surface");
             Console.WriteLine("PASS frame-paced wheel bursts, precision deltas, narrow settings and stable navigation");
         }
         finally { dialog.Close(); }
@@ -157,12 +163,15 @@ internal static class UiPolishSmoke
                 AssertBefore(card, "RingMetric", "RingReset");
                 AssertBefore(card, "RingReset", "RingStatus");
             }
-            Check(Descendants<QuotaRing>(cards).Count() == groups.Count, "ring mode has one ring per card");
+            Check(cards.Items.Count == groups.Count && Cards(cards).All(card => Descendants<QuotaRing>(card).Count(ring => ring.IsVisible)
+                == (card.DataContext is AccountGroupViewModel { FlyoutShowsPair: true } ? 2 : 1)), "ring mode discloses exactly one ring per displayed quota window");
             Check(Bounds(Cards(cards)[0], cards).Top == Bounds(Cards(cards)[1], cards).Top, "ring cards form two columns");
             Method("SetTaskbarLayout").Invoke(main, [true]);
             typeof(TaskbarFlyout).GetMethod("SetAccountLayout", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(flyout, [true]);
             await Settle(flyout);
-            Check(Descendants<ProgressBar>(cards).Count() == groups.Count && !Descendants<QuotaRing>(cards).Any(), "bar mode has one bar per account and no rings");
+            Check(cards.Items.Count == groups.Count && Cards(cards).All(card => Descendants<ProgressBar>(card).Count(bar => bar.IsVisible)
+                == (card.DataContext is AccountGroupViewModel { FlyoutShowsPair: true } ? 2 : 1)) && !Descendants<QuotaRing>(cards).Any(),
+                "bar mode discloses exactly one bar per displayed quota window and no rings");
             var rows = Cards(cards);
             Check(Bounds(rows[0], cards).Bottom <= Bounds(rows[1], cards).Top, "bar accounts form a single column");
             var label = Descendants<ContentControl>(rows[1]).Single(control => control.Name == "BarAccountName");

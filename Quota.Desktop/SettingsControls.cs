@@ -120,15 +120,22 @@ internal static class SettingsControls
         return toggle;
     }
 
-    internal static void Toggle(Panel parent, string label, string icon, bool value, Action<bool> change, string description = "")
+    internal static CheckBox Toggle(Panel parent, string label, string icon, bool value, Action<bool> change, string description = "")
     {
         var toggle = CreateToggle(label, icon, value, description);
         toggle.Checked += (_, _) => change(true);
         toggle.Unchecked += (_, _) => change(false);
         parent.Children.Add(toggle);
+        return toggle;
     }
 
-    internal static void Input(Panel parent, string label, string icon, string value, Func<string, bool> update, string hint, string invalidHint)
+    internal static void RevealWhenChecked(FrameworkElement detail, ToggleButton toggle)
+    {
+        detail.SetBinding(UIElement.VisibilityProperty, new Binding(nameof(toggle.IsChecked)) { Source = toggle, Converter = new BoolVisibility() });
+        detail.SetBinding(UIElement.IsEnabledProperty, new Binding(nameof(toggle.IsChecked)) { Source = toggle });
+    }
+
+    internal static Grid Input(Panel parent, string label, string icon, string value, Func<string, bool> update, string hint, string invalidHint)
     {
         var row = new Grid { Margin = new Thickness(0, 4, 0, 8) };
         row.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
@@ -153,13 +160,27 @@ internal static class SettingsControls
         AutomationProperties.SetHelpText(input, hint);
         Grid.SetColumn(input, 1); Grid.SetRow(feedback, 1); Grid.SetColumnSpan(feedback, 2);
         row.Children.Add(title); row.Children.Add(input); row.Children.Add(feedback); parent.Children.Add(row);
+        return row;
     }
 
-    internal static Border ConnectionCard(string icon, string title, string description, Action connect, bool enabled = true)
+    internal static Button ConnectionCard(string icon, string title, string description, Action connect, bool enabled = true)
     {
-        var content = new StackPanel();
-        content.Children.Add(Heading(title, icon, description, size: 14));
-        var button = Action(title, icon, connect); button.IsEnabled = enabled; content.Children.Add(button);
-        return Card(content);
+        var row = new Grid();
+        row.ColumnDefinitions.Add(new() { Width = new GridLength(38) }); row.ColumnDefinitions.Add(new());
+        row.ColumnDefinitions.Add(new() { Width = new GridLength(20) });
+        var badge = new Border { Child = new AppIcon { Kind = icon }, Width = 30, Height = 30, CornerRadius = new CornerRadius(8), HorizontalAlignment = HorizontalAlignment.Left };
+        badge.SetResourceReference(Border.BackgroundProperty, "SelectedFill");
+        row.Children.Add(badge);
+        var copy = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        var heading = DialogLayout.Text(title, 13); heading.Margin = new Thickness(0, 0, 0, 3); heading.FontWeight = FontWeights.SemiBold;
+        var hint = DialogLayout.Text(description, 12, true); hint.Margin = new Thickness(0);
+        copy.Children.Add(heading); copy.Children.Add(hint); Grid.SetColumn(copy, 1); row.Children.Add(copy);
+        var arrow = new AppIcon { Kind = "chevron-right" }; arrow.SetResourceReference(AppIcon.ForegroundProperty, "Muted");
+        Grid.SetColumn(arrow, 2); row.Children.Add(arrow);
+        var action = new Button { Content = row, Style = (Style)Application.Current.FindResource("GuideAction"), IsEnabled = enabled };
+        AutomationProperties.SetName(action, title);
+        AutomationProperties.SetHelpText(action, description);
+        action.Click += (_, _) => connect();
+        return action;
     }
 }

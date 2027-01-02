@@ -195,7 +195,7 @@ internal static class GuideSmoke
         CheckBox Toggle(Window window, string name = label) => Descendants<CheckBox>(window).Single(box => AutomationProperties.GetName(box) == name);
         guide.ShowPage(1); await Settle(guide);
         Check(Toggle(guide).IsChecked == false && !store.LoadSettings().AutoSwitchOnExhaustion, "first-run guide defaults to manual switching");
-        Check(!Toggle(guide, resumeLabel).IsEnabled && !store.LoadSettings().ResumeAfterAutoSwitch, "automatic task transfer requires a separate opt-in");
+        Check(!Toggle(guide, resumeLabel).IsEnabled && !Toggle(guide, resumeLabel).IsVisible && !store.LoadSettings().ResumeAfterAutoSwitch, "automatic task transfer requires a separate opt-in");
         Check(Toggle(guide, groupsLabel).IsChecked == true && store.LoadSettings().SyncSidebarProjectGroups, "sidebar groups are kept by default");
         Toggle(guide).IsChecked = true;
         Check(store.LoadSettings().AutoSwitchOnExhaustion, "the guide persists opt-in");
@@ -203,13 +203,17 @@ internal static class GuideSmoke
         var settings = Application.Current.Windows.OfType<Window>().Single(window => window.Title == "Settings");
         Descendants<RadioButton>(settings).Single(tab => AutomationProperties.GetName(tab) == "Accounts").IsChecked = true;
         await Settle(settings);
-        Check(Toggle(settings).IsChecked == true, "Settings → Accounts reflects the guide choice");
+        Descendants<Expander>(settings).Single(item => AutomationProperties.GetName(item) == "Account switching").IsExpanded = true;
+        await Settle(settings);
+        Check(Toggle(settings).IsVisible && Toggle(settings).IsChecked == true, "Settings → Accounts reflects the guide choice");
         Check(Toggle(settings, resumeLabel).IsEnabled && Toggle(settings, resumeLabel).IsChecked == false
             && AutomationProperties.GetHelpText(Toggle(settings, resumeLabel)).Contains("context"), "switching alone grants no permission to resume tasks");
         Toggle(settings, resumeLabel).IsChecked = true; await Settle(guide);
         Check(Toggle(guide, resumeLabel).IsChecked == true && store.LoadSettings().ResumeAfterAutoSwitch, "resumption preference persists and is shared with the guide");
         Toggle(settings, groupsLabel).IsChecked = false; await Settle(guide);
         Check(Toggle(guide, groupsLabel).IsChecked == false && !store.LoadSettings().SyncSidebarProjectGroups, "group sync can be disabled independently");
+        Descendants<Expander>(settings).Single(item => AutomationProperties.GetName(item) == "Codex profile repair").IsExpanded = true;
+        await Settle(settings);
         var rebuild = Descendants<Button>(settings).Single(button => AutomationProperties.GetName(button) == "Back up and rebuild");
         Check(rebuild.IsEnabled, "profile repair is available independently of group sync");
         var preview = Array.IndexOf(args, "--preview-dir");
@@ -683,11 +687,11 @@ internal static class GuideSmoke
         guide.ShowPage(2); await Settle(guide);
         var apiToggle = Descendants<CheckBox>(guide).Single(box => AutomationProperties.GetName(box) == "Monitor API promotional credits");
         var connectApi = Descendants<Button>(guide).Single(button => AutomationProperties.GetName(button) == "Connect API account");
-        Check(apiToggle.IsChecked == false && !connectApi.IsEnabled, "API connection stays disabled until opt-in");
+        Check(apiToggle.IsChecked == false && !connectApi.IsEnabled && !connectApi.IsVisible, "API connection stays hidden until opt-in");
         apiToggle.IsChecked = true; await Settle(guide);
-        Check(connectApi.IsEnabled && store.LoadSettings().MonitorApiCredits, "API connection enables in place and persists");
+        Check(connectApi.IsVisible && connectApi.IsEnabled && store.LoadSettings().MonitorApiCredits, "API connection enables in place and persists");
         apiToggle.IsChecked = false;
-        Check(!connectApi.IsEnabled && !store.LoadSettings().MonitorApiCredits, "opting out disables the API connection again");
+        Check(!connectApi.IsVisible && !connectApi.IsEnabled && !store.LoadSettings().MonitorApiCredits, "opting out disables the API connection again");
         guide.ShowPage(3); await Settle(guide);
         var demo = Descendants<StatusPreviewPanel>(guide).Single();
         Check(!demo.Playback.IsEnabled, "guide status examples don't advance until playback is enabled");

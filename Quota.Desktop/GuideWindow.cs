@@ -253,6 +253,7 @@ public sealed class GuideWindow : Window
         quotaPreview.RefreshContent(); body.Children.Add(quotaPreview);
         main.BuildMonitoringOptions(body, inGuide: true);
     }
+    internal void RefreshWidgetPlacement() { if (page == PlacementChapter && !closed) RenderPage(); }
     internal void RefreshMonitoringOptions() { if (page == 0 && !closed) RenderPage(); }
     internal void RefreshAccountSwitchingOptions() { if (page == 1 && !closed) RenderPage(); }
     internal void RefreshApiCreditOptions() { if (page == ApiCreditChapter && !closed) RenderPage(); }
@@ -292,22 +293,7 @@ public sealed class GuideWindow : Window
 
     private void ConnectionAction(string icon, string title, string description, bool import)
     {
-        var row = new Grid();
-        row.ColumnDefinitions.Add(new() { Width = new GridLength(38) }); row.ColumnDefinitions.Add(new());
-        row.ColumnDefinitions.Add(new() { Width = new GridLength(20) });
-        var badge = new Border { Child = Glyph(icon), Width = 30, Height = 30, CornerRadius = new CornerRadius(8), HorizontalAlignment = HorizontalAlignment.Left };
-        badge.SetResourceReference(Border.BackgroundProperty, "SelectedFill");
-        row.Children.Add(badge);
-        var copy = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        var heading = Text(title, 13, false, 3); heading.FontWeight = FontWeights.SemiBold;
-        copy.Children.Add(heading); copy.Children.Add(Text(description, 12, true, 0)); Grid.SetColumn(copy, 1); row.Children.Add(copy);
-        var arrow = Glyph("chevron-right"); arrow.SetResourceReference(AppIcon.ForegroundProperty, "Muted");
-        Grid.SetColumn(arrow, 2); row.Children.Add(arrow);
-        var action = new Button { Content = row, Style = (Style)FindResource("GuideAction"), IsEnabled = !busy };
-        AutomationProperties.SetName(action, title);
-        AutomationProperties.SetHelpText(action, description);
-        action.Click += async (_, _) => await ConnectAsync(import);
-        body.Children.Add(action);
+        body.Children.Add(SettingsControls.ConnectionCard(icon, title, description, async () => await ConnectAsync(import), !busy));
     }
 
     private async Task ConnectAsync(bool import)

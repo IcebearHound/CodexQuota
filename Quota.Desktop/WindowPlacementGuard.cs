@@ -31,6 +31,20 @@ internal static class WindowPlacementGuard
         else SetWindowPos(handle, 0, 0, 0, 0, 0, noMoveSizeOrOwnerChange);
     }
 
+    // Explorer can drop WS_EX_TOPMOST while WPF is restoring the window's native owner.
+    internal static void ConfirmPinAfterDetach(Window window)
+    {
+        window.Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, () =>
+        {
+            if (!window.Topmost || !window.IsVisible || !IsAlive(window)) return;
+            var handle = new WindowInteropHelper(window).Handle;
+            const long child = 0x40000000, topmost = 0x0008;
+            if ((GetWindowLongPtr(handle, -16).ToInt64() & child) != 0 || (GetWindowLongPtr(handle, -20).ToInt64() & topmost) != 0) return;
+            const uint noMoveSizeOrOwnerChange = 0x0001 | 0x0002 | 0x0010 | 0x0200;
+            SetWindowPos(handle, -1, 0, 0, 0, 0, noMoveSizeOrOwnerChange);
+        });
+    }
+
     internal static uint? LastInputTime()
     {
         var input = new LastInput { Size = (uint)Marshal.SizeOf<LastInput>() };

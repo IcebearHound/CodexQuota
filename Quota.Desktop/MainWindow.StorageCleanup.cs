@@ -20,9 +20,12 @@ public partial class MainWindow
 
     private void BuildStorageCleanup(Panel body)
     {
-        var section = SettingsControls.Section(body, L.F("垃圾清理", "Clean up storage"), "trash-2",
+        var section = SettingsDetails(body, "cleanup", L.F("垃圾清理", "Clean up storage"), "trash-2",
+            () => storageCleaning ? L.F("正在清理…", "Cleaning up…") : StorageCleanupMessage()
+                ?? L.F("日志、缓存、更新包与历史通知", "Logs, caches, update packages and notification history"));
+        section.Children.Add(DialogLayout.Text(
             L.F("清除 CodexQuota 的日志、更新包、临时下载、缓存和历史通知。保留登录、设置、用量统计和更新恢复备份。",
-                "Remove CodexQuota logs, update packages, temporary downloads, caches and notification history. Sign-ins, settings, usage statistics and update recovery backups stay."));
+                "Remove CodexQuota logs, update packages, temporary downloads, caches and notification history. Sign-ins, settings, usage statistics and update recovery backups stay."), 12, true));
         var clean = SettingsControls.Action(L.F("一键清理", "Clean up now"), "trash-2", async () => await RunStorageCleanupAsync(), primary: true);
         clean.IsEnabled = !storageCleaning;
         section.Children.Add(clean);

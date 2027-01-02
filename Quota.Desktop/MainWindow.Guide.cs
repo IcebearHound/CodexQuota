@@ -27,11 +27,13 @@ public partial class MainWindow
         };
         WindowPlacementGuard.ShowInFront(guide);
     }
-    internal void SetGuideTaskbar(bool enabled, string position)
+    internal void SetGuideTaskbar(bool enabled, string position, bool inGuide = false)
     {
         settings.TaskbarWidgetEnabled = enabled; settings.TaskbarPlacement = position;
         ApplySettings(); SaveSettings();
         taskbarWidget?.RefreshPlacement();
+        if (inGuide && settingsPage == "小组件") QueueSettingsRender();
+        if (!inGuide) guideWindow?.RefreshWidgetPlacement();
     }
     internal async Task PrepareGuideConnectionAsync(CancellationToken cancellationToken)
     {

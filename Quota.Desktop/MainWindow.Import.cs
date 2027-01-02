@@ -32,7 +32,7 @@ public partial class MainWindow
         api.Click += async (_, _) =>
         {
             if (settings.MonitorApiCredits) await ConnectApiAccountAsync(this);
-            else { OpenSettingsPage("额度监测"); SettingsClick(this, new()); }
+            else ShowApiMonitoring();
         };
         menu.Items.Add(browser); menu.Items.Add(import); menu.Items.Add(new Separator()); menu.Items.Add(api); menu.IsOpen = true;
     }

@@ -38,6 +38,11 @@ internal static class WeeklyCycleSmoke
         dialog.Height = 700;
         await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
         dialog.UpdateLayout();
+        var automation = Controls<Expander>(dialog).Single(item => AutomationProperties.GetName(item) == "额度自动化");
+        automation.IsExpanded = true;
+        dialog.UpdateLayout();
+        automation.BringIntoView();
+        await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
         var accountToggle = FindToggle(dialog, weeklyLabel);
         Check(accountToggle.IsVisible && accountToggle.IsChecked == false && !store.LoadSettings().AutoStartWeeklyCycle,
             "The Accounts toggle is visible and defaults off");
@@ -166,7 +171,11 @@ internal static class WeeklyCycleSmoke
 
         async Task SelectPage(string page)
         {
-            Controls<RadioButton>(dialog).Single(tab => tab.GroupName == "settings-pages" && Equals(tab.Tag, page)).IsChecked = true;
+            Controls<System.Windows.Controls.Primitives.ToggleButton>(dialog).Single(button => button.Name == "SettingsPagePicker").IsChecked = true;
+            dialog.UpdateLayout();
+            var tab = Controls<RadioButton>(dialog).Single(tab => tab.GroupName == "settings-pages" && Equals(tab.Tag, page));
+            tab.IsChecked = true;
+            tab.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
             dialog.UpdateLayout();
         }

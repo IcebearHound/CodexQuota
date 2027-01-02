@@ -101,7 +101,9 @@ internal sealed class DesktopWindowHost
         SetWindowLongPtr(handle, -8, originalOwner);
         attached = false; attachedParent = 0;
         var placed = WindowPlacementGuard.SetBounds(window, bounds, 0x0020);
-        SynchronizeVisibility(window, handle); return placed;
+        SynchronizeVisibility(window, handle);
+        if (placed) WindowPlacementGuard.ConfirmPinAfterDetach(window);
+        return placed;
     }
 
     internal static void SynchronizeVisibility(Window window, nint handle)

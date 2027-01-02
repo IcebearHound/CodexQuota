@@ -42,7 +42,11 @@ public partial class MainWindow
 
     internal void BuildAccountSwitchingOptions(Panel parent, bool inGuide = false)
     {
-        var section = inGuide ? new StackPanel() : SettingsControls.Section(parent, L.F("账号切换", "Account switching"), "arrow-right-left");
+        var section = inGuide ? new StackPanel() : SettingsDetails(parent, "switching", L.F("账号切换", "Account switching"), "arrow-right-left",
+            () => (settings.AutoSwitchOnExhaustion
+                ? settings.ResumeAfterAutoSwitch ? L.F("自动换号并续跑", "Auto-switch and resume") : L.F("自动换号", "Auto-switch")
+                : L.F("手动换号", "Manual switching")) + " · " + (settings.SyncSidebarProjectGroups
+                    ? L.F("保留本地项目分组", "Keep local project groups") : L.F("不同步项目分组", "Group sync off")));
         if (inGuide) parent.Children.Add(SettingsControls.Card(section));
         void SaveOptions()
         {
@@ -50,22 +54,29 @@ public partial class MainWindow
             if (inGuide && settingsPage == "账号") QueueSettingsRender();
             if (!inGuide) guideWindow?.RefreshAccountSwitchingOptions();
         }
-        var resume = SettingsControls.CreateToggle(L.F("换号后自动续跑", "Resume tasks after automatic switching"), "play",
-            settings.ResumeAfterAutoSwitch, L.F("备用账号会收到运行中或因额度中断的桌面任务上下文。无目标且无排队消息时发送一次「继续」。等待输入或审批的任务不续跑。",
-                "The backup receives the context of running or quota-blocked desktop tasks. Only chats without a goal or queued input get one “继续” (Continue) message. Tasks awaiting input or approval stay pending."));
-        resume.IsEnabled = settings.AutoSwitchOnExhaustion;
-        resume.Checked += (_, _) => { settings.ResumeAfterAutoSwitch = true; SaveOptions(); };
-        resume.Unchecked += (_, _) => { settings.ResumeAfterAutoSwitch = false; SaveOptions(); };
-        SettingsControls.Toggle(section, L.F("额度耗尽时自动切换账号", "Switch accounts when quota runs out"), "arrow-right-left",
+        var autoSwitch = SettingsControls.Toggle(section, L.F("额度耗尽时自动切换账号", "Switch accounts when quota runs out"), "arrow-right-left",
             settings.AutoSwitchOnExhaustion, enabled =>
             {
                 settings.AutoSwitchOnExhaustion = enabled;
-                resume.IsEnabled = enabled;
                 ClearAutomaticSwitchNotice(SwitchReason.Exhaustion);
                 SaveOptions();
             }, L.F("核实备用额度后，先用 Ctrl+Q 退出 Codex，8 秒后仍未退出才强制关闭。确认退出后换号、重启并打开原会话。与狂暴模式独立。",
                 "After verifying backup quota, quit Codex with Ctrl+Q. Force quit only after 8 seconds. Once it exits, switch accounts, restart and reopen the chat. Independent of Frenzy."));
-        section.Children.Add(resume);
+        var resume = SettingsControls.Toggle(section, L.F("换号后自动续跑", "Resume tasks after automatic switching"), "play",
+            settings.ResumeAfterAutoSwitch, enabled => { settings.ResumeAfterAutoSwitch = enabled; SaveOptions(); },
+            L.F("备用账号会收到运行中或因额度中断的桌面任务上下文。无目标且无排队消息时发送一次「继续」。等待输入或审批的任务不续跑。",
+                "The backup receives the context of running or quota-blocked desktop tasks. Only chats without a goal or queued input get one “继续” (Continue) message. Tasks awaiting input or approval stay pending."));
+        resume.Margin = new Thickness(25, 0, 0, 0);
+        SettingsControls.RevealWhenChecked(resume, autoSwitch);
+        var remembered = DialogLayout.Text(L.F("已保留自动续跑偏好。重新开启自动换号后，备用账号会收到任务上下文。",
+            "Resume is saved. Turning automatic switching back on will share task context with the backup account."), 12, true);
+        remembered.Margin = new Thickness(26, 0, 0, 6);
+        void ShowReminder() => remembered.Visibility = !settings.AutoSwitchOnExhaustion && settings.ResumeAfterAutoSwitch
+            ? Visibility.Visible : Visibility.Collapsed;
+        autoSwitch.Checked += (_, _) => ShowReminder();
+        autoSwitch.Unchecked += (_, _) => ShowReminder();
+        ShowReminder();
+        section.Children.Add(remembered);
         SettingsControls.Toggle(section, L.F("换号时保留本地项目分组", "Keep local project groups when switching"), "layers",
             settings.SyncSidebarProjectGroups, enabled =>
             {

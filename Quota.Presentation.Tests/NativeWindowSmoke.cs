@@ -207,6 +207,8 @@ internal static class NativeWindowSmoke
             }
             Descendants<RadioButton>(settingsWindow).Single(button => button.GroupName == "settings-pages" && AutomationProperties.GetName(button) == L.T("通知")).IsChecked = true;
             await Settle(settingsWindow);
+            Descendants<CheckBox>(settingsWindow).Single(box => AutomationProperties.GetName(box) == L.T("低额度提醒")).IsChecked = true;
+            await Settle(settingsWindow);
             var input = Descendants<TextBox>(settingsWindow).Single(box => AutomationProperties.GetName(box) == L.T("低额度阈值 (%)"));
             var preferences = (WidgetSettings)typeof(MainWindow).GetField("settings", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(main)!;
             var previous = preferences.LowQuotaThreshold;
@@ -222,14 +224,20 @@ internal static class NativeWindowSmoke
             Console.WriteLine("PASS settings reject NaN and out-of-range thresholds with inline recovery guidance");
             settingsWindow.SizeToContent = SizeToContent.Manual; settingsWindow.Width = 360; settingsWindow.Height = 420;
             await Settle(settingsWindow);
+            var picker = Descendants<ToggleButton>(settingsWindow).Single(button => button.Name == "SettingsPagePicker");
+            Check(picker.IsVisible && picker.IsChecked == false, "narrow settings start with a compact section picker");
+            picker.IsChecked = true;
+            await Settle(settingsWindow);
             var tabs = Descendants<RadioButton>(settingsWindow).Where(button => button.GroupName == "settings-pages").ToArray();
-            Check(((System.Windows.Controls.Primitives.UniformGrid)VisualTreeHelper.GetParent(tabs[0])).Columns == 4 &&
-                tabs.All(tab => tab.Content is StackPanel), "narrow settings use four compact icon tabs per row");
-            var before = tabs[0].TranslatePoint(new Point(), settingsWindow);
-            var scroll = Descendants<ScrollViewer>(settingsWindow).Single(viewer => viewer.Content is StackPanel);
+            Check(((UniformGrid)VisualTreeHelper.GetParent(tabs[0])).Columns == 3 && tabs.All(tab => tab.IsVisible && tab.Content is StackPanel),
+                "narrow settings reveal labeled icon tabs in three columns");
+            picker.IsChecked = false;
+            await Settle(settingsWindow);
+            var before = picker.TranslatePoint(new Point(), settingsWindow);
+            var scroll = Descendants<ScrollViewer>(settingsWindow).Single(viewer => viewer.Name == "SettingsContentScroll");
             scroll.ScrollToBottom(); await Settle(settingsWindow);
-            var after = tabs[0].TranslatePoint(new Point(), settingsWindow);
-            Check(before == after && after.Y >= 0 && after.Y + tabs[0].ActualHeight < settingsWindow.ActualHeight, "settings navigation remains visible while content scrolls");
+            var after = picker.TranslatePoint(new Point(), settingsWindow);
+            Check(before == after && after.Y >= 0 && after.Y + picker.ActualHeight < settingsWindow.ActualHeight, "section picker remains pinned while content scrolls");
             Console.WriteLine("PASS settings navigation stays pinned and adapts to narrow windows");
             var outputIndex = Array.IndexOf(args, "--preview-dir");
             if (outputIndex >= 0 && args.Length > outputIndex + 1)
@@ -266,10 +274,12 @@ internal static class NativeWindowSmoke
             {
                 Descendants<RadioButton>(window).Single(button => button.GroupName == "settings-pages" && AutomationProperties.GetName(button) == L.T(page)).IsChecked = true;
                 await Settle(window);
-                var scroll = Descendants<ScrollViewer>(window).Single(viewer => viewer.Content is StackPanel);
+                var scroll = Descendants<ScrollViewer>(window).Single(viewer => viewer.Name == "SettingsContentScroll");
                 Check(scroll.ViewportHeight >= 100 && scroll.ExtentWidth <= scroll.ViewportWidth + 1, "every settings page remains vertically accessible");
                 if (page == "额度监测")
                 {
+                    Descendants<Expander>(window).Single(item => AutomationProperties.GetName(item) == L.F("额度示例", "Quota examples")).IsExpanded = true;
+                    await Settle(window);
                     var preview = Descendants<QuotaPreviewPanel>(window).Single();
                     var toggle = Descendants<CheckBox>(preview).Single(); toggle.IsChecked = true; await Settle(window);
                     Check(Descendants<TextBlock>(window).Any(text => text.Text == "28%"), "quota demo is interactive in settings");
